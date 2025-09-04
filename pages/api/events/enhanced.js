@@ -23,7 +23,10 @@ export default async function handler(req, res) {
       city = 'Toronto',
       radius = '50',
       enhance = 'true',
-      userId = 'default'
+      userId = 'default',
+      limit = '100',
+  vibeMatch = '0',
+  background = 'false'
     } = req.query;
 
     console.log(`🎵 Enhanced events API called for ${city} with music API enhancement: ${enhance}`);
@@ -36,39 +39,53 @@ export default async function handler(req, res) {
     const numLat = parseFloat(lat);
     const numLon = parseFloat(lon);
     const numRadius = parseInt(radius);
-    
-    const query = {
-      $and: [
+
+    // Prefer event.location as GeoJSON; also require upcoming dates
+    const nearQuery = {
+      date: { $gte: new Date() },
+      $or: [
         {
-          $or: [
-            { 'location.coordinates': { $exists: true } },
-            { 'venue.location.coordinates': { $exists: true } }
-          ]
+          'location': {
+            $near: {
+              $geometry: { type: 'Point', coordinates: [numLon, numLat] },
+              $maxDistance: numRadius * 1609.34 // miles -> meters
+            }
+          }
         },
         {
-          $or: [
-            {
-              'location.coordinates': {
-                $geoWithin: {
-                  $centerSphere: [[numLon, numLat], numRadius / 3963.2] // Convert miles to radians
-                }
-              }
-            },
-            {
-              'venue.location.coordinates': {
-                $geoWithin: {
-                  $centerSphere: [[numLon, numLat], numRadius / 3963.2]
-                }
-              }
+          'venue.location': {
+            $near: {
+              $geometry: { type: 'Point', coordinates: [numLon, numLat] },
+              $maxDistance: numRadius * 1609.34
             }
-          ]
+          }
         }
       ]
     };
 
-    console.log('🔍 Enhanced API MongoDB Query:', JSON.stringify(query, null, 2));
-    
-    const baseEvents = await eventsCollection.find(query).limit(100).toArray();
+    let baseEvents = [];
+    try {
+      console.log('🔍 Enhanced API MongoDB Query (near):', JSON.stringify(nearQuery, null, 2));
+      baseEvents = await eventsCollection
+        .find(nearQuery)
+        .limit(parseInt(limit) || 100)
+        .toArray();
+    } catch (geoErr) {
+      // Fallback if there is no 2dsphere index or $near not supported on fields
+      console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
+      const fallbackQuery = {
+        date: { $gte: new Date() },
+        $or: [
+          { 'venue.city': city },
+          { 'city': city }
+        ]
+      };
+      console.log('🔍 Enhanced API MongoDB Query (fallback):', JSON.stringify(fallbackQuery, null, 2));
+      baseEvents = await eventsCollection
+        .find(fallbackQuery)
+        .limit(parseInt(limit) || 100)
+        .toArray();
+    }
     
     console.log(`✅ Found ${baseEvents.length} events from MongoDB events_unified collection`);
     
@@ -83,14 +100,37 @@ export default async function handler(req, res) {
 
     console.log(`🎵 Enhancing ${baseEvents.length} base events with music APIs...`);
 
-    // Skip enhancement if disabled
-    if (enhance === 'false') {
+    // Prepare score fallbacks early
+    const withScores = baseEvents.map(ev => ({
+      ...ev,
+      personalizedScore: Number.isFinite(ev.personalizedScore)
+        ? ev.personalizedScore
+        : (Number.isFinite(ev.matchScore) ? ev.matchScore : 0)
+    }));
+
+    // When enhancement is disabled or running in background mode, return fast without external API calls
+    if (enhance === 'false' || background === 'true') {
+      const minVibe = parseInt(vibeMatch) || 0;
+      let filtered = withScores;
+      if (minVibe > 0) {
+        filtered = withScores.filter(e => (e.personalizedScore || 0) >= minVibe);
+      }
+      // Map legacy matchScore and sort
+      filtered = filtered
+        .map(e => ({
+          ...e,
+          matchScore: Number.isFinite(e.personalizedScore)
+            ? e.personalizedScore
+            : (Number.isFinite(e.matchScore) ? e.matchScore : 0)
+        }))
+        .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
+
       return res.status(200).json({
-        events: baseEvents,
+        events: filtered,
         enhanced: false,
-        message: 'Music API enhancement disabled',
+        message: background === 'true' ? 'Background mode - enhancement skipped' : 'Music API enhancement disabled',
         totalEvents: baseEvents.length,
-        city: city,
+        city,
         timestamp: new Date().toISOString()
       });
     }
@@ -99,11 +139,11 @@ export default async function handler(req, res) {
     const userPreferences = await musicApiService.getUserMusicPreferences(userId);
 
     // Enhance events with music API data (process top events first)
-    const enhancedEvents = [];
-    const maxEventsToEnhance = 10; // Limit to avoid rate limits and timeouts
+  const enhancedEvents = [];
+  const maxEventsToEnhance = 10; // Limit to avoid rate limits and timeouts
     
-    // Sort by existing score to enhance the most promising events first
-    const sortedEvents = baseEvents
+  // Sort by existing or derived score to enhance the most promising events first
+    const sortedEvents = withScores
       .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0))
       .slice(0, maxEventsToEnhance);
 
@@ -150,7 +190,7 @@ export default async function handler(req, res) {
     }
 
     // Add remaining unenhanced events
-    const remainingEvents = baseEvents.slice(maxEventsToEnhance).map(event => ({
+    const remainingEvents = withScores.slice(maxEventsToEnhance).map(event => ({
       ...event,
       enhanced: false,
       reason: 'Rate limit - not enhanced'
@@ -158,18 +198,31 @@ export default async function handler(req, res) {
 
     const allEvents = [...enhancedEvents, ...remainingEvents];
 
-    // Re-sort by enhanced scores
-    allEvents.sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
+    // Optional: apply vibeMatch threshold filtering if requested
+    const minVibe = parseInt(vibeMatch) || 0;
+    let filtered = allEvents;
+    if (minVibe > 0) {
+      filtered = allEvents.filter(e => (e.personalizedScore || 0) >= minVibe);
+    }
+
+    // Ensure legacy consumers can use matchScore
+    filtered = filtered.map(e => ({
+      ...e,
+      matchScore: Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0)
+    }));
+
+    // Re-sort by final scores
+    filtered.sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
 
     const response = {
-      events: allEvents,
+      events: filtered,
       enhanced: true,
       enhancementStats: {
         totalEvents: baseEvents.length,
         enhancedEvents: enhancedEvents.length,
         failedEnhancements: enhancedEvents.filter(e => e.enhancementError).length,
         averageBoost: enhancedEvents.reduce((sum, e) => 
-          sum + (e.musicApiData?.totalBoost || 0), 0) / enhancedEvents.length || 0
+          sum + (e.musicApiData?.totalBoost || 0), 0) / Math.max(enhancedEvents.length, 1)
       },
       userPreferences,
       timestamp: new Date().toISOString()
