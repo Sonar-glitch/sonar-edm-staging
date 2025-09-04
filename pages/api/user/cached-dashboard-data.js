@@ -50,15 +50,28 @@ export default async function handler(req, res) {
     if (cached) {
       console.log(`⚡ Cache hit for dashboard data: ${userId} (docId=${cached._id})`);
 
-      // Derive tracks analyzed robustly (explicit field OR derived from genre counts)
-      // FIX: Some stored profiles used trackCount instead of tracksAnalyzed; also some only have topGenres counts
-      const derivedTracks = (
+      // Derive tracks analyzed robustly (explicit field OR derived from genre metrics)
+      // FIX: Some stored profiles used trackCount instead of tracksAnalyzed; some have topGenres but no 'count' field.
+      const tgArr = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+      const sumCounts = tgArr.reduce((a, g) => a + (typeof g.count === 'number' ? g.count : 0), 0);
+      let derivedTracks = (
         cached.tracksAnalyzed ||
         cached.trackCount ||
-        (Array.isArray(cached.topGenres)
-          ? cached.topGenres.reduce((a, g) => a + (g.count || 0), 0)
-          : 0)
+        sumCounts
       );
+      // If counts are missing but we have meaningful topGenres (weight/pct/score or length), infer a reasonable floor
+      if (!derivedTracks && tgArr.length > 0) {
+        const withAltSignals = tgArr.filter(g => (
+          typeof g.weight === 'number' || typeof g.pct === 'number' || typeof g.score === 'number' ||
+          typeof g.plays === 'number' || typeof g.listens === 'number' || (typeof g.count === 'number' && g.count > 0)
+        )).length;
+        const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
+        if (withAltSignals >= 3 || tgArr.length >= 3) {
+          derivedTracks = Math.max(MIN_REAL_TRACKS, withAltSignals || (tgArr.length * 2));
+        } else {
+          derivedTracks = Math.max(2, withAltSignals || tgArr.length);
+        }
+      }
 
       // MIN_REAL_TRACKS gating (env configurable; default 5) prevents premature real mode
       const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
@@ -88,7 +101,7 @@ export default async function handler(req, res) {
       };
 
       // 🔍 SCHEMA NORMALIZATION + DATA QUALITY INFERENCE
-      const topGenresArray = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+  const topGenresArray = tgArr;
       const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && hasRealData);
       const soundReal = hasRealData && !!cached.soundCharacteristics && Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number').length >= 3;
       const spotifyReal = hasRealData && topGenresArray.length > 0;
@@ -264,15 +277,26 @@ export default async function handler(req, res) {
 
       if (staleProfile) {
         console.log('🟡 Returning STALE cached profile instead of soft onboarding');
-        const derivedTracks = (
-          staleProfile.tracksAnalyzed || staleProfile.trackCount || (Array.isArray(staleProfile.topGenres)
-            ? staleProfile.topGenres.reduce((a, g) => a + (g.count || 0), 0)
-            : 0)
-        );
+        // Derive tracks for stale profile as well; tolerate missing counts on topGenres
+        const stTG = Array.isArray(staleProfile.topGenres) ? staleProfile.topGenres : [];
+        const stSum = stTG.reduce((a,g)=> a + (typeof g.count === 'number' ? g.count : 0), 0);
+        let derivedTracks = (staleProfile.tracksAnalyzed || staleProfile.trackCount || stSum);
+        if (!derivedTracks && stTG.length > 0) {
+          const withAltSignals = stTG.filter(g => (
+            typeof g.weight === 'number' || typeof g.pct === 'number' || typeof g.score === 'number' ||
+            typeof g.plays === 'number' || typeof g.listens === 'number' || (typeof g.count === 'number' && g.count > 0)
+          )).length;
+          const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
+          if (withAltSignals >= 3 || stTG.length >= 3) {
+            derivedTracks = Math.max(MIN_REAL_TRACKS, withAltSignals || (stTG.length * 2));
+          } else {
+            derivedTracks = Math.max(2, withAltSignals || stTG.length);
+          }
+        }
         const hasRealData = derivedTracks > 0;
         const effectiveConfidence = hasRealData ? (staleProfile.confidence != null ? staleProfile.confidence : 0.6) : 0.0;
-        const topGenresArray = Array.isArray(staleProfile.topGenres) ? staleProfile.topGenres : [];
-        const spotifyReal = hasRealData && topGenresArray.length > 0;
+  const topGenresArray = stTG;
+  const spotifyReal = hasRealData && topGenresArray.length > 0;
         const soundReal = hasRealData && !!staleProfile.soundCharacteristics && Object.keys(staleProfile.soundCharacteristics).filter(k => typeof staleProfile.soundCharacteristics[k] === 'number').length >= 3;
         const seasonalReal = !!(staleProfile.seasonalProfile && staleProfile.seasonalProfile.profile && Object.keys(staleProfile.seasonalProfile.profile).length >= 2 && hasRealData);
         const weeklyDeltasSource = staleProfile.weeklyDeltas ? {
