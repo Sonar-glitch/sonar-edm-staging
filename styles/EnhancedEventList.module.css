@@ -179,6 +179,11 @@
   font-size: 1.1rem;
   font-weight: 600;
   text-shadow: 0 0 10px rgba(218, 218, 218, 0.3);
+  display: -webkit-box;
+  line-clamp: 1;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* ENHANCED CIRCULAR PROGRESS - BIGGER SOLID COMPLETION CIRCLE */

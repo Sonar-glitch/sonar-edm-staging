@@ -8,7 +8,10 @@ const DeltaIndicator = memo(({ type, characteristicKey, getDeltaIndicator }) => 
   const delta = getDeltaIndicator(type, characteristicKey);
   if (!delta) return null;
   const { arrow, change, color } = delta;
-  return <span className={styles.deltaIndicator} style={{ color }}>{arrow} {change}</span>;
+  // Ensure signed label matches direction (e.g., +3% / -2%)
+  const numeric = parseInt(String(change).replace('%',''), 10);
+  const signed = isNaN(numeric) ? String(change) : `${arrow === '↗️' ? '+' : '-'}${Math.abs(numeric)}%`;
+  return <span className={styles.deltaIndicator} style={{ color }}>{arrow} {signed}</span>;
 });
 DeltaIndicator.displayName = 'DeltaIndicator';
 

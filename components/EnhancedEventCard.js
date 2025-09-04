@@ -3,7 +3,7 @@ import styles from '@/styles/EnhancedEventCard.module.css';
 import MatchPercentage from './MatchPercentage';
 import { FaCalendarAlt, FaMapMarkerAlt, FaMusic } from 'react-icons/fa';
 
-// Helper function to format price safely
+// Helper function to format price safely (supports price and priceRange)
 const formatPrice = (price) => {
   if (!price) return null;
   
@@ -25,6 +25,9 @@ const formatPrice = (price) => {
 };
 
 export default function EnhancedEventCard({ event }) {
+  const effectiveMatch = Number.isFinite(event?.matchScore)
+    ? event.matchScore
+    : (Number.isFinite(event?.personalizedScore) ? Math.round(event.personalizedScore) : 0);
   // Format date to display as "Thu, May 1"
   const formatDate = (dateString) => {
     if (!dateString) return '';
@@ -44,7 +47,8 @@ export default function EnhancedEventCard({ event }) {
     };
     
     // Try to determine venue type from venue name or type property
-    const venueLower = (event.venue || '').toLowerCase();
+    const venueName = typeof event.venue === 'object' ? (event.venue?.name || '') : (event.venue || '');
+    const venueLower = venueName.toLowerCase();
     
     for (const [key, value] of Object.entries(venueTypes)) {
       if (venueLower.includes(key)) {
@@ -60,14 +64,17 @@ export default function EnhancedEventCard({ event }) {
   const formatArtists = () => {
     if (!event.artists || !Array.isArray(event.artists) || event.artists.length === 0) {
       // If no artists array, try to extract from name or use default
-      return [{ name: event.name.split(' - ')[0] || 'TBA', matchScore: Math.round(event.matchScore * 0.9) }];
+      return [{ name: (event.name || '').split(' - ')[0] || 'TBA', matchScore: Math.round((effectiveMatch || 0) * 0.9) }];
     }
     
     // Return up to 3 artists with match scores
-    return event.artists.slice(0, 3).map(artist => ({
-      name: artist.name,
-      matchScore: artist.matchScore || Math.round(event.matchScore * 0.9)
-    }));
+    return event.artists.slice(0, 3).map(artist => {
+      const name = typeof artist === 'string' ? artist : (artist?.name || 'Artist');
+      const aScore = typeof artist === 'object' && Number.isFinite(artist.matchScore)
+        ? Math.round(artist.matchScore)
+        : Math.round((effectiveMatch || 0) * 0.9);
+      return { name, matchScore: aScore };
+    });
   };
 
   // Get formatted date
@@ -80,15 +87,20 @@ export default function EnhancedEventCard({ event }) {
   const artists = formatArtists();
   
   // Get primary genre
-  const primaryGenre = event.genres && event.genres.length > 0 
-    ? event.genres[0] 
+  const primaryGenre = Array.isArray(event.genres) && event.genres.length > 0 
+    ? String(event.genres[0]) 
     : 'Electronic';
+
+  // City label
+  const city = (typeof event.venue === 'object' ? event.venue?.city : event.city) || '';
+  // Price label (support priceRange)
+  const priceLabel = formatPrice(event.priceRange || event.price);
 
   return (
     <div className={styles.card}>
       {/* Event header with name and venue */}
       <div className={styles.header}>
-        <h3 className={styles.title}>{event.name}</h3>
+        <h3 className={styles.title} title={event.name}>{event.name}</h3>
         <p className={styles.venue}>
           {typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBA') : (event.venue || 'Venue TBA')} {venueType && <span className={styles.venueType}>• {venueType}</span>}
         </p>
@@ -121,23 +133,30 @@ export default function EnhancedEventCard({ event }) {
         </div>
         
         {/* Price tag if available */}
-        {formatPrice(event.price) && (
+        {priceLabel && (
           <div className={styles.priceTag}>
-            <span>{formatPrice(event.price)}</span>
+            <span>{priceLabel}</span>
           </div>
         )}
         
-        {/* Date tag */}
-        <div className={styles.dateTag}>
+        {/* Date and City row */}
+        <div className={styles.dateTag} title={event.date}>
+          <FaCalendarAlt className={styles.icon} />
           <span>{formattedDate}</span>
         </div>
+        {city && (
+          <div className={styles.cityTag}>
+            <FaMapMarkerAlt className={styles.icon} />
+            <span>{city}</span>
+          </div>
+        )}
       </div>
       
       {/* Bottom section with details button and match percentage */}
       <div className={styles.bottomSection}>
-        <button className={styles.detailsButton}>Details</button>
+  <button className={styles.detailsButton}>Details</button>
         <div className={styles.matchPercentage}>
-          <MatchPercentage percentage={event.matchScore} />
+          <MatchPercentage percentage={effectiveMatch} />
         </div>
       </div>
     </div>

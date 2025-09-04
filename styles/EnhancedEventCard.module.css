@@ -16,14 +16,20 @@
 }
 
 .header {
-  margin-bottom: 15px;
+  margin-bottom: 12px;
 }
 
 .title {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   font-weight: bold;
   margin: 0 0 5px 0;
   color: white;
+  line-height: 1.2;
+  display: -webkit-box;
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .venue {
@@ -32,6 +38,10 @@
   display: flex;
   align-items: center;
   margin: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .venueType {
@@ -40,7 +50,7 @@
 }
 
 .artistsSection {
-  margin-bottom: 15px;
+  margin-bottom: 12px;
 }
 
 .featuring {
@@ -52,7 +62,7 @@
 .artist {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 
 .artistName {
@@ -80,12 +90,22 @@
 .details {
   display: flex;
   gap: 10px;
-  margin-bottom: 15px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
 }
 
 .genreTag, .priceTag, .dateTag {
   background: linear-gradient(90deg, rgba(0, 198, 255, 0.2) 0%, rgba(255, 0, 234, 0.2) 100%);
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cityTag {
+  background: linear-gradient(90deg, rgba(0, 198, 255, 0.12) 0%, rgba(255, 0, 234, 0.12) 100%);
   border-radius: 20px;
   padding: 5px 12px;
   font-size: 0.8rem;
@@ -105,8 +125,8 @@
 }
 
 .detailsButton {
-  background: none;
-  border: 1px solid #00c6ff;
+  background: rgba(0,0,0,0.2);
+  border: 1px solid rgba(0, 198, 255, 0.6);
   color: white;
   border-radius: 20px;
   padding: 5px 15px;
@@ -116,7 +136,7 @@
 }
 
 .detailsButton:hover {
-  background: linear-gradient(90deg, rgba(0, 198, 255, 0.3) 0%, rgba(255, 0, 234, 0.3) 100%);
+  background: linear-gradient(90deg, rgba(0, 198, 255, 0.25) 0%, rgba(255, 0, 234, 0.25) 100%);
 }
 
 .matchPercentage {
