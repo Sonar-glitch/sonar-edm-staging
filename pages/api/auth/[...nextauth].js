@@ -16,6 +16,19 @@ export const authOptions = {
      
     })
   ],
+  // Surface a clear log when env is not configured in staging
+  ...( (!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET) ? {
+    logger: {
+      warn(code, ...message) {
+        if (code === 'NO_SPOTIFY_ENV') return; // avoid loops
+        console.warn('[auth] Spotify env missing:', {
+          SPOTIFY_CLIENT_ID: !!process.env.SPOTIFY_CLIENT_ID,
+          SPOTIFY_CLIENT_SECRET: !!process.env.SPOTIFY_CLIENT_SECRET,
+          NEXTAUTH_URL: process.env.NEXTAUTH_URL || null
+        }, ...message);
+      }
+    }
+  } : {}),
   cookies: {
     sessionToken: {
       name: `next-auth.session-token`,
@@ -133,7 +146,7 @@ export const authOptions = {
     }
   },
   pages: {
-    signIn: "/",
+  signIn: "/auth/signin",
     error: "/auth/error" // Updated to a dedicated error page
   },
   secret: process.env.NEXTAUTH_SECRET,
