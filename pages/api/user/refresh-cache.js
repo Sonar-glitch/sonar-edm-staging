@@ -34,11 +34,46 @@ export default async function handler(req, res) {
       email: session.user.email 
     });
 
-    console.log(`✅ Cache cleared for ${userId}, fresh profile will be generated on next request`);
+    console.log(`✅ Cache cleared for ${userId}. Triggering real taste collection…`);
+
+    // Non-blocking trigger of the real collector to rebuild immediately
+    try {
+      const proto = (req.headers['x-forwarded-proto'] || 'https');
+      const host = req.headers['x-forwarded-host'] || req.headers.host;
+      const baseUrl = `${proto}://${host}`;
+      const triggerUrl = `${baseUrl}/api/user/real-taste-collection`;
+
+      // Fire-and-forget; forward cookies to preserve auth/session
+      // Do not await to keep this endpoint fast
+      fetch(triggerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          // Forward cookies for next-auth session
+          'cookie': req.headers.cookie || ''
+        },
+        // Minimal body; the collector reads session from cookies
+        body: JSON.stringify({ reason: 'refresh-cache' })
+      })
+      .then(async r => {
+        if (!r.ok) {
+          const t = await r.text().catch(() => '');
+          console.warn('⚠️ real-taste-collection trigger returned non-OK:', r.status, t);
+        } else {
+          console.log('🚀 real-taste-collection trigger accepted');
+        }
+      })
+      .catch(err => {
+        console.warn('⚠️ Failed to trigger real-taste-collection:', err.message);
+      });
+    } catch (triggerErr) {
+      console.warn('⚠️ Error preparing trigger for real-taste-collection:', triggerErr.message);
+    }
 
     return res.status(200).json({
       success: true,
-      message: 'Cache refreshed successfully',
+      message: 'Cache refreshed; rebuilding started',
+      collectorTriggered: true,
       action: 'reload_dashboard',
       timestamp: new Date().toISOString()
     });

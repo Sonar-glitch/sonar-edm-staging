@@ -7,6 +7,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]";
 
 let cachedClient = null;
+const DB_NAME = process.env.MONGODB_DB || 'test';
 
 async function connectToDatabase() {
   if (cachedClient) {
@@ -177,7 +178,7 @@ export default async function handler(req, res) {
     let dbClientForProgress = null;
     try {
       dbClientForProgress = await connectToDatabase();
-      const db = dbClientForProgress.db('sonar');
+      const db = dbClientForProgress.db(DB_NAME);
       await db.collection('tasteCollectionProgress').updateOne(
         { email: session.user.email },
         { $set: {
@@ -225,8 +226,8 @@ export default async function handler(req, res) {
     let client, db;
     try {
       client = dbClientForProgress || await connectToDatabase();
-      db = client.db('sonar');
-    } catch (dbErr) {
+      db = client.db(DB_NAME);
+  } catch (dbErr) {
       console.error('❌ [Real Taste Collection] DB connect error:', dbErr.message);
       return res.status(503).json({ error: 'DB_CONNECT_FAILED', message: dbErr.message, fallback: true });
     }
@@ -343,8 +344,8 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('❌ [Real Taste Collection] Error (unhandled):', { message: error.message, stack: error.stack });
     try {
-      const client = await connectToDatabase();
-      const db = client.db('sonar');
+  const client = await connectToDatabase();
+  const db = client.db(DB_NAME);
       await db.collection('tasteCollectionProgress').updateOne(
         { email: (req?.body?.email) || 'unknown' },
         { $set: { overall: 'error', lastUpdated: new Date(), currentStep: 'error' } }

@@ -79,9 +79,9 @@ export default async function handler(req, res) {
       if (derivedTracks === 0) realDataReason = 'ZERO_TRACKS';
       else if (derivedTracks >= MIN_REAL_TRACKS) realDataReason = 'OK';
 
-      const hasRealData = derivedTracks >= MIN_REAL_TRACKS;
-      const demoReason = hasRealData ? null : realDataReason;
-      const effectiveConfidence = hasRealData
+  const hasRealData = derivedTracks >= MIN_REAL_TRACKS;
+  const demoReason = hasRealData ? null : realDataReason;
+  const effectiveConfidence = hasRealData
         ? (cached.confidence != null ? cached.confidence : 0.7)
         : 0.0; // show 0 when truly no tracks analyzed
 
@@ -102,9 +102,13 @@ export default async function handler(req, res) {
 
       // 🔍 SCHEMA NORMALIZATION + DATA QUALITY INFERENCE
   const topGenresArray = tgArr;
-      const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && hasRealData);
-      const soundReal = hasRealData && !!cached.soundCharacteristics && Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number').length >= 3;
-      const spotifyReal = hasRealData && topGenresArray.length > 0;
+  // Relaxed gating: count presence of signals even if derivedTracks is low
+  const hasGenreSignals = topGenresArray.length >= 3 || (topGenresArray.length > 0 && derivedTracks > 0);
+  const soundNumericKeys = !!cached.soundCharacteristics ? Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number') : [];
+  const hasSoundSignals = soundNumericKeys.length >= 3;
+  const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && (hasRealData || hasGenreSignals));
+  const soundReal = hasSoundSignals; // do not require hasRealData strictly
+  const spotifyReal = hasGenreSignals; // presence of genres indicates real signals
 
       const weeklyDeltasSource = cached.weeklyDeltas ? {
         weeklyDeltas: {
@@ -168,8 +172,8 @@ export default async function handler(req, res) {
       }
 
       const dashboardData = {
-  demoMode: aggregatedDemo,
-  realDataReason,
+        demoMode: aggregatedDemo,
+        realDataReason,
         dataSources: dataSourcesAggregate,
 
         genreProfile: {

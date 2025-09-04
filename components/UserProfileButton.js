@@ -89,7 +89,9 @@ export default function UserProfileButton() {
       });
 
       if (response.ok) {
-        alert('✅ Cache refreshed! Reloading page...');
+        const result = await response.json().catch(() => ({}));
+        const msg = result?.collectorTriggered ? '✅ Cache refreshed — rebuilding started. This takes ~30–60s.' : '✅ Cache refreshed! Reloading...';
+        alert(msg);
         window.location.reload();
       } else {
         alert('❌ Failed to refresh cache');
