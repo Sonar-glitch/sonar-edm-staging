@@ -21,7 +21,8 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
     );
   }
   
-  const percentage = Math.round(score);
+  // Show 1-decimal precision to better differentiate close scores
+  const percentage = Math.max(0, Math.min(100, Number.isFinite(score) ? Math.round(score * 10) / 10 : 0));
   const radius = 45; // BIGGER: Increased from 35 to 45
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
@@ -192,9 +193,9 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
       
       {/* Percentage text in center - PROPER FONT WITH GLOW */}
       <div className={styles.progressTextEnhanced}>
-        <span className={styles.percentageNumberEnhanced} style={{
+  <span className={styles.percentageNumberEnhanced} style={{
           textShadow: `0 0 20px ${getColor()}CC, 0 0 40px ${getColor()}88, 0 0 60px ${getColor()}44`
-        }}>{percentage}</span>
+  }}>{Number.isInteger(percentage) ? percentage : percentage.toFixed(1)}</span>
         <span className={styles.percentageSymbolEnhanced}>%</span>
       </div>
       
@@ -203,7 +204,7 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
         <div className={styles.circularTooltip}>
           <div className={styles.tooltipHeader}>
             <span className={styles.tooltipTitle}>Match Score</span>
-            <span className={styles.totalScore}>{breakdown.total}%</span>
+            <span className={styles.totalScore}>{Number.isInteger(breakdown.total) ? breakdown.total : (Math.round(breakdown.total*10)/10).toFixed(1)}%</span>
           </div>
           
           <div className={styles.breakdownItems}>
@@ -372,10 +373,49 @@ export default function EnhancedEventList({
 
   // SURGICAL ADDITION: Trigger reload when filters change
   useEffect(() => {
-    loadEvents();
+    // Client cache to avoid constant refetching on navigation within session
+    const CACHE_KEY = 'tiko_events_cache_v1';
+    const keyParts = [
+      location?.city || 'unknown',
+      location?.latitude || 'lat',
+      location?.longitude || 'lon',
+      vibeMatch
+    ];
+    const scopedKey = `${CACHE_KEY}:${keyParts.join('|')}`;
+
+    try {
+      const raw = sessionStorage.getItem(scopedKey);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        // 10 min TTL
+        if (Date.now() - cached._ts < 10 * 60 * 1000 && Array.isArray(cached.events)) {
+          setEvents(cached.events);
+          setLoading(false);
+          setDebugInfo({
+            query: `Cached: ${cached.events.length} events`,
+            timestamp: new Date().toISOString(),
+            source: 'client-cache',
+            vibeMatchFilter: vibeMatch
+          });
+          if (onDataSourceUpdate) {
+            onDataSourceUpdate({
+              isReal: true,
+              lastFetch: new Date().toISOString(),
+              eventsFound: cached.events.length,
+              vibeMatchFilter: vibeMatch,
+              location: location?.city || 'Toronto',
+              source: 'client-cache'
+            });
+          }
+          return; // Skip network
+        }
+      }
+    } catch {}
+
+    loadEvents(scopedKey);
   }, [userProfile, location, vibeMatch]);
 
-  const loadEvents = async () => {
+  const loadEvents = async (scopedKey) => {
     try {
       setLoading(true);
       setDebugInfo({ query: 'Loading events...', timestamp: new Date().toISOString() });
@@ -455,12 +495,18 @@ export default function EnhancedEventList({
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      const data = await response.json();
+  const data = await response.json();
 
       // PRESERVED: All existing response handling logic (unchanged)
       if (data.events && data.events.length > 0) {
 
-        setEvents(data.events);
+        // Add tiny deterministic jitter to break ties client-side without affecting ordering perceptibly
+        const withJitter = data.events.map((e, idx) => {
+          const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
+          const jitter = ((idx % 7) + 1) * 0.03; // up to ~0.21
+          return { ...e, personalizedScore: Math.min(100, base + jitter) };
+        });
+        setEvents(withJitter);
         
         const newDebugInfo = {
           query: `Found ${data.events.length} events`,
@@ -472,18 +518,21 @@ export default function EnhancedEventList({
         setDebugInfo(newDebugInfo);
 
         // SURGICAL ADDITION: Update parent with successful data source
-        if (onDataSourceUpdate) {
+    if (onDataSourceUpdate) {
           onDataSourceUpdate({
             isReal: true,
             lastFetch: new Date().toISOString(),
-            eventsFound: data.events.length,
+      eventsFound: withJitter.length,
             vibeMatchFilter: vibeMatch,
-            location: locationData?.city || 'Toronto'
+      location: locationData?.city || 'Toronto'
           });
         }
 
+    // Write to client cache
+    try { sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
+
       } else {
-        setEvents([]);
+  setEvents([]);
         
         const newDebugInfo = {
           query: 'No events found',
@@ -508,7 +557,7 @@ export default function EnhancedEventList({
 
     } catch (err) {
       console.error('Events loading error:', err);
-      setError(err.message);
+  setError(err.message);
       setEvents([]);
       
       const newDebugInfo = {
@@ -520,7 +569,7 @@ export default function EnhancedEventList({
       setDebugInfo(newDebugInfo);
 
       // SURGICAL ADDITION: Update parent with error data source
-      if (onDataSourceUpdate) {
+  if (onDataSourceUpdate) {
         onDataSourceUpdate({
           isReal: false,
           error: 'LOAD_ERROR',

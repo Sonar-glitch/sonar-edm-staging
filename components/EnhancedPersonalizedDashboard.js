@@ -60,7 +60,8 @@ export default function EnhancedPersonalizedDashboard() {
   // Event filter state management
   const [userLocation, setUserLocation] = useState(null);
   const [eventFilters, setEventFilters] = useState({
-    vibeMatch: 0,
+  // Default vibe match set to 50% per requirements
+  vibeMatch: 50,
     location: null
   });
   // Refs for geolocation gating
@@ -585,22 +586,22 @@ export default function EnhancedPersonalizedDashboard() {
     const globalDemoEligible = isDemoMode && ['spotify','soundstat','seasonal','weeklyDeltas'].includes(sourceKey) && (tracksAnalyzed === 0) && !source.isReal;
 
     // 🎯 COMPREHENSIVE DATA QUALITY ASSESSMENT (per-source)
-    let isReal = false;
-    let confidence = 0;
-    let label = '⚠️ Demo Data';
+  let isReal = false;
+  let confidence = 0;
+  let label = '⚠️ Demo Data';
     
     // For real data assessment, check source.isReal flag first
   if (!source.isReal || tracksAnalyzed === 0 || pending) {
       isReal = false;
       label = '⚠️ Demo Data';
-    } else if (sourceKey === 'spotify') {
+  } else if (sourceKey === 'spotify') {
       // Spotify section: Based on actual artists/tracks analyzed
       const artistsAnalyzed = source.tracksAnalyzed || 0;
       confidence = source.confidence || 0;
       
       if (artistsAnalyzed === 0 || pending) {
         isReal = false;
-        label = '⚠️ Fallback Data';
+        label = '⚠️ Demo Data';
       } else if (artistsAnalyzed >= 10 && confidence >= 0.8) {
         isReal = true;
         label = '✅ Real Data';
@@ -612,7 +613,7 @@ export default function EnhancedPersonalizedDashboard() {
         label = `⚠️ Limited Data (${artistsAnalyzed} tracks)`;
       } else {
         isReal = false;
-        label = '⚠️ Fallback Data';
+        label = '⚠️ Demo Data';
       }
       
     } else if (sourceKey === 'soundstat') {
@@ -621,7 +622,7 @@ export default function EnhancedPersonalizedDashboard() {
       
       if (tracksAnalyzed === 0 || pending) {
         isReal = false;
-        label = '⚠️ Fallback Data';
+        label = '⚠️ Demo Data';
       } else if (tracksAnalyzed >= 10 && confidence >= 0.8) {
         isReal = true;
         label = '✅ Real Data';
@@ -633,7 +634,7 @@ export default function EnhancedPersonalizedDashboard() {
         label = `⚠️ Limited Data (${tracksAnalyzed} tracks)`;
       } else {
         isReal = false;
-        label = '⚠️ Fallback Data';
+        label = '⚠️ Demo Data';
       }
       
     } else if (sourceKey === 'seasonal') {
@@ -642,7 +643,7 @@ export default function EnhancedPersonalizedDashboard() {
       
       if (tracksAnalyzed === 0 || pending) {
         isReal = false;
-        label = '⚠️ Fallback Data';
+        label = '⚠️ Demo Data';
       } else if (tracksAnalyzed >= 20 && confidence >= 0.7) {
         isReal = true;
         label = '✅ Real Data';
@@ -654,7 +655,7 @@ export default function EnhancedPersonalizedDashboard() {
         label = `⚠️ Limited Data (${tracksAnalyzed} tracks)`;
       } else {
         isReal = false;
-        label = '⚠️ Fallback Data';
+        label = '⚠️ Demo Data';
       }
       
     } else if (sourceKey === 'events') {
@@ -993,11 +994,41 @@ export default function EnhancedPersonalizedDashboard() {
                 {getDataIndicator('spotify')}
               </div>
               <div className={styles.cardContent}>
-                <Top5GenresSpiderChart 
-                  data={dashboardData.genreProfile}
-                  dataSource={dataSources.spotify}
-                  getDeltaIndicator={getDeltaIndicator}
-                />
+                {/* Compact mobile summary for genres */}
+                {typeof window !== 'undefined' && window.innerWidth <= 640 ? (
+                  <div style={{display:'grid', gap:8}}>
+                    {(Array.isArray(dashboardData?.genreProfile?.topGenres)
+                      ? dashboardData.genreProfile.topGenres
+                      : Object.entries(dashboardData?.genreProfile || {})
+                          .filter(([k,v]) => typeof v === 'number')
+                          .map(([name, score]) => ({ name, score }))
+                    )
+                      .slice(0,3)
+                      .map((g, idx) => {
+                        const key = (g.name || g.genre || '').toLowerCase();
+                        const delta = getDeltaIndicator('genres', key);
+                        return (
+                          <div key={idx} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                            <div style={{display:'flex', alignItems:'center', gap:8}}>
+                              <span style={{fontWeight:600}}>{g.name || g.genre || 'Genre'}</span>
+                              {delta && (
+                                <span style={{color:delta.color, fontSize:12}}>{delta.arrow} {delta.change}</span>
+                              )}
+                            </div>
+                            <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
+                              <div style={{width:`${Math.min(100, Math.round((g.weight||g.score||g.pct||0)*100))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  <Top5GenresSpiderChart 
+                    data={dashboardData.genreProfile}
+                    dataSource={dataSources.spotify}
+                    getDeltaIndicator={getDeltaIndicator}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -1009,7 +1040,23 @@ export default function EnhancedPersonalizedDashboard() {
                 {getDataIndicator('seasonal')}
               </div>
               <div className={styles.cardContent}>
-                <CompactSeasonalVibes data={dashboardData.seasonalProfile} />
+                {/* Compact mobile summary for seasonal vibes */}
+                {typeof window !== 'undefined' && window.innerWidth <= 640 ? (
+                  <div style={{display:'grid', gap:8}}>
+                    {Object.entries(dashboardData?.seasonalProfile?.seasons || dashboardData?.seasonalAnalysis?.seasons || {})
+                      .slice(0,3)
+                      .map(([season, val], idx) => (
+                        <div key={idx} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                          <span style={{fontWeight:600}}>{season}</span>
+                          <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
+                            <div style={{width:`${Math.min(100, Math.round(((val?.score||val||0))*100))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                ) : (
+                  <CompactSeasonalVibes data={dashboardData.seasonalProfile} />
+                )}
               </div>
             </div>
           </div>
@@ -1024,11 +1071,34 @@ export default function EnhancedPersonalizedDashboard() {
                 {getDataIndicator('soundstat')}
               </div>
               <div className={styles.cardContent}>
-                <SoundCharacteristics 
-                  data={dashboardData.soundCharacteristics}
-                  dataSource={dataSources.soundstat}
-                  getDeltaIndicator={getDeltaIndicator}
-                />
+                {/* Compact mobile summary for sound characteristics */}
+                {typeof window !== 'undefined' && window.innerWidth <= 640 ? (
+                  <div style={{display:'grid', gap:8}}>
+                    {['energy','danceability','positivity'].map((k) => {
+                      const val = dashboardData?.soundCharacteristics?.[k];
+                      const delta = getDeltaIndicator('soundCharacteristics', k);
+                      return (
+                        <div key={k} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                          <div style={{display:'flex', alignItems:'center', gap:8}}>
+                            <span style={{textTransform:'capitalize', fontWeight:600}}>{k}</span>
+                            {delta && (
+                              <span style={{color:delta.color, fontSize:12}}>{delta.arrow} {delta.change}</span>
+                            )}
+                          </div>
+                          <div style={{width:140, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
+                            <div style={{width:`${Math.min(100, Math.round((val||0)*100))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <SoundCharacteristics 
+                    data={dashboardData.soundCharacteristics}
+                    dataSource={dataSources.soundstat}
+                    getDeltaIndicator={getDeltaIndicator}
+                  />
+                )}
               </div>
             </div>
           </div>
