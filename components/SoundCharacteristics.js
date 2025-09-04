@@ -37,30 +37,38 @@ export default function SoundCharacteristics({ data, dataSource, getDeltaIndicat
       }
 
       if (features) {
+        // Normalize helper: accept 0-1 or 0-100, return 0-100 integer
+        const toPct = (v) => {
+          if (v == null || Number.isNaN(+v)) return undefined;
+          const n = +v;
+          if (n <= 1 && n >= 0) return Math.round(n * 100);
+          return Math.round(n);
+        };
+
         // Use real data if available
         setCharacteristics({
           energy: {
             value: features.energy !== undefined ?
-              (typeof features.energy === 'number' ? features.energy : Math.round((features.energy || 0) * 100)) : 75,
+              (typeof features.energy === 'number' ? toPct(features.energy) : Math.round((features.energy || 0) * 100)) : 75,
             description: "How energetic and intense your music feels"
           },
           danceability: {
             value: features.danceability !== undefined ?
-              (typeof features.danceability === 'number' ? features.danceability : Math.round((features.danceability || 0) * 100)) : 82,
+              (typeof features.danceability === 'number' ? toPct(features.danceability) : Math.round((features.danceability || 0) * 100)) : 82,
             description: "How suitable your music is for dancing"
           },
           positivity: {
             value: features.positivity !== undefined ?
-              features.positivity :
+              toPct(features.positivity) :
               (features.valence !== undefined ?
-                (typeof features.valence === 'number' ? features.valence : Math.round((features.valence || 0) * 100)) : 65),
+                (typeof features.valence === 'number' ? toPct(features.valence) : Math.round((features.valence || 0) * 100)) : 65),
             description: "The mood of positivity conveyed by your tracks"
           },
           acoustic: {
             value: features.acoustic !== undefined ?
-              features.acoustic :
+              toPct(features.acoustic) :
               (features.acousticness !== undefined ?
-                (typeof features.acousticness === 'number' ? features.acousticness : Math.round((features.acousticness || 0) * 100)) : 25),
+                (typeof features.acousticness === 'number' ? toPct(features.acousticness) : Math.round((features.acousticness || 0) * 100)) : 25),
             description: "How acoustic vs electronic your music is"
           }
         });

@@ -58,7 +58,7 @@ export default function GroupedEventsList({
           radius: '50',
           vibeMatch: vibeMatch.toString()
         });
-        apiUrl = `/api/events?${params.toString()}`;
+  apiUrl = `/api/events/enhanced?${params.toString()}`;
         
         console.log('🎯 [GroupedEventsList] API URL with location:', apiUrl);
 
@@ -75,7 +75,7 @@ export default function GroupedEventsList({
           radius: '50',
           vibeMatch: vibeMatch.toString()
         });
-        apiUrl = `/api/events?${params.toString()}`;
+  apiUrl = `/api/events/enhanced?${params.toString()}`;
 
         setDebugInfo({
           query: `Using Toronto fallback location with ${vibeMatch}% vibe match`,

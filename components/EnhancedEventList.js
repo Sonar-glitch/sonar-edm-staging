@@ -400,7 +400,8 @@ export default function EnhancedEventList({
       }
 
       // SURGICAL CHANGE: Use GET request with query parameters including vibeMatch
-      let apiUrl = '/api/events';
+  // Route fix: point to enhanced events API to avoid 404 on /api/events
+  let apiUrl = '/api/events/enhanced';
 
       if (locationData && locationData.latitude && locationData.longitude) {
         // Use real coordinates when available
@@ -411,7 +412,7 @@ export default function EnhancedEventList({
           radius: '50',
           vibeMatch: vibeMatch.toString() // SURGICAL ADDITION: Pass vibe match filter
         });
-        apiUrl = `/api/events?${params.toString()}`;
+  apiUrl = `/api/events/enhanced?${params.toString()}`;
 
         // DEBUG: Log the location being passed
         console.log('🌍 [EventList] Location passed to API:', {
@@ -434,7 +435,7 @@ export default function EnhancedEventList({
           radius: '50',
           vibeMatch: vibeMatch.toString() // SURGICAL ADDITION: Pass vibe match filter
         });
-        apiUrl = `/api/events?${params.toString()}`;
+  apiUrl = `/api/events/enhanced?${params.toString()}`;
 
         setDebugInfo({
           query: `Using Toronto fallback location with ${vibeMatch}% vibe match`,
