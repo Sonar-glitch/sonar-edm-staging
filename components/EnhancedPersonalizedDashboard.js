@@ -72,6 +72,7 @@ export default function EnhancedPersonalizedDashboard() {
     // 🔐 SIMPLIFIED: Only check onboarding for authenticated users
     if (session) {
       console.log('🔐 User is authenticated:', session.user.email);
+  try { if (typeof window !== 'undefined') { window.tikoUserEmail = session.user.email; } } catch {}
       checkTasteCollectionStatus();
     } else {
       console.log('🔐 User is NOT authenticated - showing sign-in prompt');

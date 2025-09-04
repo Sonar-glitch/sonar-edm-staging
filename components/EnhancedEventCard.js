@@ -40,10 +40,10 @@ const formatPrice = (price) => {
 
 export default function EnhancedEventCard({ event }) {
   // Use provided scores, clamp 0-100 and round for consistent display
-  const rawScore = Number.isFinite(event?.matchScore)
-    ? event.matchScore
-    : (Number.isFinite(event?.personalizedScore) ? event.personalizedScore : 0);
-  const effectiveMatch = Math.max(0, Math.min(100, Math.round(rawScore)));
+  const rawScore = Number.isFinite(event?.personalizedScore)
+    ? event.personalizedScore
+    : (Number.isFinite(event?.matchScore) ? event.matchScore : 0);
+  const effectiveMatch = Math.max(0, Math.min(100, Math.round(rawScore * 10) / 10));
   // Format date to display as "Thu, May 1"
   const formatDate = (dateString) => {
     if (!dateString) return '';
@@ -172,7 +172,7 @@ export default function EnhancedEventCard({ event }) {
       <div className={styles.bottomSection}>
   <button className={styles.detailsButton}>Details</button>
         <div className={styles.matchPercentage}>
-          <MatchPercentage percentage={effectiveMatch} />
+          <MatchPercentage percentage={Number.isInteger(effectiveMatch) ? effectiveMatch : Number(effectiveMatch.toFixed(1))} />
         </div>
       </div>
     </div>

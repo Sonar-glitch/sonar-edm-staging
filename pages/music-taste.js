@@ -130,7 +130,7 @@ const MusicTastePage = () => {
   const savePreferences = async () => {
     setIsSaving(true);
     try {
-      const response = await fetch('/api/user/preferences', {
+  const response = await fetch('/api/user/update-preferences', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(preferences),

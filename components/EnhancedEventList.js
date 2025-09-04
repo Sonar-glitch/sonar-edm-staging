@@ -387,8 +387,8 @@ export default function EnhancedEventList({
       const raw = sessionStorage.getItem(scopedKey);
       if (raw) {
         const cached = JSON.parse(raw);
-        // 10 min TTL
-        if (Date.now() - cached._ts < 10 * 60 * 1000 && Array.isArray(cached.events)) {
+  // 60 min TTL (hourly cache)
+  if (Date.now() - cached._ts < 60 * 60 * 1000 && Array.isArray(cached.events)) {
           setEvents(cached.events);
           setLoading(false);
           setDebugInfo({
@@ -443,14 +443,15 @@ export default function EnhancedEventList({
   // Route fix: point to enhanced events API to avoid 404 on /api/events
   let apiUrl = '/api/events/enhanced';
 
-      if (locationData && locationData.latitude && locationData.longitude) {
+  if (locationData && locationData.latitude && locationData.longitude) {
         // Use real coordinates when available
         const params = new URLSearchParams({
           lat: locationData.latitude.toString(),
           lon: locationData.longitude.toString(),
           city: locationData.city || 'Toronto',
           radius: '50',
-          vibeMatch: vibeMatch.toString() // SURGICAL ADDITION: Pass vibe match filter
+          vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
+          userEmail: (window?.tikoUserEmail || '')
         });
   apiUrl = `/api/events/enhanced?${params.toString()}`;
 
@@ -473,7 +474,8 @@ export default function EnhancedEventList({
           lon: '-79.3832',
           city: 'Toronto',
           radius: '50',
-          vibeMatch: vibeMatch.toString() // SURGICAL ADDITION: Pass vibe match filter
+          vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
+          userEmail: (window?.tikoUserEmail || '')
         });
   apiUrl = `/api/events/enhanced?${params.toString()}`;
 
