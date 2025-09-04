@@ -44,12 +44,14 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
     const venueName = (typeof event.venue === 'object' ? event.venue?.name : event.venue || '').toLowerCase();
     
     // Check if this is actually a music event
-    const musicKeywords = ['dj', 'music', 'concert', 'festival', 'electronic', 'house', 'techno', 'edm', 'dance', 'bass', 'club', 'party', 'live music', 'band', 'artist', 'performance', 'tour'];
+  const musicKeywords = ['dj', 'music', 'concert', 'festival', 'electronic', 'house', 'techno', 'edm', 'dance', 'bass', 'club', 'party', 'live music', 'band', 'artist', 'performance', 'tour', 'set', 'lineup'];
     const nonMusicKeywords = ['museum', 'exhibition', 'castle', 'historic', 'visit', 'sightseeing'];
     
     // Special case: "general admission" is only non-music if it's NOT accompanied by music keywords
-    const hasGeneralAdmission = fullEventText.includes('general admission');
+  const hasGeneralAdmission = fullEventText.includes('general admission');
     const hasSpecificNonMusicVenue = venueName.includes('casa loma') && !fullEventText.includes('concert');
+  const provider = (event?.source || event?.provider || '').toLowerCase();
+  const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
     
     const musicMatches = musicKeywords.filter(word => fullEventText.includes(word));
     const nonMusicMatches = nonMusicKeywords.filter(word => fullEventText.includes(word));
@@ -65,7 +67,7 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
     }
     
     // Heavily penalize non-music events
-    if (nonMusicMatches.length > musicMatches.length) {
+  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
       genreMatch = 5; // Very low music relevance
     } else {
       // REAL Genre matching for actual music events
@@ -77,7 +79,7 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
     // REAL Sound characteristics from venue analysis
     const venueText = venueName + ' ' + fullEventText;
     
-    if (nonMusicMatches.length > musicMatches.length) {
+  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
       soundMatch = 3; // Very low for non-music venues
     } else if (venueText.includes('club') || venueText.includes('lounge')) {
       soundMatch = 20;
@@ -90,7 +92,7 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
     // REAL Artist affinity
     if (event.artists && event.artists.length > 0) {
       artistMatch = Math.min(20, event.artists.length * 4 + 8);
-    } else if (nonMusicMatches.length > musicMatches.length) {
+  } else if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
       artistMatch = 2; // Very low for non-music events
     } else {
       artistMatch = 15;
@@ -99,14 +101,14 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
     // REAL Venue preference
     if (typeof event.venue === 'object' && event.venue?.name) {
       const venueType = event.venue.name.toLowerCase();
-      if (nonMusicMatches.length > musicMatches.length) {
+  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
         venueMatch = 3; // Very low for non-music venues
       } else if (venueType.includes('club')) venueMatch = 12;
       else if (venueType.includes('theater') || venueType.includes('hall')) venueMatch = 15;
       else if (venueType.includes('festival')) venueMatch = 18;
       else venueMatch = 10;
     } else {
-      venueMatch = nonMusicMatches.length > musicMatches.length ? 2 : 8;
+  venueMatch = (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) ? 2 : 8;
     }
     
     // REAL Timing preference
@@ -143,7 +145,7 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
       venueMatch: Math.round(venueMatch * scaleFactor),
       timingMatch: Math.round(timingMatch * scaleFactor),
       total: percentage,
-      isMusicEvent: musicMatches.length > nonMusicMatches.length
+  isMusicEvent: knownMusicProvider || (musicMatches.length > nonMusicMatches.length)
     };
   };
   
@@ -347,7 +349,8 @@ export default function EnhancedEventList({
   dataSource, 
   location, 
   vibeMatch = 0, 
-  onDataSourceUpdate 
+  onDataSourceUpdate,
+  onLocationResolved
 }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -355,6 +358,8 @@ export default function EnhancedEventList({
   const [debugInfo, setDebugInfo] = useState(null);
   // SURGICAL ADDITION: Location state for debugging
   const [userLocation, setUserLocation] = useState(null);
+  // NEW: Notice when we fall back from detected/selected location
+  const [notice, setNotice] = useState(null);
   // SURGICAL ADDITION: Collapsible groups state - START COLLAPSED
   const [collapsedGroups, setCollapsedGroups] = useState(new Set(['mustSee', 'tonight', 'tomorrow', 'thisWeekend', 'nextWeekend', 'national', 'international']));
   // NEW: Local saved IDs (optimistic) + toasts
@@ -415,29 +420,93 @@ export default function EnhancedEventList({
     loadEvents(scopedKey);
   }, [userProfile, location, vibeMatch]);
 
+  // Helper: Try browser geolocation with timeout and reverse geocode to a city string
+  const tryBrowserGeo = async () => {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) return null;
+    const getPosition = (opts) => new Promise((resolve, reject) => {
+      let done = false;
+      const timer = setTimeout(() => { if (!done) reject(new Error('geo-timeout')); }, opts?.timeout ?? 3500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => { done = true; clearTimeout(timer); resolve(pos); },
+        (err) => { done = true; clearTimeout(timer); reject(err); },
+        { enableHighAccuracy: true, timeout: 3500, maximumAge: 600000 }
+      );
+    });
+    try {
+      const pos = await getPosition();
+      const lat = pos.coords.latitude;
+      const lon = pos.coords.longitude;
+      // Reverse geocode via API route to get a friendly city
+      let city = '';
+      try {
+        const r = await fetch(`/api/location/reverse-geocode?lat=${lat}&lon=${lon}`);
+        if (r.ok) { const j = await r.json(); city = j?.city || j?.name || ''; }
+      } catch {}
+      return { city: city || 'Detected Location', latitude: lat, longitude: lon, source: 'browser-geolocation' };
+    } catch {
+      return null;
+    }
+  };
+
+  // Helper: Try IP-based location
+  const tryIpGeo = async () => {
+    try {
+      const locationResponse = await fetch('/api/user/get-location');
+      if (locationResponse.ok) {
+        const j = await locationResponse.json();
+        if (j && (j.latitude || j.lat)) {
+          return {
+            city: j.city || 'Detected City',
+            latitude: j.latitude ?? j.lat,
+            longitude: j.longitude ?? j.lon,
+            source: 'ip-geolocation'
+          };
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  // Helper: Pull last known from profile or localStorage
+  const tryProfileOrLocal = () => {
+    try {
+      const ls = typeof window !== 'undefined' ? window.localStorage.getItem('tiko:lastLocation') : null;
+      const parsed = ls ? JSON.parse(ls) : null;
+      if (parsed && parsed.latitude && parsed.longitude) return { ...parsed, source: 'local-storage' };
+    } catch {}
+    const prof = userProfile?.location || userProfile?.lastLocation;
+    if (prof && (prof.latitude || prof.lat)) {
+      return {
+        city: prof.city || 'Last Location',
+        latitude: prof.latitude ?? prof.lat,
+        longitude: prof.longitude ?? prof.lon,
+        source: 'user-profile'
+      };
+    }
+    return null;
+  };
+
+  // Helper: Canonical Toronto fallback
+  const torontoFallback = { city: 'Toronto', latitude: 43.6532, longitude: -79.3832, source: 'toronto-default' };
+
   const loadEvents = async (scopedKey) => {
     try {
       setLoading(true);
       setDebugInfo({ query: 'Loading events...', timestamp: new Date().toISOString() });
+      setNotice(null);
 
-      // SURGICAL ADDITION: Use provided location or get user location
-      let locationData = location;
-
-      if (!locationData) {
-        try {
-          const locationResponse = await fetch('/api/user/get-location');
-         
-
-          if (locationResponse.ok) {
-            locationData = await locationResponse.json();
-            setUserLocation(locationData);
-          }
-        } catch (locationError) {
-          // Silent fail - use fallback
-        }
-      } else {
-        setUserLocation(locationData);
-      }
+      // Location detection priority:
+      // 1) Provided prop (search box), 2) Browser geolocation, 3) IP, 4) Profile/localStorage, 5) Toronto default
+      let locationData = location || null;
+      if (!locationData) locationData = await tryBrowserGeo();
+      if (!locationData) locationData = await tryIpGeo();
+      if (!locationData) locationData = tryProfileOrLocal();
+      if (!locationData) locationData = torontoFallback;
+      // Persist last used in localStorage
+      try { if (typeof window !== 'undefined') localStorage.setItem('tiko:lastLocation', JSON.stringify(locationData)); } catch {}
+  setUserLocation(locationData);
+  // Inform parent about the resolved location so UI can stay in sync
+  try { if (typeof onLocationResolved === 'function') onLocationResolved(locationData); } catch {}
 
       // SURGICAL CHANGE: Use GET request with query parameters including vibeMatch
   // Route fix: point to enhanced events API to avoid 404 on /api/events
@@ -463,9 +532,10 @@ export default function EnhancedEventList({
           url: apiUrl
         });
 
-        setDebugInfo({
+  setDebugInfo({
           query: `Searching events near ${locationData.city} (${locationData.latitude}, ${locationData.longitude}) with ${vibeMatch}% vibe match`,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          locationSource: locationData.source || 'unknown'
         });
       } else {
         // PRESERVED: Fallback to Toronto coordinates when location detection fails
@@ -479,9 +549,10 @@ export default function EnhancedEventList({
         });
   apiUrl = `/api/events/enhanced?${params.toString()}`;
 
-        setDebugInfo({
+  setDebugInfo({
           query: `Using Toronto fallback location with ${vibeMatch}% vibe match`,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          locationSource: 'toronto-default'
         });
       }
 
@@ -493,14 +564,14 @@ export default function EnhancedEventList({
         }
       });
 
-      if (!response.ok) {
+  if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
   const data = await response.json();
 
       // PRESERVED: All existing response handling logic (unchanged)
-      if (data.events && data.events.length > 0) {
+  if (data.events && data.events.length > 0) {
 
         // Add tiny deterministic jitter to break ties client-side without affecting ordering perceptibly
         const withJitter = data.events.map((e, idx) => {
@@ -534,7 +605,36 @@ export default function EnhancedEventList({
     try { sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
 
       } else {
-  setEvents([]);
+        // Fallback: if no events for detected location, retry with Toronto @ 0% vibe
+        try {
+          const fallbackParams = new URLSearchParams({
+            lat: '43.6532', lon: '-79.3832', city: 'Toronto', radius: '50', vibeMatch: '0', userEmail: (window?.tikoUserEmail || '')
+          });
+          const fbUrl = `/api/events/enhanced?${fallbackParams.toString()}`;
+          const fbRes = await fetch(fbUrl, { method: 'GET', headers: { 'Content-Type': 'application/json' } });
+          if (fbRes.ok) {
+            const fbData = await fbRes.json();
+            if (fbData.events && fbData.events.length > 0) {
+              // Add jitter and set
+              const withJitter = fbData.events.map((e, idx) => {
+                const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
+                const jitter = ((idx % 7) + 1) * 0.03;
+                return { ...e, personalizedScore: Math.min(100, base + jitter) };
+              });
+              setEvents(withJitter);
+              setNotice(`No events found near ${locationData?.city || 'your area'} with ${vibeMatch}% vibe. Showing Toronto results at 0%.`);
+              setDebugInfo((prev) => ({ ...(prev||{}), fallback: 'toronto@0%' }));
+              // Cache fallback too under separate scoped key to avoid confusion
+              try { sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
+              if (onDataSourceUpdate) {
+                onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: withJitter.length, vibeMatchFilter: 0, location: 'Toronto', source: 'fallback' });
+              }
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {}
+        setEvents([]);
         
         const newDebugInfo = {
           query: 'No events found',
@@ -684,6 +784,18 @@ export default function EnhancedEventList({
 
   return (
     <div className={styles.container}>
+      {/* Fallback notice banner */}
+      {notice && (
+        <div style={{
+          marginBottom: 12,
+          padding: '10px 12px',
+          borderRadius: 8,
+          background: 'linear-gradient(90deg, rgba(0,207,255,0.15), rgba(255,0,204,0.15))',
+          border: '1px solid rgba(255,255,255,0.15)',
+          color: '#fff',
+          fontSize: 12
+        }}>{notice}</div>
+      )}
       <div className={styles.eventsList}>
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
           if (groupEvents.length === 0) return null;
@@ -849,6 +961,14 @@ export default function EnhancedEventList({
                           setSavedIds(reverted);
                           pushToast('Failed to update favourites', 'error');
                         }
+                        // Send taste-activity feedback
+                        try {
+                          await fetch('/api/user/update-taste-activity', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ type: willSave ? 'favourite_added' : 'favourite_removed', eventId })
+                          });
+                        } catch {}
                       } catch (e) {
                         const reverted = new Set(savedIds);
                         setSavedIds(reverted);

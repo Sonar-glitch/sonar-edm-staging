@@ -59,6 +59,8 @@ export default function EnhancedPersonalizedDashboard() {
 
   // Event filter state management
   const [userLocation, setUserLocation] = useState(null);
+  // Track the location shown in the search component to avoid UI vs fetch mismatch
+  const [selectedLocation, setSelectedLocation] = useState(null);
   const [eventFilters, setEventFilters] = useState({
   // Default vibe match set to 50% per requirements
   vibeMatch: 50,
@@ -1155,7 +1157,9 @@ export default function EnhancedPersonalizedDashboard() {
                   {userLocation && <span style={{ fontSize: '0.75rem', color: '#aaa' }}>{userLocation.city || 'Location set'}</span>}
                 </div>
                 <EnhancedLocationSearch 
+                  selectedLocation={selectedLocation || userLocation}
                   onLocationSelect={(locationData) => {
+                    setSelectedLocation(locationData);
                     setUserLocation(locationData);
                     setEventFilters(prev => ({
                       ...prev,
@@ -1179,6 +1183,13 @@ export default function EnhancedPersonalizedDashboard() {
                       }));
                       // Mark events as loaded when we get data
                       setEventsLoadingStatus('loaded');
+                    }}
+                    onLocationResolved={(resolved) => {
+                      if (!resolved) return;
+                      // Sync both selectedLocation and filters to reflect the actual fetch location
+                      setSelectedLocation(resolved);
+                      setUserLocation(resolved);
+                      setEventFilters(prev => ({ ...prev, location: resolved }));
                     }}
                   />
                 )}

@@ -2,12 +2,17 @@ import React from 'react';
 import styles from '../styles/MatchPercentage.module.css';
 
 export default function MatchPercentage({ percentage, size = 'medium' }) {
+  // Normalize, clamp, and format percentage safely
+  const pctRaw = Number.isFinite(percentage) ? percentage : parseFloat(percentage);
+  const pctNum = Number.isFinite(pctRaw) ? Math.max(0, Math.min(100, pctRaw)) : 0;
+  const pctDisplay = Number.isInteger(pctNum) ? pctNum : Number((Math.round(pctNum * 10) / 10).toFixed(1));
+
   // Calculate the circumference of the circle
   const radius = size === 'large' ? 40 : size === 'medium' ? 30 : 20;
   const circumference = 2 * Math.PI * radius;
   
   // Calculate the dash offset based on the percentage
-  const dashOffset = circumference - (percentage / 100) * circumference;
+  const dashOffset = circumference - (pctNum / 100) * circumference;
   
   // Determine size-based styling
   const containerSize = size === 'large' ? 100 : size === 'medium' ? 80 : 60;
@@ -68,7 +73,7 @@ export default function MatchPercentage({ percentage, size = 'medium' }) {
         className={styles.percentageText}
         style={{ fontSize: `${fontSize}px` }}
       >
-        {percentage}
+        {Number.isInteger(pctDisplay) ? pctDisplay : pctDisplay.toFixed(1)}%
       </div>
     </div>
   );

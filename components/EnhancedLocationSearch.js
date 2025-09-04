@@ -334,7 +334,7 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
   const handleInputChange = (e) => {
     const value = e.target.value;
     setSearchQuery(value);
-    setQuery(value); // Also update the main query state that triggers search
+  // Removed stray setQuery; searchQuery already triggers debounced search
   };
 
   const handleKeyDown = (e) => {

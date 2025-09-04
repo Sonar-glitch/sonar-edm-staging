@@ -125,6 +125,21 @@ export default async function handler(req, res) {
         .find(nearQuery)
         .limit(parseInt(limit) || 100)
         .toArray();
+      // NEW: If near query returns zero, attempt city/date fallback before giving up
+      if (!baseEvents || baseEvents.length === 0) {
+        const cityFallbackQuery = {
+          date: { $gte: new Date() },
+          $or: [
+            { 'venue.city': city },
+            { 'city': city }
+          ]
+        };
+        console.log('ℹ️ Near returned 0; trying city/date fallback:', JSON.stringify(cityFallbackQuery, null, 2));
+        baseEvents = await eventsCollection
+          .find(cityFallbackQuery)
+          .limit(parseInt(limit) || 100)
+          .toArray();
+      }
     } catch (geoErr) {
       // Fallback if there is no 2dsphere index or $near not supported on fields
       console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
