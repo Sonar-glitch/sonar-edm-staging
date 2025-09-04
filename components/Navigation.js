@@ -50,8 +50,8 @@ const Navigation = () => {
             {/* Dropdown menu */}
             <div className="absolute right-0 mt-2 w-48 bg-black/90 border border-cyan-500/20 rounded-lg shadow-lg overflow-hidden z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300">
               <div className="py-1">
-                <Link href="/profile" className="block px-4 py-2 text-white hover:bg-cyan-500/20">Profile</Link>
-                <Link href="/settings" className="block px-4 py-2 text-white hover:bg-cyan-500/20">Settings</Link>
+                <Link href="/users/profile" className="block px-4 py-2 text-white hover:bg-cyan-500/20">Profile</Link>
+                <Link href="/users/settings" className="block px-4 py-2 text-white hover:bg-cyan-500/20">Settings</Link>
                 <button 
                   onClick={() => signOut()}
                   className="block w-full text-left px-4 py-2 text-white hover:bg-cyan-500/20"

@@ -115,10 +115,10 @@ export default function UserProfileButton() {
       {/* Profile Button */}
       <button
         onClick={() => setShowDropdown(!showDropdown)}
-        className="flex items-center space-x-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition-colors"
+        className="flex items-center space-x-2 bg-gradient-to-r from-fuchsia-500 to-cyan-500 hover:from-fuchsia-600 hover:to-cyan-600 text-white px-4 py-2 rounded-lg transition-colors"
         disabled={loading}
       >
-        <div className="w-8 h-8 bg-purple-800 rounded-full flex items-center justify-center">
+        <div className="w-8 h-8 bg-black/30 rounded-full flex items-center justify-center">
           {session.user?.name?.[0]?.toUpperCase() || '?'}
         </div>
         <span className="hidden md:block">{session.user?.name || 'User'}</span>
@@ -189,6 +189,12 @@ export default function UserProfileButton() {
 
             {/* Action Buttons */}
             <div className="space-y-2">
+              <a
+                href="/users/settings"
+                className="w-full inline-block bg-black/70 hover:bg-black/60 text-white px-3 py-2 rounded text-sm transition-colors text-center"
+              >
+                ⚙️ Profile Settings
+              </a>
               <button
                 onClick={refreshCache}
                 disabled={loading}

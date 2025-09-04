@@ -3,31 +3,47 @@ import styles from '@/styles/EnhancedEventCard.module.css';
 import MatchPercentage from './MatchPercentage';
 import { FaCalendarAlt, FaMapMarkerAlt, FaMusic } from 'react-icons/fa';
 
-// Helper function to format price safely (supports price and priceRange)
+// Helper function to format price safely (supports number | string | {min,max,currency})
 const formatPrice = (price) => {
   if (!price) return null;
-  
-  // If it's already a number, format it
-  if (typeof price === 'number') return `$${price}`;
+
+  // Currency formatter (defaults to USD, no cents for ranges)
+  const fmt = (amount, currency = 'USD') => {
+    try {
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency,
+        maximumFractionDigits: 0
+      }).format(amount);
+    } catch {
+      // Fallback safe formatting
+      return `$${amount}`;
+    }
+  };
+
+  // If it's already a number, format it as USD
+  if (typeof price === 'number') return fmt(price, 'USD');
   
   // If it's a string, return it
   if (typeof price === 'string') return price;
   
-  // If it's an object with min/max/currency
+  // If it's an object with min/max/currency (e.g., priceRange)
   if (typeof price === 'object' && price.min !== undefined) {
-    const { min, max, currency = 'USD' } = price;
+    const { min = 0, max = 0, currency = 'USD' } = price;
     if (min === 0 && max === 0) return 'Free';
-    if (min === max) return `$${min}`;
-    return `$${min} - $${max}`;
+    if (min === max) return fmt(min, currency);
+    return `${fmt(min, currency)} - ${fmt(max, currency)}`;
   }
   
   return null;
 };
 
 export default function EnhancedEventCard({ event }) {
-  const effectiveMatch = Number.isFinite(event?.matchScore)
+  // Use provided scores, clamp 0-100 and round for consistent display
+  const rawScore = Number.isFinite(event?.matchScore)
     ? event.matchScore
-    : (Number.isFinite(event?.personalizedScore) ? Math.round(event.personalizedScore) : 0);
+    : (Number.isFinite(event?.personalizedScore) ? event.personalizedScore : 0);
+  const effectiveMatch = Math.max(0, Math.min(100, Math.round(rawScore)));
   // Format date to display as "Thu, May 1"
   const formatDate = (dateString) => {
     if (!dateString) return '';
