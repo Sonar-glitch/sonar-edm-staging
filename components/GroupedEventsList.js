@@ -9,7 +9,7 @@ export default function GroupedEventsList({
   userProfile, 
   dataSource, 
   location, 
-  vibeMatch = 50, 
+  vibeMatch = 0, 
   onDataSourceUpdate 
 }) {
   const [events, setEvents] = useState([]);

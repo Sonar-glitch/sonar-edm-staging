@@ -4,7 +4,7 @@ import styles from '@/styles/CompactEventFilters.module.css';
 export default function CompactEventFilters({ onFilterChange, initialFilters }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [filters, setFilters] = useState({
-    vibeMatch: initialFilters?.vibeMatch || 50,
+    vibeMatch: initialFilters?.vibeMatch ?? 0,
     genre: initialFilters?.genre || 'all',
     venue: initialFilters?.venue || 'all',
     event: initialFilters?.event || 'all',
@@ -35,7 +35,7 @@ export default function CompactEventFilters({ onFilterChange, initialFilters }) 
   // Reset all filters
   const resetFilters = () => {
     const resetValues = {
-      vibeMatch: 50,
+      vibeMatch: 0,
       genre: 'all',
       venue: 'all',
       event: 'all',

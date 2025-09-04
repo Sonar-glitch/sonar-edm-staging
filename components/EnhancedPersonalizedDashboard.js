@@ -60,7 +60,7 @@ export default function EnhancedPersonalizedDashboard() {
   // Event filter state management
   const [userLocation, setUserLocation] = useState(null);
   const [eventFilters, setEventFilters] = useState({
-    vibeMatch: 50,
+    vibeMatch: 0,
     location: null
   });
   // Refs for geolocation gating

@@ -4,7 +4,7 @@ import styles from '@/styles/EnhancedEventFilters.module.css';
 const EnhancedEventFilters = ({ onFilterChange, initialFilters }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [filters, setFilters] = useState({
-    vibeMatch: initialFilters?.vibeMatch || 50,
+    vibeMatch: initialFilters?.vibeMatch ?? 0,
     eventType: initialFilters?.eventType || 'all',
     distance: initialFilters?.distance || 'all',
   });
@@ -33,7 +33,7 @@ const EnhancedEventFilters = ({ onFilterChange, initialFilters }) => {
   // Reset all filters
   const resetFilters = () => {
     const resetValues = {
-      vibeMatch: 50,
+      vibeMatch: 0,
       eventType: 'all',
       distance: 'all'
     };

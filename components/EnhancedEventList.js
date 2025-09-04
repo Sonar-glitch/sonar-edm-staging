@@ -345,7 +345,7 @@ export default function EnhancedEventList({
   userProfile, 
   dataSource, 
   location, 
-  vibeMatch = 50, 
+  vibeMatch = 0, 
   onDataSourceUpdate 
 }) {
   const [events, setEvents] = useState([]);
@@ -764,7 +764,7 @@ export default function EnhancedEventList({
                 </div>
                 <div className={styles.matchScoreCompact}>
                   <EnhancedCircularProgress 
-                    score={event.personalizedScore}
+                    score={Number.isFinite(event?.personalizedScore) ? event.personalizedScore : (Number.isFinite(event?.matchScore) ? event.matchScore : 0)}
                     event={event}
                     userProfile={userProfile}
                   />
