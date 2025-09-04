@@ -2387,80 +2387,73 @@ const MusicTastePage = () => {
   if (!session) {
     // Ensure tabs + profile still render even when prompting sign-in
     return (
-      <AppLayout>
-        <div className={styles.container}>
-          <div className={styles.loadingContainer}>
-            <h2 className={styles.loadingText}>Sign in to view your music taste</h2>
-            <p style={{ color: '#888', marginBottom: '20px' }}>
-              Connect your Spotify account to discover your unique music profile
-            </p>
-            <button
-              onClick={() => window.location.href = '/api/auth/signin'}
-              className={styles.manualTriggerButton}
-              style={{
-                padding: '12px 24px',
-                background: 'linear-gradient(135deg, #1db954 0%, #1ed760 100%)',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontSize: '16px'
-              }}
-            >
-              🎵 Sign in with Spotify
-            </button>
-          </div>
+      <div className={styles.container}>
+        <div className={styles.loadingContainer}>
+          <h2 className={styles.loadingText}>Sign in to view your music taste</h2>
+          <p style={{ color: '#888', marginBottom: '20px' }}>
+            Connect your Spotify account to discover your unique music profile
+          </p>
+          <button
+            onClick={() => window.location.href = '/api/auth/signin'}
+            className={styles.manualTriggerButton}
+            style={{
+              padding: '12px 24px',
+              background: 'linear-gradient(135deg, #1db954 0%, #1ed760 100%)',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '16px'
+            }}
+          >
+            🎵 Sign in with Spotify
+          </button>
         </div>
-      </AppLayout>
+      </div>
     );
   }
 
   // Loading state
   if (loading) {
     return (
-      <AppLayout>
-        <div className={styles.container}>
-          <div className={styles.loadingContainer}>
-            <div className={styles.loadingSpinner}></div>
-            <p className={styles.loadingText}>Loading your music taste...</p>
-            <button
-              onClick={triggerManualCollection}
-              className={styles.manualTriggerButton}
-              style={{
-                marginTop: '16px',
-                padding: '12px 24px',
-                background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer'
-              }}
-            >
-              🚀 Start Building My Music Profile
-            </button>
-          </div>
+      <div className={styles.container}>
+        <div className={styles.loadingContainer}>
+          <div className={styles.loadingSpinner}></div>
+          <p className={styles.loadingText}>Loading your music taste...</p>
+          <button
+            onClick={triggerManualCollection}
+            className={styles.manualTriggerButton}
+            style={{
+              marginTop: '16px',
+              padding: '12px 24px',
+              background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer'
+            }}
+          >
+            🚀 Start Building My Music Profile
+          </button>
         </div>
-      </AppLayout>
+      </div>
     );
   }
 
   // Error state
   if (error) {
     return (
-      <AppLayout>
-        <div className={styles.container}>
-          <div className={styles.errorContainer}>
-            <p className={styles.errorText}>Error loading music taste: {error}</p>
-            <button onClick={fetchData} className={styles.retryButton}>Retry</button>
-          </div>
+      <div className={styles.container}>
+        <div className={styles.errorContainer}>
+          <p className={styles.errorText}>Error loading music taste: {error}</p>
+          <button onClick={fetchData} className={styles.retryButton}>Retry</button>
         </div>
-      </AppLayout>
+      </div>
     );
   }
 
   // Main render
   return (
-    <AppLayout>
     <div className={styles.container}>
       {/* Toast notification */}
       <Toast show={showToast} message="✅ Preferences updated successfully!" />
@@ -2571,8 +2564,7 @@ const MusicTastePage = () => {
             }
           }
         `}</style>
-      </div>
-  </AppLayout>
+  </div>
   );
 };
 
