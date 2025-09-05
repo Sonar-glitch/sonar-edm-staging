@@ -23,7 +23,7 @@ export function computeFallbackScore(event, userPrefs = {}) {
 }
 
 // More detailed scorer used internally to expose reasoning and proper hard caps
-function computeFallbackScoreDetailed(event, userPrefs = {}) {
+export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const name = (event?.name || '').toLowerCase();
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
@@ -110,7 +110,7 @@ function computeFallbackScoreDetailed(event, userPrefs = {}) {
 }
 
 // Resolve a human-friendly venue name from multiple possible fields
-function resolveVenueName(ev) {
+export function resolveVenueName(ev) {
   try {
     if (!ev) return '';
     if (typeof ev.venue === 'string') return ev.venue;
@@ -127,7 +127,7 @@ function resolveVenueName(ev) {
 }
 
 // Detect sold-out status using common provider fields or textual hints
-function detectSoldOut(ev) {
+export function detectSoldOut(ev) {
   const flags = [
     String(ev?.status || '').toLowerCase(),
     String(ev?.ticketStatus || '').toLowerCase(),
