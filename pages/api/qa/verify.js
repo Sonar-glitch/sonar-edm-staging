@@ -27,12 +27,19 @@ export default async function handler(req, res) {
   const userProfile = enhancedResp?.userProfile || {};
 
     // Run QA checks
-    const findings = [];
-    let passNonEdmCap = true;
-    let passVenues = true;
-    let passSoldOutShape = true;
+  const findings = [];
+  let passNonEdmCap = true;
+  let passVenues = true;
+  let passSoldOutShape = true;
   let passTasteData = true;
   let passUserProfile = true;
+  let passAtifNonEdm = true;
+  let passEdmtrainCoverage = true;
+  let passScoreDynamics = true;
+  let passBreakdownCapPresence = true;
+
+  // Coverage counters
+  let covGenres = 0, covSeasonal = 0, covSound = 0;
 
     for (const ev of events.slice(0, 50)) {
       // 1) Non-EDM cap check
@@ -63,9 +70,21 @@ export default async function handler(req, res) {
       const genresOk = Array.isArray(ev.genres) || Array.isArray(ev.genreTags) || Array.isArray(ev.normalizedGenres);
       const seasonalOk = !!(ev.seasonalVibes && (Array.isArray(ev.seasonalVibes) || typeof ev.seasonalVibes === 'object'));
       const soundOk = !!(ev.soundProfile && typeof ev.soundProfile === 'object') || !!(ev.musicApiData && ev.musicApiData.audioProfile);
+      if (genresOk) covGenres += 1;
+      if (seasonalOk) covSeasonal += 1;
+      if (soundOk) covSound += 1;
       if (!genresOk || !seasonalOk || !soundOk) {
         passTasteData = false;
         findings.push({ type: 'tasteDataMissing', id: ev._id || ev.id, name: ev.name, genresOk, seasonalOk, soundOk });
+      }
+
+      // Breakdown/cap presence on non-EDM or unknown
+      const cls = ev.classification || {};
+      const hasCap = Number.isFinite(ev.hardCap);
+      const nonEdmOrUnknown = (!cls.isEDM) && (!cls.hasEDMGenre || cls.hasNonEDMGenre || !cls.knownMusicProvider);
+      if (nonEdmOrUnknown && !hasCap) {
+        passBreakdownCapPresence = false;
+        findings.push({ type: 'missingHardCap', id: ev._id || ev.id, name: ev.name, classification: cls });
       }
     }
 
@@ -78,6 +97,46 @@ export default async function handler(req, res) {
       findings.push({ type: 'userProfileMissing', topGenresOk, seasonalProfileOk, audioProfileOk });
     }
 
+    // Atif Aslam events must be non-EDM capped
+    const atif = events.filter(e => String(e.name || '').toLowerCase().includes('atif aslam'));
+    for (const e of atif) {
+      const cls = e.classification || {};
+      const cap = Number.isFinite(e.hardCap) ? e.hardCap : 100;
+      const score = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
+      if (cls.isEDM || cap > 60 || score > cap + 0.5) {
+        passAtifNonEdm = false;
+        findings.push({ type: 'atifCapViolation', id: e._id || e.id, name: e.name, isEDM: cls.isEDM, hardCap: cap, score });
+      }
+    }
+
+    // Provider coverage: EDMTrain present
+    const providers = events.map(e => String(e.source || e.provider || '').toLowerCase());
+    const edmtrainCount = providers.filter(p => p.includes('edmtrain')).length;
+    if (edmtrainCount === 0) {
+      passEdmtrainCoverage = false;
+      findings.push({ type: 'noEdmtrainCoverage', count: 0 });
+    }
+
+    // Score dynamics: ensure at least 3 distinct scores among top 10
+    const top10 = events
+      .map(e => Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0))
+      .sort((a,b) => b - a)
+      .slice(0, 10)
+      .map(v => Math.round(v * 10) / 10);
+    const distinct = Array.from(new Set(top10));
+    if (distinct.length < 3 && top10.length >= 5) {
+      passScoreDynamics = false;
+      findings.push({ type: 'lowScoreDiversityTop10', top10, distinct });
+    }
+
+    // Compute taste coverage ratios
+    const n = Math.max(events.length, 1);
+    const coverage = {
+      genresPct: Math.round((covGenres / n) * 100),
+      seasonalPct: Math.round((covSeasonal / n) * 100),
+      soundPct: Math.round((covSound / n) * 100)
+    };
+
     // Summary
     const summary = {
       request: { lat, lon, city, vibeMatch },
@@ -87,8 +146,13 @@ export default async function handler(req, res) {
         venueResolved: passVenues,
         soldOutBoolean: passSoldOutShape,
         tasteDataPresent: passTasteData,
-        userProfileNormalized: passUserProfile
+        userProfileNormalized: passUserProfile,
+        atifNonEdmCapped: passAtifNonEdm,
+        edmtrainCoverage: passEdmtrainCoverage,
+        scoreDynamics: passScoreDynamics,
+        breakdownCapPresence: passBreakdownCapPresence
       },
+      coverage,
       findings
     };
 
