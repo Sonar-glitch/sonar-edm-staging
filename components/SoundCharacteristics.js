@@ -31,10 +31,10 @@ export default function SoundCharacteristics({ data, dataSource, getDeltaIndicat
       // Handle both data structures
       let features = null;
 
-      if (data && data.audioFeatures) {
+  if (data && data.audioFeatures) {
         // OLD FORMAT: data.audioFeatures (for backward compatibility)
         features = data.audioFeatures;
-      } else if (data && typeof data === 'object' && (data.energy !== undefined || data.danceability !== undefined)) {
+  } else if (data && typeof data === 'object' && (data.energy !== undefined || data.danceability !== undefined || data.valence !== undefined || data.acousticness !== undefined)) {
         // NEW FORMAT: direct soundCharacteristics object from SoundStat integration
         features = data;
       }

@@ -10,19 +10,55 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
   useEffect(() => {
     try {
       setLoading(true);
+
+      // Normalize various shapes of top genres coming from cache/profile
+      // Accept: { name, percentage } | { genre, pct/weight/score/count } | plain object map { genre: pct }
+      const normalizeList = (src) => {
+        if (!src) return [];
+        // If src looks like an object map {genre: number}
+        if (!Array.isArray(src) && typeof src === 'object') {
+          return Object.entries(src)
+            .map(([k, v]) => ({ name: String(k), value: Number(v) }))
+            .filter(it => it.name && Number.isFinite(it.value));
+        }
+        const arr = Array.isArray(src) ? src : [];
+        // Pre-calc total for count->share fallback
+        const totalCount = arr.reduce((sum, g) => sum + (typeof g.count === 'number' ? g.count : 0), 0) || 1;
+        return arr.map(g => {
+          const name = g.name || g.genre || g.id || 'Genre';
+          let val = undefined;
+          if (typeof g.percentage === 'number') val = g.percentage;
+          else if (typeof g.pct === 'number') val = g.pct;
+          else if (typeof g.score === 'number') val = g.score;
+          else if (typeof g.weight === 'number') val = g.weight * 100;
+          else if (typeof g.count === 'number') val = (g.count / totalCount) * 100;
+          // Clamp & coerce
+          val = Math.max(0, Math.min(100, Math.round((val ?? 0) * (val > 1 ? 1 : 1))));
+          return { name, value: val };
+        });
+      };
+
       let genreData;
       if (data && data.topGenres && data.topGenres.length > 0) {
-        genreData = data.topGenres.slice(0, 5);
-      } else {
+        genreData = normalizeList(data.topGenres).slice(0, 5);
+      } else if (Array.isArray(data)) {
+        genreData = normalizeList(data).slice(0, 5);
+      } else if (data && typeof data === 'object') {
+        // Some payloads use { [genre]: pct }
+        genreData = normalizeList(data).slice(0, 5);
+      }
+
+      if (!genreData || genreData.length === 0) {
         genreData = [
-          { name: 'Melodic Techno', percentage: 95 },
-          { name: 'Melodic House', percentage: 95 },
-          { name: 'Progressive House', percentage: 60 },
-          { name: 'Techno', percentage: 30 },
-          { name: 'Organic House', percentage: 15 }
+          { name: 'Melodic Techno', value: 95 },
+          { name: 'Melodic House', value: 95 },
+          { name: 'Progressive House', value: 60 },
+          { name: 'Techno', value: 30 },
+          { name: 'Organic House', value: 15 }
         ];
       }
-      const rechartData = genreData.map(g => ({ genre: g.name, value: g.percentage }));
+
+      const rechartData = genreData.map(g => ({ genre: g.name, value: g.value }));
       setChartData(rechartData);
     } catch (err) {
       console.error('Chart data loading error:', err);

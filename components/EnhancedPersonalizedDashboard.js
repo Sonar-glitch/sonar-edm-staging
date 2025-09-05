@@ -1035,7 +1035,7 @@ export default function EnhancedPersonalizedDashboard() {
                   </div>
                 ) : (
                   <Top5GenresSpiderChart 
-                    data={dashboardData.genreProfile}
+                    data={dashboardData.genreProfile?.topGenres?.length ? dashboardData.genreProfile : (dashboardData.genreProfile || [])}
                     dataSource={dataSources.spotify}
                     getDeltaIndicator={getDeltaIndicator}
                   />
@@ -1066,7 +1066,7 @@ export default function EnhancedPersonalizedDashboard() {
                       ))}
                   </div>
                 ) : (
-                  <CompactSeasonalVibes data={dashboardData.seasonalProfile} />
+                  <CompactSeasonalVibes data={dashboardData.seasonalProfile || dashboardData.seasonalAnalysis} />
                 )}
               </div>
             </div>
