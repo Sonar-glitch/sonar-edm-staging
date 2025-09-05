@@ -29,6 +29,21 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
   
   // Calculate REAL score breakdown based on actual event data
   const getScoreBreakdown = () => {
+    if (Array.isArray(event?.scoreBreakdown) && event.scoreBreakdown.length) {
+      const pick = (label) => {
+        const found = event.scoreBreakdown.find(([k]) => String(k).includes(label));
+        return found ? Math.abs(Number(found[1]) || 0) : 0;
+      };
+      const total = Number.isFinite(score) ? Math.round(score) : 0;
+      const genreMatch = pick('genre') || pick('music');
+      const artistMatch = pick('artist');
+      const venueMatch = pick('venue');
+      const timingMatch = pick('timing');
+      const remainder = Math.max(0, total - (genreMatch + artistMatch + venueMatch + timingMatch));
+      const soundMatch = remainder;
+      const isMusicEvent = !!event?.classification?.isEDM || !!event?.classification?.knownMusicProvider || !!event?.classification?.hasMusicHint;
+      return { genreMatch, soundMatch, artistMatch, venueMatch, timingMatch, total, isMusicEvent };
+    }
     let genreMatch = 0;
     let soundMatch = 0;
     let artistMatch = 0;
@@ -236,6 +251,9 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
             <p>Based on real event analysis</p>
             {!breakdown.isMusicEvent && (
               <p style={{color: '#FF6B6B', fontSize: '0.7rem'}}>⚠️ Non-music event detected</p>
+            )}
+            {Number.isFinite(event?.hardCap) && event.hardCap < 96 && (
+              <p style={{color: '#FFB800', fontSize: '0.7rem'}}>Capped at {event.hardCap}% due to non‑EDM/unknown genre</p>
             )}
           </div>
         </div>
@@ -917,6 +935,9 @@ export default function EnhancedEventList({
                     <span className={styles.locationBadge}>
                       {typeof event.location === 'object' ? (event.location?.city || event.location?.name || 'Location TBD') : (event.location || 'Location TBD')}
                     </span>
+                    {event.isSoldOut && (
+                      <span className={styles.soldOutBadge} title="Tickets are sold out">SOLD OUT</span>
+                    )}
                   </div>
                   <div className={styles.dateTimeRow}>
                     <div className={styles.eventDateCompact}>{dateDisplay}</div>
@@ -994,11 +1015,9 @@ export default function EnhancedEventList({
               <div className={styles.compactVenueInfo}>
                 <span 
                   className={styles.venueName}
-                  title={`Venue: ${typeof event.venue === 'object' ? 
-                    `${event.venue?.name || 'TBD'} - ${event.venue?.address || 'Address TBD'}` : 
-                    (event.venue || 'Venue details TBD')}`}
+                  title={`Venue: ${event.displayVenue || (typeof event.venue === 'object' ? (event.venue?.name || 'TBD') : (event.venue || 'Venue details TBD'))}`}
                 >
-                  {typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBD') : (event.venue || 'Venue TBD')}
+                  {event.displayVenue || (typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBD') : (event.venue || 'Venue TBD'))}
                 </span>
               </div>
 
@@ -1063,7 +1082,7 @@ export default function EnhancedEventList({
 
               {/* Compact action row */}
               <div className={styles.compactActions}>
-                {event.ticketUrl && (
+                {event.ticketUrl && !event.isSoldOut && (
                   <a
                     href={event.ticketUrl}
                     target="_blank"
@@ -1072,6 +1091,9 @@ export default function EnhancedEventList({
                   >
                     Get Tickets
                   </a>
+                )}
+                {event.isSoldOut && (
+                  <div className={styles.soldOutPill} title="Tickets are sold out">Sold Out</div>
                 )}
                 <div className={styles.compactPrice}>
                   {formatPrice(event.priceRange)}

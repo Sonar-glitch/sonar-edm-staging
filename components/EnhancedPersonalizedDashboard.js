@@ -1026,8 +1026,8 @@ export default function EnhancedPersonalizedDashboard() {
                                 <span style={{color:delta.color, fontSize:12}}>{delta.arrow} {delta.change}</span>
                               )}
                             </div>
-                            <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
-                              <div style={{width:`${Math.min(100, Math.round((g.weight||g.score||g.pct||0)*100))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                              <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
+                              <div style={{width:`${Math.min(100, Math.round((g.value!=null?g.value:(g.weight!=null?g.weight*100:(g.score!=null?g.score:(g.pct!=null?g.pct*100:0))))))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
                             </div>
                           </div>
                         );
