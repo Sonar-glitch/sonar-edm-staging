@@ -28,6 +28,12 @@ export function computeFallbackScore(event, userPrefs = {}) {
     const hasMusicHint = musicHints.some(k => full.includes(k) || venueName.includes(k));
     const hasNonMusic = nonMusicHints.some(k => full.includes(k));
     const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
+    // EDM vs non-EDM classification using genres and common labels
+    const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic'];
+    const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae'];
+    const genresLower = genres.map(g => String(g).toLowerCase());
+    const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
+    const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
 
     // Base from event evidence
     let score = 35;
@@ -36,6 +42,20 @@ export function computeFallbackScore(event, userPrefs = {}) {
     if (artists.length > 0) score += Math.min(15, artists.length * 4);
     if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) score += 6;
     if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) score -= 20;
+
+    // Strongly prefer EDM when user has no explicit non-EDM preferences
+    const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
+    const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
+    if (!userAllowsNonEdm) {
+      if (hasNonEDMGenre && !hasEDMGenre) {
+        // Non-EDM event with no EDM tags: heavy penalty and hard cap
+        score -= 25;
+        score = Math.min(score, 55);
+      } else if (!hasEDMGenre && !hasMusicHint) {
+        // Unknown genre and no EDM signals: softer cap
+        score = Math.min(score, 60);
+      }
+    }
 
     // Timing
     const now = new Date();
@@ -48,7 +68,6 @@ export function computeFallbackScore(event, userPrefs = {}) {
     }
 
     // Preferences influence (lightweight)
-    const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
     if (preferredGenres.length > 0 && genres.length > 0) {
       const overlap = genres.map(g => g.toLowerCase()).filter(g => preferredGenres.includes(g));
       if (overlap.length > 0) score += Math.min(10, overlap.length * 4);
@@ -59,8 +78,8 @@ export function computeFallbackScore(event, userPrefs = {}) {
     }
 
     // Clamp
-    score = Math.max(20, Math.min(96, Math.round(score)));
-    return score;
+  score = Math.max(10, Math.min(96, Math.round(score)));
+  return score;
   } catch {
     return 50;
   }
@@ -185,7 +204,12 @@ export default async function handler(req, res) {
       const fallback = existing === null ? computeFallbackScore(ev, userPrefs) : existing;
       return {
         ...ev,
-        personalizedScore: fallback
+        personalizedScore: fallback,
+        classification: {
+          provider: (ev?.source || ev?.provider || null),
+          genres: Array.isArray(ev?.genres) ? ev.genres : [],
+          isEDM: Array.isArray(ev?.genres) ? ev.genres.some(g => /electronic|edm|house|techno|trance|dubstep|drum|bass|rave|electro|progressive|melodic/i.test(String(g))) : false
+        }
       };
     });
 

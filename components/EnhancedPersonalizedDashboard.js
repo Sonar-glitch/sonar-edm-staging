@@ -594,15 +594,22 @@ export default function EnhancedPersonalizedDashboard() {
   let label = '⚠️ Demo Data';
     
     // For real data assessment, check source.isReal flag first
-  if (!source.isReal || tracksAnalyzed === 0 || pending) {
-      isReal = false;
-      label = '⚠️ Demo Data';
+  // If API marked this as real, respect it; we'll show Limited/Partial labels below when counts are low
+  if (!source.isReal) {
+      if (tracksAnalyzed > 0 && !pending) {
+        // Some payloads don't set isReal but do include analyzed counts
+        isReal = true;
+        label = `⚠️ Limited Data (${tracksAnalyzed} tracks)`;
+      } else {
+        isReal = false;
+        label = '⚠️ Demo Data';
+      }
   } else if (sourceKey === 'spotify') {
       // Spotify section: Based on actual artists/tracks analyzed
       const artistsAnalyzed = source.tracksAnalyzed || 0;
       confidence = source.confidence || 0;
       
-      if (artistsAnalyzed === 0 || pending) {
+      if (pending) {
         isReal = false;
         label = '⚠️ Demo Data';
       } else if (artistsAnalyzed >= 10 && confidence >= 0.8) {
@@ -612,18 +619,19 @@ export default function EnhancedPersonalizedDashboard() {
         isReal = true;
         label = `✅ Partial Data (${artistsAnalyzed} tracks)`;
       } else if (artistsAnalyzed > 0) {
-        isReal = false;
+        isReal = true;
         label = `⚠️ Limited Data (${artistsAnalyzed} tracks)`;
       } else {
-        isReal = false;
-        label = '⚠️ Demo Data';
+        // Zero tracks but flagged real — treat as limited instead of demo
+        isReal = true;
+        label = '⚠️ Limited Data (0 tracks)';
       }
       
     } else if (sourceKey === 'soundstat') {
       // Sound characteristics: Based on Essentia analysis
       confidence = source.confidence || 0;
       
-      if (tracksAnalyzed === 0 || pending) {
+      if (pending) {
         isReal = false;
         label = '⚠️ Demo Data';
       } else if (tracksAnalyzed >= 10 && confidence >= 0.8) {
@@ -633,18 +641,18 @@ export default function EnhancedPersonalizedDashboard() {
         isReal = true;
         label = `✅ Partial Data (${tracksAnalyzed} tracks)`;
       } else if (tracksAnalyzed > 0) {
-        isReal = false;
+        isReal = true;
         label = `⚠️ Limited Data (${tracksAnalyzed} tracks)`;
       } else {
-        isReal = false;
-        label = '⚠️ Demo Data';
+        isReal = true;
+        label = '⚠️ Limited Data (0 tracks)';
       }
       
     } else if (sourceKey === 'seasonal') {
       // Seasonal vibes: Based on listening history analysis
       confidence = source.confidence || 0;
       
-      if (tracksAnalyzed === 0 || pending) {
+      if (pending) {
         isReal = false;
         label = '⚠️ Demo Data';
       } else if (tracksAnalyzed >= 20 && confidence >= 0.7) {
@@ -654,17 +662,17 @@ export default function EnhancedPersonalizedDashboard() {
         isReal = true;
         label = `✅ Partial Data (${tracksAnalyzed} tracks)`;
       } else if (tracksAnalyzed > 0) {
-        isReal = false;
+        isReal = true;
         label = `⚠️ Limited Data (${tracksAnalyzed} tracks)`;
       } else {
-        isReal = false;
-        label = '⚠️ Demo Data';
+        isReal = true;
+        label = '⚠️ Limited Data (0 tracks)';
       }
       
     } else if (sourceKey === 'events') {
       // Events: Based on actual events found
-      const eventsFound = source.eventsFound || 0;
-      isReal = eventsFound > 0 && !source.error && source.location !== 'Unknown';
+  const eventsFound = source.eventsFound || 0;
+  isReal = source.isReal && eventsFound >= 0 && !source.error;
       confidence = source.confidence || 0;
       label = isReal ? '✅ Real Data' : '⚠️ Demo Data';
     } else if (sourceKey === 'weeklyDeltas') {
