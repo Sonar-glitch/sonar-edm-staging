@@ -34,6 +34,7 @@ export default async function handler(req, res) {
   let passTasteData = true;
   let passUserProfile = true;
   let passAtifNonEdm = true;
+  let passMarshPresence = true;
   let passEdmtrainCoverage = true;
   let passScoreDynamics = true;
   let passBreakdownCapPresence = true;
@@ -117,6 +118,18 @@ export default async function handler(req, res) {
       findings.push({ type: 'noEdmtrainCoverage', count: 0 });
     }
 
+    // Artist presence: Marsh expected in Toronto EDM set
+    const hasMarsh = events.some(e => {
+      const name = String(e.name || '').toLowerCase();
+      if (name.includes('marsh')) return true;
+      const arts = Array.isArray(e.artists) ? e.artists : [];
+      return arts.some(a => String(typeof a === 'object' ? a.name : a).toLowerCase().includes('marsh'));
+    });
+    if (!hasMarsh) {
+      passMarshPresence = false;
+      findings.push({ type: 'marshMissing', hint: 'No event or artist containing "Marsh" found' });
+    }
+
     // Score dynamics: ensure at least 3 distinct scores among top 10
     const top10 = events
       .map(e => Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0))
@@ -148,6 +161,7 @@ export default async function handler(req, res) {
         tasteDataPresent: passTasteData,
         userProfileNormalized: passUserProfile,
         atifNonEdmCapped: passAtifNonEdm,
+  marshPresent: passMarshPresence,
         edmtrainCoverage: passEdmtrainCoverage,
         scoreDynamics: passScoreDynamics,
         breakdownCapPresence: passBreakdownCapPresence
