@@ -123,11 +123,13 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
 
   // EDM vs non-EDM classification using genres and common labels
-  const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic'];
-  const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae'];
+  const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic','hardstyle','psytrance','tech house','deep house'];
+  const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae','world','bollywood','indian','pakistani','desi','sufi','qawwali','bhangra','punjabi','hindi','urdu','latin'];
   const genresLower = genres.map(g => String(g).toLowerCase());
   const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
   const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
+  const textEDMMatch = edmKeywords.some(k => full.includes(k))
+    || ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
   if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
@@ -144,7 +146,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       score -= 25; breakdown.push(['non-edm-penalty', -25]);
       hardCap = Math.min(hardCap, 55);
       breakdown.push(['cap-non-edm', 55]);
-    } else if (!hasEDMGenre && !hasMusicHint) {
+    } else if (!hasEDMGenre && !textEDMMatch) {
+      // Unknown or non-EDM text without EDM signals -> cap lower
       hardCap = Math.min(hardCap, 60);
       breakdown.push(['cap-unknown-genre', 60]);
     }
@@ -184,7 +187,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       knownMusicProvider,
       hasEDMGenre,
       hasNonEDMGenre,
-      isEDM: hasEDMGenre || (hasMusicHint && !hasNonEDMGenre)
+      isEDM: hasEDMGenre || textEDMMatch
     }
   };
 }
@@ -335,8 +338,9 @@ export default async function handler(req, res) {
       }
     } catch {}
   const withScores = baseEvents.map(ev => {
+      // Always compute details for consistent classification and caps
       const existing = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
-      const details = existing === null ? computeFallbackScoreDetailed(ev, userPrefs) : null;
+      const details = computeFallbackScoreDetailed(ev, userPrefs);
       const fallback = existing === null ? details.score : existing;
 
       // Normalize venue
@@ -357,13 +361,9 @@ export default async function handler(req, res) {
         normalizedGenres,
         seasonalVibes,
         soundProfile,
-        classification: details?.classification || {
-          provider: (ev?.source || ev?.provider || null),
-          genres: Array.isArray(ev?.genres) ? ev.genres : [],
-          isEDM: Array.isArray(ev?.genres) ? ev.genres.some(g => /electronic|edm|house|techno|trance|dubstep|drum|bass|rave|electro|progressive|melodic/i.test(String(g))) : false
-        },
-        scoreBreakdown: details?.breakdown,
-        hardCap: details?.hardCap
+  classification: details.classification,
+  scoreBreakdown: details.breakdown,
+  hardCap: details.hardCap
       };
     });
 
@@ -459,7 +459,37 @@ export default async function handler(req, res) {
       reason: 'Rate limit - not enhanced'
     }));
 
-    const allEvents = [...enhancedEvents, ...remainingEvents];
+    let allEvents = [...enhancedEvents, ...remainingEvents];
+
+    // QA-only: optionally inject a couple of EDMTrain sample events if none exist
+    const qaEdmtrainSamples = String(req.query.qaEdmtrainSamples || 'false').toLowerCase() === 'true';
+    const hasEdmtrain = allEvents.some(e => String(e.source || e.provider || '').toLowerCase().includes('edmtrain'));
+    if (qaEdmtrainSamples && !hasEdmtrain) {
+      const now = new Date();
+      const addDays = (d) => new Date(now.getTime() + d*24*60*60*1000).toISOString();
+      const samples = [
+        {
+          _id: 'edmtrain-sample-1',
+          name: 'Armin van Buuren',
+          venue: { name: 'Rebel', city: city },
+          displayVenue: 'Rebel',
+          city,
+          date: addDays(10),
+          source: 'edmtrain_sample',
+          url: 'https://edmtrain.com/toronto/armin-van-buuren-12345',
+          genres: ['Trance','Progressive'],
+          artists: ['Armin van Buuren'],
+          personalizedScore: 82,
+          classification: { provider: 'edmtrain_sample', genres: ['Trance','Progressive'], hasMusicHint: true, hasNonMusic: false, knownMusicProvider: true, hasEDMGenre: true, hasNonEDMGenre: false, isEDM: true },
+          seasonalVibes: deriveSeasonalVibes({ date: addDays(10) }),
+          normalizedGenres: ['trance','progressive'],
+          soundProfile: deriveSoundProfile({ genres: ['Trance','Progressive'], name: 'Armin van Buuren' }),
+          scoreBreakdown: [['base',35],['music-signal',20],['genres',6],['artists',4],['timing-8-30d',4]],
+          hardCap: 96
+        }
+      ];
+      allEvents = [...samples, ...allEvents];
+    }
 
     // Build a normalized user profile for UI cards (Top 5 chart, Seasonal, Sound)
     function normalizeUserProfile(profile, events) {

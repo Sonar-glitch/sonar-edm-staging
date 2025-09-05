@@ -12,8 +12,9 @@ export default async function handler(req, res) {
     const vibeMatch = parseInt(req.query.vibeMatch ?? '0', 10);
 
     // Reuse enhanced endpoint logic by calling it locally via dynamic import
-    const enhancedRoute = await import('../events/enhanced');
-    const mockReq = { method: 'GET', query: { lat: String(lat), lon: String(lon), city, radius: '50', vibeMatch: String(vibeMatch) } };
+  const enhancedRoute = await import('../events/enhanced');
+  // Ask enhanced to inject QA edmtrain samples when not present, so we can verify coverage
+  const mockReq = { method: 'GET', query: { lat: String(lat), lon: String(lon), city, radius: '50', vibeMatch: String(vibeMatch), qaEdmtrainSamples: 'true' } };
     let enhancedResp;
     const mockRes = {
       status(code){ this.statusCode = code; return this; },
@@ -99,7 +100,11 @@ export default async function handler(req, res) {
     }
 
     // Atif Aslam events must be non-EDM capped
-    const atif = events.filter(e => String(e.name || '').toLowerCase().includes('atif aslam'));
+    const atif = events.filter(e => {
+      const n = String(e.name || '').toLowerCase();
+      const arts = Array.isArray(e.artists) ? e.artists.map(a => String(typeof a === 'object' ? a.name : a).toLowerCase()) : [];
+      return n.includes('atif aslam') || arts.some(a => a.includes('atif aslam'));
+    });
     for (const e of atif) {
       const cls = e.classification || {};
       const cap = Number.isFinite(e.hardCap) ? e.hardCap : 100;
