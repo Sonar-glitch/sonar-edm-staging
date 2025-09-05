@@ -484,9 +484,41 @@ export default async function handler(req, res) {
           .map(([label, count]) => ({ label, pct: Math.round((count/total)*100) }));
       }
 
-      // Seasonal profile passthrough normalization
-      if (!out.seasonalProfile && out.seasonalPreferences) {
-        out.seasonalProfile = out.seasonalPreferences;
+      // Seasonal profile normalization: prefer profile, else aggregate from events, else current-season default
+      if (!out.seasonalProfile) {
+        if (out.seasonalPreferences) {
+          out.seasonalProfile = out.seasonalPreferences;
+        } else {
+          const agg = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+          let seen = 0;
+          (events || []).forEach(e => {
+            const sv = (e && e.seasonalVibes && typeof e.seasonalVibes === 'object') ? e.seasonalVibes : deriveSeasonalVibes(e);
+            if (sv) {
+              agg.spring += Number(sv.spring || 0);
+              agg.summer += Number(sv.summer || 0);
+              agg.autumn += Number(sv.autumn || 0);
+              agg.winter += Number(sv.winter || 0);
+              seen += 1;
+            }
+          });
+          const total = agg.spring + agg.summer + agg.autumn + agg.winter;
+          if (total > 0) {
+            out.seasonalProfile = {
+              spring: Math.round((agg.spring / total) * 100),
+              summer: Math.round((agg.summer / total) * 100),
+              autumn: Math.round((agg.autumn / total) * 100),
+              winter: Math.round((agg.winter / total) * 100)
+            };
+          } else {
+            // Fallback: current month -> 100 to that season
+            const m = (new Date()).getUTCMonth() + 1;
+            out.seasonalProfile = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+            if (m >= 3 && m <= 5) out.seasonalProfile.spring = 100;
+            else if (m >= 6 && m <= 8) out.seasonalProfile.summer = 100;
+            else if (m >= 9 && m <= 11) out.seasonalProfile.autumn = 100;
+            else out.seasonalProfile.winter = 100;
+          }
+        }
       }
 
       // Sound characteristics: average from enhanced events if missing
