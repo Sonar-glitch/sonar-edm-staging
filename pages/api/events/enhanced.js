@@ -13,76 +13,131 @@ const essentiaIntegration = require('../../../lib/essentiaIntegration');
 
 // Heuristic fallback scoring to ensure dynamic scores even with sparse data
 export function computeFallbackScore(event, userPrefs = {}) {
+  // Keep public API returning a number, but enforce caps at the very end
   try {
-    const name = (event?.name || '').toLowerCase();
-    const desc = (event?.description || '').toLowerCase();
-    const full = `${name} ${desc}`;
-    const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
-    const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
-    const artists = Array.isArray(event?.artists) ? event.artists : [];
-    const provider = (event?.source || event?.provider || '').toLowerCase();
-
-    // Music heuristics
-    const musicHints = ['dj','music','concert','festival','electronic','house','techno','edm','dance','club','live','artist'];
-    const nonMusicHints = ['museum','exhibition','tour','historic','theatre tour','castle'];
-    const hasMusicHint = musicHints.some(k => full.includes(k) || venueName.includes(k));
-    const hasNonMusic = nonMusicHints.some(k => full.includes(k));
-    const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
-    // EDM vs non-EDM classification using genres and common labels
-    const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic'];
-    const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae'];
-    const genresLower = genres.map(g => String(g).toLowerCase());
-    const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
-    const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
-
-    // Base from event evidence
-    let score = 35;
-    if (hasMusicHint || knownMusicProvider) score += 20;
-    if (genres.length > 0) score += Math.min(15, genres.length * 3);
-    if (artists.length > 0) score += Math.min(15, artists.length * 4);
-    if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) score += 6;
-    if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) score -= 20;
-
-    // Strongly prefer EDM when user has no explicit non-EDM preferences
-    const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
-    const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
-    if (!userAllowsNonEdm) {
-      if (hasNonEDMGenre && !hasEDMGenre) {
-        // Non-EDM event with no EDM tags: heavy penalty and hard cap
-        score -= 25;
-        score = Math.min(score, 55);
-      } else if (!hasEDMGenre && !hasMusicHint) {
-        // Unknown genre and no EDM signals: softer cap
-        score = Math.min(score, 60);
-      }
-    }
-
-    // Timing
-    const now = new Date();
-    const dt = event?.date ? new Date(event.date) : null;
-    if (dt && !isNaN(dt)) {
-      const days = Math.ceil((dt - now) / (1000*60*60*24));
-      if (days >= 0 && days <= 7) score += 7;
-      else if (days <= 30) score += 4;
-      else score += 2;
-    }
-
-    // Preferences influence (lightweight)
-    if (preferredGenres.length > 0 && genres.length > 0) {
-      const overlap = genres.map(g => g.toLowerCase()).filter(g => preferredGenres.includes(g));
-      if (overlap.length > 0) score += Math.min(10, overlap.length * 4);
-    }
-    const preferredVenues = Array.isArray(userPrefs?.preferredVenues) ? userPrefs.preferredVenues.map(String) : [];
-    if (preferredVenues.length > 0 && venueName) {
-      if (preferredVenues.some(v => venueName.includes(v.toLowerCase()))) score += 6;
-    }
-
-    // Clamp
-  score = Math.max(10, Math.min(96, Math.round(score)));
-  return score;
+    const detailed = computeFallbackScoreDetailed(event, userPrefs);
+    return detailed.score;
   } catch {
     return 50;
   }
+}
+
+// More detailed scorer used internally to expose reasoning and proper hard caps
+function computeFallbackScoreDetailed(event, userPrefs = {}) {
+  const name = (event?.name || '').toLowerCase();
+  const desc = (event?.description || '').toLowerCase();
+  const full = `${name} ${desc}`;
+  const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
+  const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
+  const artists = Array.isArray(event?.artists) ? event.artists : [];
+  const provider = (event?.source || event?.provider || '').toLowerCase();
+
+  const breakdown = [];
+  let score = 35; breakdown.push(['base', 35]);
+
+  // Music heuristics
+  const musicHints = ['dj','music','concert','festival','electronic','house','techno','edm','dance','club','live','artist'];
+  const nonMusicHints = ['museum','exhibition','tour','historic','theatre tour','castle'];
+  const hasMusicHint = musicHints.some(k => full.includes(k) || venueName.includes(k));
+  const hasNonMusic = nonMusicHints.some(k => full.includes(k));
+  const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
+
+  // EDM vs non-EDM classification using genres and common labels
+  const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic'];
+  const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae'];
+  const genresLower = genres.map(g => String(g).toLowerCase());
+  const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
+  const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
+
+  if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
+  if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
+  if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
+  if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
+  if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
+
+  // Strongly prefer EDM when user has no explicit non-EDM preferences
+  const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
+  const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
+  let hardCap = 96; // default max
+  if (!userAllowsNonEdm) {
+    if (hasNonEDMGenre && !hasEDMGenre) {
+      score -= 25; breakdown.push(['non-edm-penalty', -25]);
+      hardCap = Math.min(hardCap, 55);
+      breakdown.push(['cap-non-edm', 55]);
+    } else if (!hasEDMGenre && !hasMusicHint) {
+      hardCap = Math.min(hardCap, 60);
+      breakdown.push(['cap-unknown-genre', 60]);
+    }
+  }
+
+  // Timing
+  const now = new Date();
+  const dt = event?.date ? new Date(event.date) : null;
+  if (dt && !isNaN(dt)) {
+    const days = Math.ceil((dt - now) / (1000*60*60*24));
+    if (days >= 0 && days <= 7) { score += 7; breakdown.push(['timing-0-7d', 7]); }
+    else if (days <= 30) { score += 4; breakdown.push(['timing-8-30d', 4]); }
+    else { score += 2; breakdown.push(['timing-30d+', 2]); }
+  }
+
+  // Preferences influence (lightweight)
+  if (preferredGenres.length > 0 && genres.length > 0) {
+    const overlap = genres.map(g => g.toLowerCase()).filter(g => preferredGenres.includes(g));
+    if (overlap.length > 0) { const v = Math.min(10, overlap.length * 4); score += v; breakdown.push(['pref-genre-overlap', v]); }
+  }
+  const preferredVenues = Array.isArray(userPrefs?.preferredVenues) ? userPrefs.preferredVenues.map(String) : [];
+  if (preferredVenues.length > 0 && venueName) {
+    if (preferredVenues.some(v => venueName.includes(v.toLowerCase()))) { score += 6; breakdown.push(['pref-venue', 6]); }
+  }
+
+  // Final clamp with hardCap applied at the end
+  const clamped = Math.max(10, Math.min(hardCap, Math.round(score)));
+  return {
+    score: clamped,
+    breakdown,
+    hardCap,
+    classification: {
+      provider: (event?.source || event?.provider || null),
+      genres: Array.isArray(event?.genres) ? event.genres : [],
+      hasMusicHint,
+      hasNonMusic,
+      knownMusicProvider,
+      hasEDMGenre,
+      hasNonEDMGenre,
+      isEDM: hasEDMGenre || (hasMusicHint && !hasNonEDMGenre)
+    }
+  };
+}
+
+// Resolve a human-friendly venue name from multiple possible fields
+function resolveVenueName(ev) {
+  try {
+    if (!ev) return '';
+    if (typeof ev.venue === 'string') return ev.venue;
+    if (typeof ev.venue === 'object' && ev.venue) {
+      const cand = ev.venue.name || ev.venue.title || ev.venue.venue || ev.venue.address || ev.venue.city || ev.venue.state;
+      if (cand) return cand;
+    }
+    const loc = ev.location || ev.venue?.location || {};
+    if (typeof loc === 'object') {
+      return loc.name || loc.venue || loc.address || loc.city || loc.region || '';
+    }
+    return '';
+  } catch { return ''; }
+}
+
+// Detect sold-out status using common provider fields or textual hints
+function detectSoldOut(ev) {
+  const flags = [
+    String(ev?.status || '').toLowerCase(),
+    String(ev?.ticketStatus || '').toLowerCase(),
+    String(ev?.availability || '').toLowerCase(),
+    String(ev?.tickets || '').toLowerCase(),
+    String(ev?.notes || '').toLowerCase(),
+    String(ev?.name || '').toLowerCase(),
+    String(ev?.description || '').toLowerCase(),
+  ].join(' ');
+  return /sold\s*out|no\s*tickets|at\s*capacity|wait\s*list/.test(flags);
 }
 
 export default async function handler(req, res) {
@@ -201,15 +256,27 @@ export default async function handler(req, res) {
     } catch {}
     const withScores = baseEvents.map(ev => {
       const existing = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
-      const fallback = existing === null ? computeFallbackScore(ev, userPrefs) : existing;
+      const details = existing === null ? computeFallbackScoreDetailed(ev, userPrefs) : null;
+      const fallback = existing === null ? details.score : existing;
+
+      // Normalize venue
+      const resolvedVenue = resolveVenueName(ev);
+      const venueObj = typeof ev.venue === 'object' && ev.venue ? { ...ev.venue } : {};
+      if (!venueObj.name && resolvedVenue) venueObj.name = resolvedVenue;
+
       return {
         ...ev,
+        venue: venueObj,
+        displayVenue: resolvedVenue || venueObj?.name || 'TBD',
+        isSoldOut: detectSoldOut(ev),
         personalizedScore: fallback,
-        classification: {
+        classification: details?.classification || {
           provider: (ev?.source || ev?.provider || null),
           genres: Array.isArray(ev?.genres) ? ev.genres : [],
           isEDM: Array.isArray(ev?.genres) ? ev.genres.some(g => /electronic|edm|house|techno|trance|dubstep|drum|bass|rave|electro|progressive|melodic/i.test(String(g))) : false
-        }
+        },
+        scoreBreakdown: details?.breakdown,
+        hardCap: details?.hardCap
       };
     });
 
@@ -303,6 +370,59 @@ export default async function handler(req, res) {
 
     const allEvents = [...enhancedEvents, ...remainingEvents];
 
+    // Build a normalized user profile for UI cards (Top 5 chart, Seasonal, Sound)
+    function normalizeUserProfile(profile, events) {
+      const out = { ...profile };
+
+      // Top genres from profile or aggregate from events
+      if (!Array.isArray(out.topGenres) || out.topGenres.length === 0) {
+        const counts = new Map();
+        (events || []).forEach(e => {
+          const gs = (e.musicApiData?.dominantGenres && Array.isArray(e.musicApiData.dominantGenres))
+            ? e.musicApiData.dominantGenres
+            : (Array.isArray(e.genres) ? e.genres : []);
+          gs.forEach(g => {
+            const key = String(g).toLowerCase();
+            counts.set(key, (counts.get(key) || 0) + 1);
+          });
+        });
+        const total = Array.from(counts.values()).reduce((a,b) => a+b, 0) || 1;
+        out.topGenres = Array.from(counts.entries())
+          .sort((a,b) => b[1]-a[1])
+          .slice(0,5)
+          .map(([label, count]) => ({ label, pct: Math.round((count/total)*100) }));
+      }
+
+      // Seasonal profile passthrough normalization
+      if (!out.seasonalProfile && out.seasonalPreferences) {
+        out.seasonalProfile = out.seasonalPreferences;
+      }
+
+      // Sound characteristics: average from enhanced events if missing
+      if (!out.audioProfile) {
+        const feats = ['valence','acousticness','energy','danceability'];
+        const acc = { count: 0 };
+        allEvents.forEach(e => {
+          const ap = e.musicApiData?.audioProfile;
+          if (ap) {
+            acc.count += 1;
+            feats.forEach(k => {
+              const v = Number(ap[k]);
+              if (Number.isFinite(v)) acc[k] = (acc[k] || 0) + v;
+            });
+          }
+        });
+        if (acc.count > 0) {
+          out.audioProfile = {};
+          ['valence','acousticness','energy','danceability'].forEach(k => {
+            if (acc[k] != null) out.audioProfile[k] = acc[k] / acc.count;
+          });
+        }
+      }
+
+      return out;
+    }
+
     // Optional: apply vibeMatch threshold filtering if requested
     const minVibe = parseInt(vibeMatch) || 0;
     let filtered = allEvents;
@@ -330,6 +450,7 @@ export default async function handler(req, res) {
           sum + (e.musicApiData?.totalBoost || 0), 0) / Math.max(enhancedEvents.length, 1)
       },
       userPreferences,
+      userProfile: normalizeUserProfile(userPreferences, allEvents),
       timestamp: new Date().toISOString()
     };
 
