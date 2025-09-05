@@ -22,6 +22,86 @@ export function computeFallbackScore(event, userPrefs = {}) {
   }
 }
 
+// --- Derived taste field helpers (per-event) ---
+function deriveNormalizedGenres(ev) {
+  try {
+    const fromApi = ev?.musicApiData?.dominantGenres;
+    const list = Array.isArray(fromApi) && fromApi.length > 0
+      ? fromApi
+      : (Array.isArray(ev?.genres) ? ev.genres : []);
+    const seen = new Set();
+    const out = [];
+    list.forEach(g => {
+      const s = String(g || '').trim().toLowerCase();
+      if (s && !seen.has(s)) { seen.add(s); out.push(s); }
+    });
+    return out;
+  } catch { return []; }
+}
+
+function deriveSeasonalVibes(ev) {
+  try {
+    const dt = ev?.date ? new Date(ev.date) : new Date();
+    if (isNaN(dt)) return { spring: 25, summer: 25, autumn: 25, winter: 25 };
+    const m = dt.getUTCMonth() + 1; // 1..12
+    const base = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+    if (m >= 3 && m <= 5) base.spring = 100;
+    else if (m >= 6 && m <= 8) base.summer = 100;
+    else if (m >= 9 && m <= 11) base.autumn = 100;
+    else base.winter = 100;
+    return base;
+  } catch { return { spring: 25, summer: 25, autumn: 25, winter: 25 }; }
+}
+
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+function deriveSoundProfile(ev) {
+  try {
+    // Prefer audio profile from enrichment
+    const ap = ev?.musicApiData?.audioProfile;
+    if (ap && (ap.energy != null || ap.danceability != null || ap.valence != null || ap.acousticness != null)) {
+      return {
+        energy: clamp01(Number(ap.energy ?? 0.6)),
+        danceability: clamp01(Number(ap.danceability ?? 0.6)),
+        valence: clamp01(Number(ap.valence ?? 0.5)),
+        acousticness: clamp01(Number(ap.acousticness ?? 0.3))
+      };
+    }
+
+    const name = (ev?.name || '').toLowerCase();
+    const desc = (ev?.description || '').toLowerCase();
+    const full = `${name} ${desc}`;
+    const genres = deriveNormalizedGenres(ev);
+    const has = (k) => full.includes(k) || genres.some(g => g.includes(k));
+
+    let energy = 0.55;
+    let danceability = 0.55;
+    let valence = 0.5;
+    let acousticness = 0.35;
+
+    if (has('techno') || has('drum') || has('dnb') || has('bass') || has('dubstep')) energy = 0.8;
+    else if (has('house') || has('edm') || has('electro') || has('club') || has('dance')) energy = 0.7;
+
+    if (has('house') || has('edm') || has('dance') || has('disco') || has('club')) danceability = 0.8;
+    else if (has('techno')) danceability = 0.7;
+
+    if (has('melodic') || has('summer') || has('tropical') || has('pop')) valence = 0.65;
+    if (has('dark') || has('industrial') || has('metal')) valence = 0.35;
+
+    if (has('acoustic') || has('unplugged') || has('orchestra') || has('classical')) acousticness = 0.7;
+    if (has('techno') || has('edm') || has('electronic') || has('dubstep')) acousticness = 0.2;
+
+    return {
+      energy: clamp01(energy),
+      danceability: clamp01(danceability),
+      valence: clamp01(valence),
+      acousticness: clamp01(acousticness)
+    };
+  } catch {
+    return { energy: 0.55, danceability: 0.55, valence: 0.5, acousticness: 0.35 };
+  }
+}
+
 // More detailed scorer used internally to expose reasoning and proper hard caps
 export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const name = (event?.name || '').toLowerCase();
@@ -254,7 +334,7 @@ export default async function handler(req, res) {
         userPrefs = profile?.preferences || {};
       }
     } catch {}
-    const withScores = baseEvents.map(ev => {
+  const withScores = baseEvents.map(ev => {
       const existing = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
       const details = existing === null ? computeFallbackScoreDetailed(ev, userPrefs) : null;
       const fallback = existing === null ? details.score : existing;
@@ -264,12 +344,19 @@ export default async function handler(req, res) {
       const venueObj = typeof ev.venue === 'object' && ev.venue ? { ...ev.venue } : {};
       if (!venueObj.name && resolvedVenue) venueObj.name = resolvedVenue;
 
+      const normalizedGenres = deriveNormalizedGenres(ev);
+      const seasonalVibes = deriveSeasonalVibes(ev);
+      const soundProfile = deriveSoundProfile(ev);
+
       return {
         ...ev,
         venue: venueObj,
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
         isSoldOut: detectSoldOut(ev),
         personalizedScore: fallback,
+        normalizedGenres,
+        seasonalVibes,
+        soundProfile,
         classification: details?.classification || {
           provider: (ev?.source || ev?.provider || null),
           genres: Array.isArray(ev?.genres) ? ev.genres : [],
@@ -330,6 +417,10 @@ export default async function handler(req, res) {
           ...event,
           originalScore: event.personalizedScore || 0,
           personalizedScore: enhancement.enhancedScore,
+          // Refresh derived fields when we have richer music data
+          normalizedGenres: deriveNormalizedGenres({ ...event, musicApiData: { dominantGenres: enhancement.combinedInsights.dominantGenres } }),
+          seasonalVibes: deriveSeasonalVibes(event),
+          soundProfile: deriveSoundProfile({ ...event, musicApiData: { audioProfile: enhancement.combinedInsights.audioProfile } }),
           musicApiData: {
             confidence: enhancement.confidence,
             artistsAnalyzed: enhancement.artistsAnalyzed,

@@ -23,14 +23,16 @@ export default async function handler(req, res) {
       await enhancedRoute.default(mockReq, mockRes);
     }
 
-    const events = Array.isArray(enhancedResp?.events) ? enhancedResp.events : [];
+  const events = Array.isArray(enhancedResp?.events) ? enhancedResp.events : [];
+  const userProfile = enhancedResp?.userProfile || {};
 
     // Run QA checks
     const findings = [];
     let passNonEdmCap = true;
     let passVenues = true;
     let passSoldOutShape = true;
-    let passTasteData = true;
+  let passTasteData = true;
+  let passUserProfile = true;
 
     for (const ev of events.slice(0, 50)) {
       // 1) Non-EDM cap check
@@ -60,11 +62,20 @@ export default async function handler(req, res) {
       // 4) Taste-card data presence (genres/seasonal/sound)
       const genresOk = Array.isArray(ev.genres) || Array.isArray(ev.genreTags) || Array.isArray(ev.normalizedGenres);
       const seasonalOk = !!(ev.seasonalVibes && (Array.isArray(ev.seasonalVibes) || typeof ev.seasonalVibes === 'object'));
-      const soundOk = !!(ev.soundProfile && (Array.isArray(ev.soundProfile) || typeof ev.soundProfile === 'object'));
+      const soundOk = !!(ev.soundProfile && typeof ev.soundProfile === 'object') || !!(ev.musicApiData && ev.musicApiData.audioProfile);
       if (!genresOk || !seasonalOk || !soundOk) {
         passTasteData = false;
         findings.push({ type: 'tasteDataMissing', id: ev._id || ev.id, name: ev.name, genresOk, seasonalOk, soundOk });
       }
+    }
+
+    // Validate userProfile normalization
+    const topGenresOk = Array.isArray(userProfile.topGenres) && userProfile.topGenres.length > 0;
+    const seasonalProfileOk = !!(userProfile.seasonalProfile && typeof userProfile.seasonalProfile === 'object') || !!userProfile.seasonalPreferences;
+    const audioProfileOk = !!(userProfile.audioProfile && typeof userProfile.audioProfile === 'object');
+    if (!topGenresOk || !seasonalProfileOk || !audioProfileOk) {
+      passUserProfile = false;
+      findings.push({ type: 'userProfileMissing', topGenresOk, seasonalProfileOk, audioProfileOk });
     }
 
     // Summary
@@ -75,7 +86,8 @@ export default async function handler(req, res) {
         nonEdmCap: passNonEdmCap,
         venueResolved: passVenues,
         soldOutBoolean: passSoldOutShape,
-        tasteDataPresent: passTasteData
+        tasteDataPresent: passTasteData,
+        userProfileNormalized: passUserProfile
       },
       findings
     };
