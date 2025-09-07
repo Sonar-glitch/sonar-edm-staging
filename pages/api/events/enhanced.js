@@ -10,6 +10,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 
 const musicApiService = require('../../../lib/musicApiService');
 const essentiaIntegration = require('../../../lib/essentiaIntegration');
+const { computeTasteScore } = require('../../../lib/tasteScoring');
 
 // Heuristic fallback scoring to ensure dynamic scores even with sparse data
 export function computeFallbackScore(event, userPrefs = {}) {
@@ -352,18 +353,32 @@ export default async function handler(req, res) {
       const seasonalVibes = deriveSeasonalVibes(ev);
       const soundProfile = deriveSoundProfile(ev);
 
+      // Compute taste-first score using derived fields and classification
+      const tasteInput = {
+        normalizedGenres,
+        soundProfile,
+        classification: details.classification,
+        date: ev?.date,
+        artists: Array.isArray(ev?.artists) ? ev.artists : (Array.isArray(ev?.artistList) ? ev.artistList : [])
+      };
+      let tasteScoreObj = { score: fallback, breakdown: [], hardCap: details.hardCap };
+      try {
+        tasteScoreObj = computeTasteScore(tasteInput, userPrefs || {});
+      } catch {}
+
       return {
         ...ev,
         venue: venueObj,
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
         isSoldOut: detectSoldOut(ev),
-        personalizedScore: fallback,
+        originalScore: fallback,
+        personalizedScore: tasteScoreObj.score,
         normalizedGenres,
         seasonalVibes,
         soundProfile,
-  classification: details.classification,
-  scoreBreakdown: details.breakdown,
-  hardCap: details.hardCap
+        classification: details.classification,
+        scoreBreakdown: (details.breakdown || []).concat(tasteScoreObj.breakdown || []),
+        hardCap: Math.min(details.hardCap || 96, tasteScoreObj.hardCap || 96)
       };
     });
 
