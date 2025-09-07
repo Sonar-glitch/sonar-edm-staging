@@ -230,7 +230,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { 
+  const { 
       lat = '43.6532', 
       lon = '-79.3832', 
       city = 'Toronto',
@@ -337,6 +337,24 @@ export default async function handler(req, res) {
         const profile = await db.collection('userProfiles').findOne({ email: String(req.query.userEmail).toLowerCase() });
         userPrefs = profile?.preferences || {};
       }
+    } catch {}
+    // Inline overrides via query for quick taste experiments
+    try {
+      const q = req.query || {};
+      if (q.preferredGenres) {
+        const arr = String(q.preferredGenres).split(/[|,]/).map(s => s.trim()).filter(Boolean);
+        if (arr.length) userPrefs.preferredGenres = arr;
+      }
+      const pf = userPrefs.audioFeatures || userPrefs.audioProfile || {};
+      const setNum = (k, v) => {
+        const n = Number(v);
+        if (Number.isFinite(n)) pf[k] = n;
+      };
+      if (q.energy != null) setNum('energy', q.energy);
+      if (q.danceability != null) setNum('danceability', q.danceability);
+      if (q.valence != null) setNum('valence', q.valence);
+      if (q.tempo != null) setNum('tempo', q.tempo);
+      if (Object.keys(pf).length) userPrefs.audioFeatures = pf;
     } catch {}
   const withScores = baseEvents.map(ev => {
       // Always compute details for consistent classification and caps
