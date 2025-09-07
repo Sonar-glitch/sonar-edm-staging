@@ -412,10 +412,37 @@ export default function EnhancedEventList({
   try { if (typeof onLocationResolved === 'function') onLocationResolved(locationData); } catch {}
 
       // SURGICAL CHANGE: Use GET request with query parameters including vibeMatch
-  // Route fix: point to enhanced events API to avoid 404 on /api/events
-  let apiUrl = '/api/events/enhanced';
+      // Route fix: point to enhanced events API to avoid 404 on /api/events
+      let apiUrl = '/api/events/enhanced';
 
-  if (locationData && locationData.latitude && locationData.longitude) {
+      // NEW: Inline taste hints so backend can compute taste-first score even without a saved profile
+      const buildTasteParams = () => {
+        const taste = {};
+        try {
+          // Preferred genres from explicit preferences or top genres
+          const explicit = Array.isArray(userProfile?.preferredGenres) ? userProfile.preferredGenres : [];
+          const top = Array.isArray(userProfile?.genreProfile?.topGenres)
+            ? userProfile.genreProfile.topGenres.map(g => g?.name || g?.label).filter(Boolean)
+            : [];
+          const genres = (explicit.length ? explicit : top).slice(0, 8);
+          if (genres.length) taste.preferredGenres = genres.join(',');
+
+          // Audio features from audioFeatures/audioProfile/soundCharacteristics
+          const af = userProfile?.audioFeatures || userProfile?.audioProfile || userProfile?.soundCharacteristics || {};
+          const setIfNumber = (kApi, kSrc) => {
+            const v = af[kSrc];
+            if (typeof v === 'number' && isFinite(v)) taste[kApi] = String(v);
+          };
+          setIfNumber('energy', 'energy');
+          setIfNumber('danceability', 'danceability');
+          setIfNumber('valence', 'valence');
+          // Tempo optional if present
+          setIfNumber('tempo', 'tempo');
+        } catch {}
+        return taste;
+      };
+
+      if (locationData && locationData.latitude && locationData.longitude) {
         // Use real coordinates when available
         const params = new URLSearchParams({
           lat: locationData.latitude.toString(),
@@ -425,7 +452,10 @@ export default function EnhancedEventList({
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || '')
         });
-  apiUrl = `/api/events/enhanced?${params.toString()}`;
+        // Append taste hints
+        const taste = buildTasteParams();
+        Object.entries(taste).forEach(([k, v]) => { if (v != null && v !== '') params.append(k, v); });
+        apiUrl = `/api/events/enhanced?${params.toString()}`;
 
         // DEBUG: Log the location being passed
         console.log('🌍 [EventList] Location passed to API:', {
@@ -450,7 +480,10 @@ export default function EnhancedEventList({
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || '')
         });
-  apiUrl = `/api/events/enhanced?${params.toString()}`;
+        // Append taste hints
+        const taste = buildTasteParams();
+        Object.entries(taste).forEach(([k, v]) => { if (v != null && v !== '') params.append(k, v); });
+        apiUrl = `/api/events/enhanced?${params.toString()}`;
 
   setDebugInfo({
           query: `Using Toronto fallback location with ${vibeMatch}% vibe match`,
@@ -508,6 +541,11 @@ export default function EnhancedEventList({
           const fallbackParams = new URLSearchParams({
             lat: '43.6532', lon: '-79.3832', city: 'Toronto', radius: '50', vibeMatch: '0', userEmail: (window?.tikoUserEmail || '')
           });
+          // Append taste hints for fallback too
+          try {
+            const taste = buildTasteParams();
+            Object.entries(taste).forEach(([k, v]) => { if (v != null && v !== '') fallbackParams.append(k, v); });
+          } catch {}
           const fbUrl = `/api/events/enhanced?${fallbackParams.toString()}`;
           const fbRes = await fetch(fbUrl, { method: 'GET', headers: { 'Content-Type': 'application/json' } });
           if (fbRes.ok) {
