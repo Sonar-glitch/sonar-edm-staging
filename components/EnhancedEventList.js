@@ -521,19 +521,19 @@ export default function EnhancedEventList({
         };
         setDebugInfo(newDebugInfo);
 
-        // SURGICAL ADDITION: Update parent with successful data source
+    // SURGICAL ADDITION: Update parent with successful data source
     if (onDataSourceUpdate) {
-          onDataSourceUpdate({
-            isReal: true,
-            lastFetch: new Date().toISOString(),
-      eventsFound: withJitter.length,
-            vibeMatchFilter: vibeMatch,
-      location: locationData?.city || 'Toronto'
-          });
-        }
+      onDataSourceUpdate({
+    isReal: true,
+    lastFetch: new Date().toISOString(),
+  eventsFound: data.events.length,
+    vibeMatchFilter: vibeMatch,
+  location: locationData?.city || 'Toronto'
+      });
+    }
 
-  // Write to client cache
-  try { sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: data.events })); } catch {}
+  // Write to client cache (guard if scopedKey is unavailable)
+  try { if (scopedKey) sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: data.events })); } catch {}
 
       } else {
         // Fallback: if no events for detected location, retry with Toronto @ 0% vibe
@@ -556,7 +556,7 @@ export default function EnhancedEventList({
               setNotice(`No events found near ${locationData?.city || 'your area'} with ${vibeMatch}% vibe. Showing Toronto results at 0%.`);
               setDebugInfo((prev) => ({ ...(prev||{}), fallback: 'toronto@0%' }));
               // Cache fallback too under separate scoped key to avoid confusion
-              try { sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: fbData.events })); } catch {}
+              try { if (scopedKey) sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: fbData.events })); } catch {}
               if (onDataSourceUpdate) {
                 onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: fbData.events.length, vibeMatchFilter: 0, location: 'Toronto', source: 'fallback' });
               }
