@@ -1,5 +1,5 @@
 const { MongoClient } = require('mongodb');
-const uri = process.env.MONGODB_URI || 'mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/?retryWrites=true&w=majority&appName=SonarEDM';
+const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm';
 
 async function checkSnapshotDetails() {
   try {

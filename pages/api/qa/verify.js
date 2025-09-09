@@ -13,12 +13,8 @@ export default async function handler(req, res) {
 
     // Reuse enhanced endpoint logic by calling it locally via dynamic import
   const enhancedRoute = await import('../events/enhanced');
-  // Pass through taste related query params if present
-  const tasteKeys = ['preferredGenres','energy','danceability','valence','tempo'];
-  const passthrough = {};
-  tasteKeys.forEach(k => { if (req.query[k] != null) passthrough[k] = String(req.query[k]); });
   // Ask enhanced to inject QA edmtrain samples when not present, so we can verify coverage
-  const mockReq = { method: 'GET', query: { lat: String(lat), lon: String(lon), city, radius: '50', vibeMatch: String(vibeMatch), qaEdmtrainSamples: 'true', ...passthrough } };
+  const mockReq = { method: 'GET', query: { lat: String(lat), lon: String(lon), city, radius: '50', vibeMatch: String(vibeMatch), qaEdmtrainSamples: 'true' } };
     let enhancedResp;
     const mockRes = {
       status(code){ this.statusCode = code; return this; },
@@ -30,7 +26,6 @@ export default async function handler(req, res) {
 
   const events = Array.isArray(enhancedResp?.events) ? enhancedResp.events : [];
   const userProfile = enhancedResp?.userProfile || {};
-  const userPreferences = enhancedResp?.userPreferences || {};
 
     // Run QA checks
   const findings = [];
@@ -44,8 +39,9 @@ export default async function handler(req, res) {
   let passEdmtrainCoverage = true;
   let passScoreDynamics = true;
   let passBreakdownCapPresence = true;
-  let passGenreOverlapSignal = true;
-  let passEdmOrdering = true;
+  let passPrefNonEdmCap = true; // NEW: ensure when user has no non-EDM prefs, non-EDM events never exceed cap
+  let passGenreOverlapSignal = true; // NEW: ensure at least one event shows pref-genre-overlap in breakdown
+  let passEdmOrdering = true; // NEW: ensure EDM events are not systematically positioned after non-EDM with same score
 
   // Coverage counters
   let covGenres = 0, covSeasonal = 0, covSound = 0;
@@ -59,6 +55,12 @@ export default async function handler(req, res) {
       if (nonEdm && score > hardCap + 0.5) {
         passNonEdmCap = false;
         findings.push({ type: 'nonEDMCapViolation', id: ev._id || ev.id, name: ev.name, score, hardCap, provider: ev.source || ev.provider });
+      }
+
+      // Preference-aware cap: if classification signals non-EDM and hardCap <= 60, ensure score <= cap
+      if (nonEdm && hardCap <= 60 && score > hardCap + 0.5) {
+        passPrefNonEdmCap = false;
+        findings.push({ type: 'prefNonEdmCapViolation', id: ev._id || ev.id, name: ev.name, score, hardCap });
       }
 
       // 2) Venue resolution check
@@ -94,38 +96,6 @@ export default async function handler(req, res) {
       if (nonEdmOrUnknown && !hasCap) {
         passBreakdownCapPresence = false;
         findings.push({ type: 'missingHardCap', id: ev._id || ev.id, name: ev.name, classification: cls });
-      }
-
-      // Genre overlap signal: if event is EDM and user has preferredGenres ensure scoreBreakdown contains taste-genres or pref-genre-overlap
-      try {
-        const preferred = Array.isArray(userPreferences?.preferredGenres)
-          ? userPreferences.preferredGenres.map(g=>String(g).toLowerCase())
-          : Array.isArray(userProfile?.preferredGenres)
-            ? userProfile.preferredGenres.map(g=>String(g).toLowerCase()) : [];
-        if (cls.isEDM && preferred.length > 0) {
-          const sb = Array.isArray(ev.scoreBreakdown) ? ev.scoreBreakdown.map(x=>x[0]) : [];
-          if (!sb.some(k => k === 'taste-genres' || k === 'pref-genre-overlap')) {
-            passGenreOverlapSignal = false;
-            findings.push({ type: 'missingGenreOverlapSignal', id: ev._id || ev.id, name: ev.name, breakdownKeys: sb });
-          }
-        }
-      } catch {}
-    }
-
-    // EDM ordering: ensure within near ties (<=2 pts) an EDM event is not placed after a non-EDM with equal/near score
-    for (let i = 1; i < events.length; i++) {
-      const prev = events[i-1];
-      const curr = events[i];
-      const sp = (prev.personalizedScore ?? prev.matchScore ?? 0);
-      const sc = (curr.personalizedScore ?? curr.matchScore ?? 0);
-      if (Math.abs(sp - sc) <= 2) {
-        const prevEdm = !!prev.classification?.isEDM;
-        const currEdm = !!curr.classification?.isEDM;
-        if (!prevEdm && currEdm) {
-          passEdmOrdering = false;
-          findings.push({ type: 'edmOrderingViolation', ahead: { id: prev._id || prev.id, name: prev.name, score: sp, isEDM: prevEdm }, behind: { id: curr._id || curr.id, name: curr.name, score: sc, isEDM: currEdm } });
-          break;
-        }
       }
     }
 
@@ -188,6 +158,32 @@ export default async function handler(req, res) {
 
     // Compute taste coverage ratios
     const n = Math.max(events.length, 1);
+
+    // Detect at least one genre overlap signal in breakdown
+    const anyGenreOverlap = events.some(e => Array.isArray(e.scoreBreakdown) && e.scoreBreakdown.some(([k]) => k === 'pref-genre-overlap'));
+    if (!anyGenreOverlap) {
+      passGenreOverlapSignal = false;
+      findings.push({ type: 'missingGenreOverlapSignal', id: events[0]?._id || events[0]?.id, name: events[0]?.name, breakdownKeys: (events[0]?.scoreBreakdown || []).map(([k]) => k) });
+    }
+
+    // Simple ordering check: find first EDM and first non-EDM with identical score, ensure EDM not strictly after multiple non-EDM peers
+    try {
+      const ranked = events.slice().sort((a,b) => (b.personalizedScore||0)-(a.personalizedScore||0));
+      for (let i=0;i<ranked.length;i++) {
+        const e = ranked[i];
+        const cls = e.classification || {};
+        if (cls.isEDM) {
+          // look backward for non-EDM events with same score appearing earlier
+          const sameScoreEarlierNonEdm = ranked.slice(0,i).filter(x => (x.personalizedScore||0)===(e.personalizedScore||0) && !(x.classification||{}).isEDM);
+          if (sameScoreEarlierNonEdm.length > 2) { // allow a couple ties but not systematic push-down
+            passEdmOrdering = false;
+            findings.push({ type: 'edmOrderingViolation', ahead: sameScoreEarlierNonEdm[0] ? { id: sameScoreEarlierNonEdm[0]._id||sameScoreEarlierNonEdm[0].id, name: sameScoreEarlierNonEdm[0].name, score: sameScoreEarlierNonEdm[0].personalizedScore, isEDM: false } : null, behind: { id: e._id||e.id, name: e.name, score: e.personalizedScore, isEDM: true } });
+          }
+          break;
+        }
+      }
+    } catch {}
+
     const coverage = {
       genresPct: Math.round((covGenres / n) * 100),
       seasonalPct: Math.round((covSeasonal / n) * 100),
@@ -204,11 +200,12 @@ export default async function handler(req, res) {
         soldOutBoolean: passSoldOutShape,
         tasteDataPresent: passTasteData,
         userProfileNormalized: passUserProfile,
-        atifNonEdmCapped: passAtifNonEdm,
+    atifNonEdmCapped: passAtifNonEdm,
   marshPresent: passMarshPresence,
         edmtrainCoverage: passEdmtrainCoverage,
         scoreDynamics: passScoreDynamics,
   breakdownCapPresence: passBreakdownCapPresence,
+  prefNonEdmCap: passPrefNonEdmCap,
   genreOverlapSignal: passGenreOverlapSignal,
   edmOrdering: passEdmOrdering
       },

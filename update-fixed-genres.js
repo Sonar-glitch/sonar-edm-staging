@@ -5,7 +5,7 @@ async function updateArtistsWithFixedGenres() {
   const fetch = (await import('node-fetch')).default;
   const ESSENTIA_SERVICE_URL = 'https://tiko-essentia-audio-service-2eff1b2af167.herokuapp.com';
   
-  const client = new MongoClient('mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM');
+  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
   await client.connect();
   const db = client.db('test');
   const artistGenresCollection = db.collection('artistGenres');

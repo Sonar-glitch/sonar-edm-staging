@@ -128,8 +128,20 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const genresLower = genres.map(g => String(g).toLowerCase());
   const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
   const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
-  const textEDMMatch = edmKeywords.some(k => full.includes(k))
+  let textEDMMatch = edmKeywords.some(k => full.includes(k))
     || ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
+
+  // NEW: treat known EDM / progressive house artist aliases as EDM signal (captures Marsh case)
+  try {
+    const artistNamesLower = artists.map(a => (typeof a === 'object' ? (a?.name || '') : String(a)).toLowerCase());
+    const edmArtistAliases = [
+      'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz'
+    ];
+    if (!textEDMMatch && artistNamesLower.some(n => edmArtistAliases.some(a => n === a || n.includes(a)))) {
+      textEDMMatch = true;
+      score += 5; breakdown.push(['edm-artist-alias', 5]);
+    }
+  } catch {}
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
   if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }

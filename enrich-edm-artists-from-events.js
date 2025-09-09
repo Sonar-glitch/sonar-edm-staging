@@ -10,12 +10,12 @@ async function enrichEDMArtistsFromEvents() {
   console.log('🎧 ENRICHING EDM ARTISTS FROM UPCOMING EVENTS');
   console.log('==============================================');
   
-  const client = new MongoClient('mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM');
+  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
   await client.connect();
   const db = client.db('test');
   
   // Connect to event database
-  const eventClient = new MongoClient('mongodb+srv://sonar:NqcOhA0K4YMI0uOm@cluster0.3zn5s.mongodb.net');
+  const eventClient = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
   await eventClient.connect();
   const eventDb = eventClient.db('tiko_development');
   

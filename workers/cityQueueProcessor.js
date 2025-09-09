@@ -42,6 +42,7 @@ async function disconnectDB() {
 
 // Event schema for MongoDB
 const eventSchema = new mongoose.Schema({
+    eventKey: String,
     sourceId: String,
     name: String,
     date: Date,
@@ -239,7 +240,15 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
         };
     }
     
+    // Build deterministic eventKey (fallback-safe)
+    const src = 'ticketmaster';
+    const srcId = event.id || 'unknown';
+    const day = event.dates?.start?.localDate ? new Date(event.dates.start.localDate).toISOString().slice(0,10) : 'unknown-date';
+    // Conservative key using source + sourceId + day to avoid cross-source collisions
+    const eventKey = `${src}:${srcId}:${day}`;
+
     return {
+        eventKey,
         sourceId: event.id,
         name: event.name,
         date: event.dates?.start?.localDate ? new Date(event.dates.start.localDate) : null,

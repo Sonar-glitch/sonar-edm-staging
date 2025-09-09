@@ -16,7 +16,8 @@ class TikoManager {
 
   async connect() {
     // Force correct MongoDB URI
-    process.env.MONGODB_URI = 'mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM';
+  // Respect existing env var; fall back to local dev DB when not set
+  process.env.MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm';
     
     if (!process.env.MONGODB_URI) {
       throw new Error('MONGODB_URI environment variable not set');

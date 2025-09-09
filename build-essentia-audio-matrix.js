@@ -64,7 +64,7 @@ async function buildEssentiaAudioProfileMatrix() {
   
   const fetch = (await import('node-fetch')).default;
   
-  const client = new MongoClient('mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM');
+  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
   currentClient = client; // Store for cleanup
   
   await client.connect();

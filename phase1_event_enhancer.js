@@ -10,7 +10,7 @@ class Phase1EventEnhancer {
   }
 
   async connect() {
-    this.mongoClient = new MongoClient('mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM');
+  this.mongoClient = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
     await this.mongoClient.connect();
     this.db = this.mongoClient.db('test');
     console.log('✅ Connected to MongoDB');

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-process.env.MONGODB_URI = 'mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM';
+// Do not hard-code credentials in repo; use env or local fallback
+process.env.MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm';
 
 const { MongoClient } = require('mongodb');
 const path = require('path');

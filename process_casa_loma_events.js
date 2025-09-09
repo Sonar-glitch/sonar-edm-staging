@@ -8,7 +8,7 @@ async function processCasaLomaEvents() {
   
   try {
     // Connect to MongoDB
-    client = new MongoClient('mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM');
+  client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
     await client.connect();
     console.log('✅ Connected to MongoDB');
     

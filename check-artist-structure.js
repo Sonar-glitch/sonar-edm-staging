@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-process.env.MONGODB_URI = 'mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM';
+process.env.MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm';
 
 const { MongoClient } = require('mongodb');
 

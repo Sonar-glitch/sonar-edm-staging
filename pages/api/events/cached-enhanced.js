@@ -10,13 +10,12 @@ const { connectToDatabase } = require('../../../lib/mongodb');
 
 export default async function handler(req, res) {
   try {
-  const session = await getServerSession(req, res, authOptions);
-    if (!session) {
-      return res.status(401).json({ error: 'Not authenticated' });
-    }
+  // Authentication is OPTIONAL here. If unauthenticated, use a public cache key.
+  let session = null;
+  try { session = await getServerSession(req, res, authOptions); } catch {}
 
     const { db } = await connectToDatabase();
-    const userId = session.user.email;
+  const userId = session?.user?.email || 'public-guest';
 
     // 🚀 PERFORMANCE: Check for cached events (24-hour TTL)
     const twentyFourHoursAgo = new Date();
@@ -48,15 +47,79 @@ export default async function handler(req, res) {
       });
     }
 
-    // 🔄 Cache miss - return demo data and trigger background refresh
-    console.log(`⚡ Cache miss - returning demo data, triggering background refresh`);
-    
+    // 🔄 Cache miss - try immediate live fetch from enhanced API
+    console.log(`⚡ Cache miss - attempting live fetch from /api/events/enhanced`);
+
+    let fetchedEvents = [];
+    let enhancementStats = null;
+    try {
+      const base = process.env.NEXTAUTH_URL || process.env.VERCEL_URL || process.env.SITE_URL;
+      if (base) {
+        const url = `${base.replace(/\/$/, '')}/api/events/enhanced?limit=20&background=true`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const body = await resp.json();
+          fetchedEvents = body.events || [];
+          enhancementStats = body.enhancementStats || null;
+
+          // Cache the fresh data for this (possibly public) user
+          await db.collection('events_cache').updateOne(
+            { userId },
+            {
+              $set: {
+                userId,
+                events: fetchedEvents,
+                enhancementStats,
+                timestamp: new Date(),
+                source: 'live_fetch_no_cache'
+              }
+            },
+            { upsert: true }
+          );
+        }
+      }
+    } catch (e) {
+      console.warn('⚠️ Live fetch for cache miss failed:', e.message);
+    }
+
+    // If live fetch failed or returned nothing, do a minimal DB fallback
+    if (!fetchedEvents || fetchedEvents.length === 0) {
+      try {
+        const now = new Date();
+        const fallback = await db.collection('events_unified')
+          .find({ date: { $gte: now } })
+          .sort({ date: 1 })
+          .limit(20)
+          .toArray();
+        fetchedEvents = fallback || [];
+      } catch (e) {
+        console.warn('⚠️ DB fallback for cache miss failed:', e.message);
+      }
+    }
+
     // Trigger background refresh (don't wait for it)
     triggerBackgroundRefresh(userId, db).catch(error => {
       console.error('Background refresh failed:', error);
     });
 
-    // Return demo data immediately for fast loading
+    // If we have something real, return it; only use demo if absolutely nothing
+    if (fetchedEvents && fetchedEvents.length > 0) {
+      return res.status(200).json({
+        events: fetchedEvents,
+        source: enhancementStats ? 'enhanced_events_api' : 'live_db_fallback',
+        cached: false,
+        refreshTriggered: true,
+        enhancementStats: enhancementStats || {
+          totalEvents: fetchedEvents.length,
+          enhancedEvents: fetchedEvents.filter(e => e.enhanced).length
+        },
+        timestamp: new Date().toISOString(),
+        totalEvents: fetchedEvents.length,
+        enhanced: !!enhancementStats
+      });
+    }
+
+    // Last resort demo response
     const demoEvents = [
       {
         id: 'demo_1',

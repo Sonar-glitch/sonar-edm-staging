@@ -2,7 +2,7 @@
 const { MongoClient } = require('mongodb');
 
 async function testUserProfileCaching() {
-  const uri = process.env.MONGODB_URI || 'mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/?retryWrites=true&w=majority&appName=SonarEDM';
+  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm';
   const client = new MongoClient(uri);
   
   try {

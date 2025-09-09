@@ -11,7 +11,7 @@ async function recoverArtistData() {
   console.log('🆘 STARTING CRITICAL ARTIST DATA RECOVERY');
   console.log('==========================================');
   
-  const client = new MongoClient('mongodb+srv://furqanzemail:XJfBasTxNcle2CEs@sonaredm.g4cdx.mongodb.net/test?retryWrites=true&w=majority&appName=SonarEDM');
+  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
   await client.connect();
   const db = client.db('test');
   const collection = db.collection('events_unified');
