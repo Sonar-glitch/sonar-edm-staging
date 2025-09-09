@@ -13,8 +13,12 @@ export default async function handler(req, res) {
 
     // Reuse enhanced endpoint logic by calling it locally via dynamic import
   const enhancedRoute = await import('../events/enhanced');
+  // Pass through taste related query params if present
+  const tasteKeys = ['preferredGenres','energy','danceability','valence','tempo'];
+  const passthrough = {};
+  tasteKeys.forEach(k => { if (req.query[k] != null) passthrough[k] = String(req.query[k]); });
   // Ask enhanced to inject QA edmtrain samples when not present, so we can verify coverage
-  const mockReq = { method: 'GET', query: { lat: String(lat), lon: String(lon), city, radius: '50', vibeMatch: String(vibeMatch), qaEdmtrainSamples: 'true' } };
+  const mockReq = { method: 'GET', query: { lat: String(lat), lon: String(lon), city, radius: '50', vibeMatch: String(vibeMatch), qaEdmtrainSamples: 'true', ...passthrough } };
     let enhancedResp;
     const mockRes = {
       status(code){ this.statusCode = code; return this; },
@@ -26,6 +30,7 @@ export default async function handler(req, res) {
 
   const events = Array.isArray(enhancedResp?.events) ? enhancedResp.events : [];
   const userProfile = enhancedResp?.userProfile || {};
+  const userPreferences = enhancedResp?.userPreferences || {};
 
     // Run QA checks
   const findings = [];
@@ -93,7 +98,10 @@ export default async function handler(req, res) {
 
       // Genre overlap signal: if event is EDM and user has preferredGenres ensure scoreBreakdown contains taste-genres or pref-genre-overlap
       try {
-        const preferred = Array.isArray(userProfile?.preferredGenres) ? userProfile.preferredGenres.map(g=>String(g).toLowerCase()) : [];
+        const preferred = Array.isArray(userPreferences?.preferredGenres)
+          ? userPreferences.preferredGenres.map(g=>String(g).toLowerCase())
+          : Array.isArray(userProfile?.preferredGenres)
+            ? userProfile.preferredGenres.map(g=>String(g).toLowerCase()) : [];
         if (cls.isEDM && preferred.length > 0) {
           const sb = Array.isArray(ev.scoreBreakdown) ? ev.scoreBreakdown.map(x=>x[0]) : [];
           if (!sb.some(k => k === 'taste-genres' || k === 'pref-genre-overlap')) {
@@ -102,6 +110,23 @@ export default async function handler(req, res) {
           }
         }
       } catch {}
+    }
+
+    // EDM ordering: ensure within near ties (<=2 pts) an EDM event is not placed after a non-EDM with equal/near score
+    for (let i = 1; i < events.length; i++) {
+      const prev = events[i-1];
+      const curr = events[i];
+      const sp = (prev.personalizedScore ?? prev.matchScore ?? 0);
+      const sc = (curr.personalizedScore ?? curr.matchScore ?? 0);
+      if (Math.abs(sp - sc) <= 2) {
+        const prevEdm = !!prev.classification?.isEDM;
+        const currEdm = !!curr.classification?.isEDM;
+        if (!prevEdm && currEdm) {
+          passEdmOrdering = false;
+          findings.push({ type: 'edmOrderingViolation', ahead: { id: prev._id || prev.id, name: prev.name, score: sp, isEDM: prevEdm }, behind: { id: curr._id || curr.id, name: curr.name, score: sc, isEDM: currEdm } });
+          break;
+        }
+      }
     }
 
     // Validate userProfile normalization
