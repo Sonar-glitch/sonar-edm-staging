@@ -356,7 +356,8 @@ export default async function handler(req, res) {
       if (q.tempo != null) setNum('tempo', q.tempo);
       if (Object.keys(pf).length) userPrefs.audioFeatures = pf;
     } catch {}
-  const withScores = baseEvents.map(ev => {
+  const debugTaste = req.query && req.query.debugTaste === '1';
+  const withScores = baseEvents.map((ev, idx) => {
       // Always compute details for consistent classification and caps
       const existing = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
       const details = computeFallbackScoreDetailed(ev, userPrefs);
@@ -384,7 +385,7 @@ export default async function handler(req, res) {
         tasteScoreObj = computeTasteScore(tasteInput, userPrefs || {});
       } catch {}
 
-      return {
+      const eventResult = {
         ...ev,
         venue: venueObj,
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
@@ -398,6 +399,26 @@ export default async function handler(req, res) {
         scoreBreakdown: (details.breakdown || []).concat(tasteScoreObj.breakdown || []),
         hardCap: Math.min(details.hardCap || 96, tasteScoreObj.hardCap || 96)
       };
+
+      // Optional deep debug for taste scoring (limited to first 50 events to keep payload sane)
+      if (debugTaste && idx < 50) {
+        eventResult._tasteDebug = {
+          tasteInput,
+            userPrefsUsed: {
+              preferredGenres: userPrefs?.preferredGenres,
+              topGenres: (userPrefs?.topGenres || []).slice(0,10),
+              audioFeatures: userPrefs?.audioFeatures || userPrefs?.audioProfile,
+            },
+          fallbackScore: fallback,
+          fallbackHardCap: details.hardCap,
+          fallbackBreakdown: details.breakdown || [],
+          tasteScoreObj,
+          finalPersonalizedScore: tasteScoreObj.score,
+          appliedHardCap: eventResult.hardCap
+        };
+      }
+
+      return eventResult;
     });
 
     // When enhancement is disabled or running in background mode, return fast without external API calls
