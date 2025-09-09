@@ -660,26 +660,62 @@ export default async function handler(req, res) {
       // Top genres from profile or aggregate from events
       if (!Array.isArray(out.topGenres) || out.topGenres.length === 0) {
         const counts = new Map();
+        const edmKeywords = [
+          'edm','dance','electronic','house','techno','trance','dubstep','dnb','drum and bass','drum & bass',
+          'bass','bass music','hardstyle','hard dance','psy','psytrance','garage','breakbeat','breaks','progressive',
+          'melodic','electro','glitch','industrial','rave','downtempo','chillout','lo fi','lo-fi','ambient','idm'
+        ];
+        const nonEdmTokens = ['hip hop','hip-hop','rap','rock','indie','pop','r&b','country','latin','jazz','classical','folk','metal','punk','bluegrass','blues','soul','funk'];
+        const isNonEdmGenre = g => nonEdmTokens.some(t => g.includes(t));
+        const isEdmGenreLike = g => edmKeywords.some(k => g.includes(k));
+        const preferredLower = Array.isArray(out.preferredGenres) ? out.preferredGenres.map(g => String(g).toLowerCase()) : [];
         (events || []).forEach(e => {
-          // Focus on EDM-classified events to avoid polluting profile with rock/pop when user prefers EDM
-          const isEdmLike = !!e.classification?.isEDM && !e.classification?.isNonEDM;
-          if (!isEdmLike) return;
-          const gs = (e.musicApiData?.dominantGenres && Array.isArray(e.musicApiData.dominantGenres))
+          const cls = e.classification || {};
+            // Only consider pure or near-pure EDM events; skip obviously non-EDM and heavily mixed where non-EDM dominates
+          const isEdm = !!cls.isEDM;
+          const isMixed = !!cls.isMixed;
+          const hasNonEdm = !!cls.hasNonEDMGenre;
+          if (!isEdm) return; // skip outright non-EDM
+          // For mixed events, only count clearly EDM genres (filter below)
+          const rawGenres = (e.musicApiData?.dominantGenres && Array.isArray(e.musicApiData.dominantGenres))
             ? e.musicApiData.dominantGenres
             : (Array.isArray(e.genres) ? e.genres : []);
-            gs.forEach(g => {
-              const key = String(g).toLowerCase();
-              counts.set(key, (counts.get(key) || 0) + 1);
-            });
+          rawGenres.forEach(g => {
+            const key = String(g).toLowerCase().trim();
+            if (!key) return;
+            // Exclude generic non-EDM genres unless user explicitly allows them via preferred genres
+            if (isNonEdmGenre(key) && !preferredLower.some(pg => key.includes(pg))) return;
+            // If mixed, require the genre to look EDM-like; if pure, allow EDM-like OR explicit user preferred
+            if (isMixed) {
+              if (!isEdmGenreLike(key)) return;
+            } else {
+              // For pure EDM, still ignore obviously non-EDM tokens
+              if (!isEdmGenreLike(key) && isNonEdmGenre(key)) return;
+            }
+            counts.set(key, (counts.get(key) || 0) + 1);
+          });
         });
-        const total = Array.from(counts.values()).reduce((a,b) => a+b, 0) || 1;
-        out.topGenres = Array.from(counts.entries())
-          .sort((a,b) => b[1]-a[1])
-          .slice(0,5)
-          .map(([label, count]) => ({ label, pct: Math.round((count/total)*100) }));
-        // If still empty (no EDM events enhanced yet), seed with preferred genres
-        if (out.topGenres.length === 0 && Array.isArray(out.preferredGenres)) {
-          out.topGenres = out.preferredGenres.slice(0,5).map((g,i) => ({ label: String(g).toLowerCase(), pct: Math.round(100/out.preferredGenres.length) }));
+        // If nothing counted and we have preferred genres, seed from those
+        if (counts.size === 0 && Array.isArray(out.preferredGenres)) {
+          out.topGenres = out.preferredGenres.slice(0,5).map(g => ({ label: String(g).toLowerCase(), pct: Math.round(100/out.preferredGenres.length) }));
+        } else {
+          const total = Array.from(counts.values()).reduce((a,b) => a+b, 0) || 1;
+          out.topGenres = Array.from(counts.entries())
+            .sort((a,b) => b[1]-a[1])
+            .slice(0,5)
+            .map(([label, count]) => ({ label, pct: Math.round((count/total)*100) }));
+          // Post-adjust: ensure at least one preferred genre surfaces if available
+          if (preferredLower.length) {
+            const present = new Set(out.topGenres.map(g => g.label));
+            preferredLower.some(pl => {
+              if (!present.has(pl) && (pl.includes('house') || pl.includes('techno') || pl.includes('trance') || pl.includes('electronic'))) {
+                out.topGenres.pop();
+                out.topGenres.unshift({ label: pl, pct: out.topGenres[0]?.pct || 20 });
+                return true;
+              }
+              return false;
+            });
+          }
         }
       }
 
