@@ -524,6 +524,44 @@ export default async function handler(req, res) {
 
       // Inline query overrides (already processed below) will be merged after this point
       userPrefs = { ...canonicalTaste, ...userPrefs };
+      // --- TASTE INTEGRITY METRICS ---
+      function buildTasteIntegrity(taste) {
+        try {
+          const preferred = Array.isArray(taste?.preferredGenres) ? taste.preferredGenres.filter(Boolean) : [];
+          const top = Array.isArray(taste?.topGenres) ? taste.topGenres.map(g=>g&&g.label).filter(Boolean) : [];
+          const af = taste?.audioFeatures || {};
+          const afCount = ['energy','danceability','valence','tempo'].filter(k => typeof af[k] === 'number').length;
+          const genrePool = new Set([...(preferred||[]), ...(top||[])]);
+          const distinctGenreCount = genrePool.size;
+          const complete = (distinctGenreCount >= 3) && afCount >= 2; // minimal viable signal
+          return { distinctGenreCount, preferredCount: preferred.length, topGenreCount: top.length, audioFeatureCount: afCount, seededAudio: !!taste?._seededAudioFeatures, complete };
+        } catch(e) { return { distinctGenreCount:0, preferredCount:0, topGenreCount:0, audioFeatureCount:0, seededAudio:false, complete:false, error:e.message }; }
+      }
+      const tasteIntegrity = buildTasteIntegrity(userPrefs);
+      userPrefs._genreIntegrityOk = tasteIntegrity.complete;
+      // Persist canonical taste snapshot if complete & changed (best-effort, non-blocking)
+      try {
+        if (tasteIntegrity.complete && rawUserProfile && userEmailParam) {
+          const snapshot = {
+            preferredGenres: userPrefs.preferredGenres || [],
+            topGenres: (userPrefs.topGenres||[]).slice(0,25),
+            audioFeatures: userPrefs.audioFeatures || {},
+            integrity: tasteIntegrity,
+            updatedAt: new Date(),
+            version: 'canon.v1'
+          };
+          const existingSnap = rawUserProfile.canonicalTasteCached || {};
+          const changed = JSON.stringify({a:existingSnap.preferredGenres,b:existingSnap.audioFeatures}) !== JSON.stringify({a:snapshot.preferredGenres,b:snapshot.audioFeatures});
+          if (changed) {
+            await db.collection('userProfiles').updateOne(
+              { email: userEmailParam },
+              { $set: { canonicalTasteCached: snapshot } }
+            );
+          }
+        }
+      } catch (persistErr) {
+        console.warn('⚠️ canonicalTaste persistence failed:', persistErr.message);
+      }
       // --- DEFAULT AUDIO FEATURE FALLBACK ---
       // If user has EDM-centric preferred genres but no audio features, seed a representative neutral EDM profile
       try {
@@ -608,6 +646,7 @@ export default async function handler(req, res) {
             audioFeatures: userPrefs?.audioFeatures || userPrefs?.audioProfile,
             seededAudio: !!userPrefs?._seededAudioFeatures
           },
+          tasteIntegrity,
           baseline: {
             score: fallback,
             hardCap: details.hardCap,
