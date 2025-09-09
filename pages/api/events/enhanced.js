@@ -533,12 +533,16 @@ export default async function handler(req, res) {
           const afCount = ['energy','danceability','valence','tempo'].filter(k => typeof af[k] === 'number').length;
           const genrePool = new Set([...(preferred||[]), ...(top||[])]);
           const distinctGenreCount = genrePool.size;
-          const complete = (distinctGenreCount >= 3) && afCount >= 2; // minimal viable signal
-          return { distinctGenreCount, preferredCount: preferred.length, topGenreCount: top.length, audioFeatureCount: afCount, seededAudio: !!taste?._seededAudioFeatures, complete };
+      const reasons = [];
+      if (distinctGenreCount < 3) reasons.push('low-genre-diversity');
+      if (afCount < 2) reasons.push('insufficient-audio-features');
+      const complete = reasons.length === 0; // minimal viable signal
+      return { distinctGenreCount, preferredCount: preferred.length, topGenreCount: top.length, audioFeatureCount: afCount, seededAudio: !!taste?._seededAudioFeatures, complete, reasons };
         } catch(e) { return { distinctGenreCount:0, preferredCount:0, topGenreCount:0, audioFeatureCount:0, seededAudio:false, complete:false, error:e.message }; }
       }
       const tasteIntegrity = buildTasteIntegrity(userPrefs);
       userPrefs._genreIntegrityOk = tasteIntegrity.complete;
+    userPrefs._integrityReasons = tasteIntegrity.reasons || [];
       // Persist canonical taste snapshot if complete & changed (best-effort, non-blocking)
       try {
         if (tasteIntegrity.complete && rawUserProfile && userEmailParam) {
@@ -647,6 +651,7 @@ export default async function handler(req, res) {
             seededAudio: !!userPrefs?._seededAudioFeatures
           },
           tasteIntegrity,
+          integrityReasons: tasteIntegrity.reasons || [],
           baseline: {
             score: fallback,
             hardCap: details.hardCap,
@@ -686,11 +691,13 @@ export default async function handler(req, res) {
         const tgEntry = ev.scoreBreakdown.find(b => b[0] === 'taste-genres');
         const tasteGenresPts = tgEntry ? tgEntry[1] : 0;
         let penalty = 0;
+        // NEW: generic EDM only events with low edmRelevance treated similar to mixed for penalty purposes
+        const genericWeak = !!ev.classification?.genericEdmOnly && (ev.edmRelevance || 0) < 0.2;
         if (!userAllowsNonEdm) {
           if (pureNonEdm && tasteGenresPts < 5) {
             // Hard demote pure non-EDM with no overlap
             penalty = Math.min(15, Math.max(6, Math.round(ev.personalizedScore * 0.25)));
-          } else if (isMixed && tasteGenresPts < 5) {
+          } else if ((isMixed || genericWeak) && tasteGenresPts < 5) {
             penalty = Math.min(10, Math.max(4, Math.round(ev.personalizedScore * 0.15)));
           } else if (ev.classification?.genericEdmOnly && (ev.edmRelevance || 0) < 0.25 && tasteGenresPts < 8) {
             // Generic-only EDM (e.g. just 'dance/electronic') with weak relevance
@@ -707,6 +714,7 @@ export default async function handler(req, res) {
               applied: true,
               penalty,
               isMixed,
+              genericWeak,
               pureNonEdm,
               tasteGenresPts,
               userAllowsNonEdm,
@@ -1088,6 +1096,15 @@ export default async function handler(req, res) {
       }
       return diff;
     });
+
+    // Invariant logging (non-blocking): ensure genre integrity incomplete profiles are not yielding many >85 scores
+    try {
+      const highScores = filtered.filter(e => (e.personalizedScore||0) > 85);
+      const highGeneric = highScores.filter(e => e.classification?.genericEdmOnly);
+      if (highScores.length) {
+        console.log(`🔍 Invariants: highScores=${highScores.length} highGeneric=${highGeneric.length} integrityOk=${userPrefs._genreIntegrityOk}`);
+      }
+    } catch {}
 
     const response = {
       events: filtered,
