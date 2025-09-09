@@ -722,32 +722,35 @@ export default async function handler(req, res) {
 
       // Sound characteristics: average from enhanced events if missing
       if (!out.audioProfile) {
-        const feats = ['valence','acousticness','energy','danceability'];
-        const acc = { count: 0 };
-        withScores.forEach(ev => {
-          const ap = e.musicApiData?.audioProfile;
-          if (ap) {
-            acc.count += 1;
-            feats.forEach(k => {
-              const v = Number(ap[k]);
-              if (Number.isFinite(v)) acc[k] = (acc[k] || 0) + v;
-            });
-          }
-        });
-        if (acc.count > 0) {
-          out.audioProfile = {};
-          ['valence','acousticness','energy','danceability'].forEach(k => {
-            if (acc[k] != null) out.audioProfile[k] = acc[k] / acc.count;
+        try {
+          const feats = ['valence','acousticness','energy','danceability'];
+          const acc = { count: 0 };
+          (events || []).forEach(ev => {
+            const ap = ev?.musicApiData?.audioProfile;
+            if (ap) {
+              acc.count += 1;
+              feats.forEach(k => {
+                const v = Number(ap[k]);
+                if (Number.isFinite(v)) acc[k] = (acc[k] || 0) + v;
+              });
+            }
           });
-        }
-          // Additional edmRelevance based demotion (post coupling) to push down low relevance mixed/non-EDM
-          const edmRelEntry = ev.scoreBreakdown.find(b => b[0] === 'edm-relevance');
-          const edmRelPts = edmRelEntry ? edmRelEntry[1] : 0; // 0..20 scaling
-          const edmRel = edmRelPts / 20;
-          if (!userAllowsNonEdm && (isMixed || pureNonEdm) && edmRel < 0.25) {
-            // Soft additional penalty (stackable) when relevance very low
-              penalty += Math.min(8, Math.max(3, Math.round(ev.personalizedScore * 0.12)));
+          if (acc.count > 0) {
+            out.audioProfile = {};
+            feats.forEach(k => {
+              if (acc[k] != null) out.audioProfile[k] = acc[k] / acc.count;
+            });
+          } else if (out.audioFeatures) {
+            // Derive from audioFeatures if provided (rename for UI)
+            out.audioProfile = {
+              energy: out.audioFeatures.energy,
+              danceability: out.audioFeatures.danceability,
+              valence: out.audioFeatures.valence,
+              // acousticness not in audioFeatures -> estimate inverse of energy bias
+              acousticness: typeof out.audioFeatures.energy === 'number' ? Math.max(0, 0.9 - out.audioFeatures.energy * 0.8) : 0.35
+            };
           }
+        } catch {}
       }
 
       return out;
@@ -797,6 +800,15 @@ export default async function handler(req, res) {
       },
       userPreferences,
       userProfile: normalizeUserProfile(userPreferences, allEvents),
+      classificationSummary: (() => {
+        const summary = { total: allEvents.length, edm: 0, mixed: 0, nonEdm: 0 };
+        allEvents.forEach(ev => {
+          if (ev?.classification?.isEDM) {
+            if (ev.classification?.isMixed) summary.mixed += 1; else summary.edm += 1;
+          } else summary.nonEdm += 1;
+        });
+        return summary;
+      })(),
       timestamp: new Date().toISOString()
     };
 
