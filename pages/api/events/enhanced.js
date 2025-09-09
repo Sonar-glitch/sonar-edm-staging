@@ -417,7 +417,7 @@ export default async function handler(req, res) {
         ? Math.round((tasteScoreObj.score * 0.75) + (fallback * 0.25)) // weight taste higher
         : fallback; // no genre signal -> trust fallback
 
-      const eventResult = {
+  const eventResult = {
         ...ev,
         venue: venueObj,
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
@@ -434,6 +434,9 @@ export default async function handler(req, res) {
         scoreBreakdown: (details.breakdown || []).concat(tasteScoreObj.breakdown || []).concat([["blend-adjust", blendedScore - tasteScoreObj.score]]),
         hardCap: Math.min(details.hardCap || 96, tasteScoreObj.hardCap || 96)
       };
+      if (typeof tasteScoreObj.edmRelevance === 'number') {
+        eventResult.edmRelevance = tasteScoreObj.edmRelevance;
+      }
 
       // Optional deep debug for taste scoring (limited to first 50 events to keep payload sane)
       if (debugTaste && idx < 50) {
@@ -759,6 +762,10 @@ export default async function handler(req, res) {
         if (aEdm !== bEdm) {
           return bEdm ? 1 : -1; // put EDM ahead
         }
+        // Secondary tie-breaker: higher edmRelevance
+        const erA = a.edmRelevance || 0;
+        const erB = b.edmRelevance || 0;
+        if (erB !== erA) return erB - erA;
       }
       return diff;
     });
