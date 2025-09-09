@@ -349,14 +349,23 @@ export default async function handler(req, res) {
 
     // Prepare score fallbacks early using heuristic when missing
     // Optionally read user preferences (best-effort)
-    let userPrefs = {};
-    try {
-      if (req.query.userEmail) {
-        const { db } = await connectToDatabase();
-        const profile = await db.collection('userProfiles').findOne({ email: String(req.query.userEmail).toLowerCase() });
-        userPrefs = profile?.preferences || {};
+      let userPrefs = {};
+      let rawUserProfile = null;
+      let rawSoundProfile = null;
+      const userEmailParam = req.query.userEmail ? String(req.query.userEmail).toLowerCase() : null;
+      try {
+        if (userEmailParam) {
+          const { db } = await connectToDatabase();
+          rawUserProfile = await db.collection('userProfiles').findOne({ email: userEmailParam });
+          userPrefs = rawUserProfile?.preferences || {};
+          let effectiveUserId = req.query.userId && req.query.userId !== 'default' ? String(req.query.userId) : (rawUserProfile?.userId || rawUserProfile?._id);
+          if (effectiveUserId) {
+            rawSoundProfile = await db.collection('user_sound_profiles').findOne({ userId: effectiveUserId });
+          }
+        }
+      } catch(err) {
+        console.warn('⚠️ Failed initial preference lookup:', err.message);
       }
-    } catch {}
     // Inline overrides via query for quick taste experiments
     try {
       const q = req.query || {};
@@ -376,12 +385,92 @@ export default async function handler(req, res) {
       if (Object.keys(pf).length) userPrefs.audioFeatures = pf;
     } catch {}
     // Pre-fetch full user music preferences (Spotify-derived) so taste scoring uses them
-    let resolvedUserPreferences = {};
-    try {
-      resolvedUserPreferences = await musicApiService.getUserMusicPreferences(userId).catch(() => (userPrefs || {}));
-    } catch {}
-    // Merge: explicit query overrides win over stored preferences
-    userPrefs = { ...resolvedUserPreferences, ...userPrefs };
+      // Deep taste resolution: unify genres & audio features from multiple sources (preferences, genreProfile, sound profile cache) before applying query overrides.
+      function canonicalizeTopGenres(list) {
+        if (!Array.isArray(list)) return [];
+        return list.map(g => {
+          if (!g) return null;
+          if (typeof g === 'string') return { label: g.toLowerCase(), pct: 0 };
+          const label = (g.label || g.name || g.genre || '').toString().toLowerCase();
+          if (!label) return null;
+          const pct = Number.isFinite(g.pct) ? g.pct : (Number.isFinite(g.count) ? g.count : 0);
+          return { label, pct };
+        }).filter(Boolean);
+      }
+
+      function mergePreferredGenres(sources) {
+        const out = [];
+        const seen = new Set();
+        sources.forEach(arr => {
+          (arr || []).forEach(g => {
+            const s = (g || '').toString().toLowerCase().trim();
+            if (s && !seen.has(s)) { seen.add(s); out.push(s); }
+          });
+        });
+        return out;
+      }
+
+      function resolveAudioFeatures(...candidates) {
+        const out = {};
+        for (const c of candidates) {
+          if (!c || typeof c !== 'object') continue;
+          ['energy','danceability','valence','tempo'].forEach(k => {
+            if (out[k] == null && typeof c[k] === 'number' && isFinite(c[k])) out[k] = c[k];
+          });
+        }
+        return out;
+      }
+
+      function buildCanonicalUserTaste() {
+        try {
+          const prefGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres : [];
+          const profileTopGenres = canonicalizeTopGenres(rawUserProfile?.genreProfile?.topGenres || rawUserProfile?.topGenres);
+          const soundTopGenres = canonicalizeTopGenres(rawSoundProfile?.topGenres);
+          const mergedPreferred = mergePreferredGenres([
+            prefGenres,
+            profileTopGenres.map(g => g.label),
+            soundTopGenres.map(g => g.label)
+          ]);
+          const audioFeatures = resolveAudioFeatures(
+            userPrefs?.audioFeatures,
+            userPrefs?.audioProfile,
+            rawUserProfile?.audioFeatures,
+            rawUserProfile?.audioProfile,
+            rawUserProfile?.soundCharacteristics,
+            rawSoundProfile?.audioFeatures,
+            rawSoundProfile?.soundCharacteristics,
+            rawSoundProfile?.audioProfile
+          );
+          return {
+            preferredGenres: mergedPreferred,
+            topGenres: profileTopGenres.length ? profileTopGenres : (soundTopGenres.length ? soundTopGenres : profileTopGenres),
+            audioFeatures
+          };
+        } catch(err) {
+          console.warn('⚠️ buildCanonicalUserTaste failed:', err.message);
+          return {};
+        }
+      }
+
+      let canonicalTaste = buildCanonicalUserTaste();
+      // Fallback to service default if we still have no taste signal
+      if ((!canonicalTaste.preferredGenres || canonicalTaste.preferredGenres.length === 0) && (!canonicalTaste.topGenres || canonicalTaste.topGenres.length === 0)) {
+        try {
+          const svcDefault = await musicApiService.getUserMusicPreferences(userId).catch(()=>({}));
+          if (svcDefault) {
+            if (!canonicalTaste.preferredGenres?.length && Array.isArray(svcDefault.preferredGenres)) canonicalTaste.preferredGenres = svcDefault.preferredGenres.slice();
+            if (Object.keys(canonicalTaste.audioFeatures||{}).length === 0 && svcDefault.audioFeatures) canonicalTaste.audioFeatures = svcDefault.audioFeatures;
+          }
+        } catch {}
+      }
+
+      // Apply existing lightweight userPrefs (explicit preferences) over canonical if present
+      if (Array.isArray(userPrefs?.preferredGenres) && userPrefs.preferredGenres.length) {
+        canonicalTaste.preferredGenres = mergePreferredGenres([userPrefs.preferredGenres, canonicalTaste.preferredGenres]);
+      }
+
+      // Inline query overrides (already processed below) will be merged after this point
+      userPrefs = { ...canonicalTaste, ...userPrefs };
   const debugTaste = req.query && req.query.debugTaste === '1';
   const withScores = baseEvents.map((ev, idx) => {
       // Always compute details for consistent classification and caps
