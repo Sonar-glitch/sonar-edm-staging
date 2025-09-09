@@ -507,6 +507,7 @@ export default async function handler(req, res) {
                 valence: 0.5,
                 tempo: 126
               };
+              userPrefs._seededAudioFeatures = true; // tag so scorer can down-weight
             }
         }
       } catch {}
@@ -574,6 +575,7 @@ export default async function handler(req, res) {
             preferredGenres: Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres : [],
             topGenres: (userPrefs?.topGenres || []).slice(0,10),
             audioFeatures: userPrefs?.audioFeatures || userPrefs?.audioProfile,
+            seededAudio: !!userPrefs?._seededAudioFeatures
           },
           baseline: {
             score: fallback,
