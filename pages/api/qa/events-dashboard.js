@@ -3,7 +3,8 @@
 // Returns diagnostics on raw events before frontend dedup logic for proof & regression tracking.
 
 import { connectToDatabase } from '@/lib/mongodb';
-import { computeFallbackScoreDetailed, resolveVenueName, detectSoldOut } from '../../events/enhanced';
+// Correct relative path: from pages/api/qa -> pages/api/events
+import { computeFallbackScoreDetailed } from '../events/enhanced';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -42,6 +43,7 @@ export default async function handler(req, res) {
     const capped = [];
     const rawDiagnostics = [];
 
+    let edmCount = 0, nonEdmCount = 0, unknownCount = 0;
     for (const ev of baseEvents) {
       const id = ev._id?.toString();
       if (id) byId.set(id, (byId.get(id) || 0) + 1);
@@ -54,6 +56,9 @@ export default async function handler(req, res) {
       if (Math.abs(sum - details.score) > 1) breakdownMismatch.push(ev._id);
       if (details.classification && !details.classification.isEDM && details.score > 60) nonEdmHighScore.push({ id: ev._id, name: ev.name, score: details.score });
       if (details.hardCap < 96) capped.push({ id: ev._id, cap: details.hardCap, score: details.score });
+      if (details.classification) {
+        if (details.classification.isEDM) edmCount++; else if (details.classification.hasNonEDMGenre) nonEdmCount++; else unknownCount++;
+      } else unknownCount++;
       rawDiagnostics.push({ id: ev._id, name: ev.name, personalizedScore: details.score, hardCap: details.hardCap, classification: details.classification });
     }
 
@@ -74,6 +79,7 @@ export default async function handler(req, res) {
       nonEdmHighScoreSample: nonEdmHighScore.slice(0,5),
       cappedCount: capped.length,
       cappedSample: capped.slice(0,5),
+  classificationDistribution: { edm: edmCount, nonEdm: nonEdmCount, unknown: unknownCount },
       latencyMs: Date.now()-started,
       timestamp: new Date().toISOString()
     });
