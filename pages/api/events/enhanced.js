@@ -451,6 +451,45 @@ export default async function handler(req, res) {
       return eventResult;
     });
 
+    // Post-processing demotion: push clearly non-EDM or mixed events down when user has EDM-only prefs
+    try {
+      const nonEdmTokens = ['hip hop','hip-hop','rap','rock','indie','pop','r&b','country','latin','jazz','classical','folk','metal'];
+      const userPreferred = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
+      const userAllowsNonEdm = userPreferred.some(g => nonEdmTokens.some(t => g.includes(t)));
+      withScores.forEach(ev => {
+        if (!ev || !ev.scoreBreakdown) return;
+        const isMixed = !!ev.classification?.hasEDMGenre && !!ev.classification?.hasNonEDMGenre;
+        const pureNonEdm = !ev.classification?.hasEDMGenre && !!ev.classification?.hasNonEDMGenre;
+        // Extract taste-genres points
+        const tgEntry = ev.scoreBreakdown.find(b => b[0] === 'taste-genres');
+        const tasteGenresPts = tgEntry ? tgEntry[1] : 0;
+        let penalty = 0;
+        if (!userAllowsNonEdm) {
+          if (pureNonEdm && tasteGenresPts < 5) {
+            // Hard demote pure non-EDM with no overlap
+            penalty = Math.min(15, Math.max(6, Math.round(ev.personalizedScore * 0.25)));
+          } else if (isMixed && tasteGenresPts < 5) {
+            penalty = Math.min(10, Math.max(4, Math.round(ev.personalizedScore * 0.15)));
+          }
+        }
+        if (penalty > 0) {
+          ev.personalizedScore = Math.max(10, ev.personalizedScore - penalty);
+          ev.matchScore = ev.personalizedScore;
+          ev.scoreBreakdown.push(['post-non-edm-demote', -penalty]);
+          if (ev._tasteDebug) {
+            ev._tasteDebug.postDemotion = {
+              applied: true,
+              penalty,
+              isMixed,
+              pureNonEdm,
+              tasteGenresPts,
+              userAllowsNonEdm
+            };
+          }
+        }
+      });
+    } catch {}
+
     // When enhancement is disabled or running in background mode, return fast without external API calls
     if (enhance === 'false' || background === 'true') {
       const minVibe = parseInt(vibeMatch) || 0;
