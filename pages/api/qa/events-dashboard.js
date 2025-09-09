@@ -47,7 +47,14 @@ export default async function handler(req, res) {
     for (const ev of baseEvents) {
       const id = ev._id?.toString();
       if (id) byId.set(id, (byId.get(id) || 0) + 1);
-      const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${(ev.date||'').slice(0,10)}`;
+      // Normalize date field to ISO date string safely
+      let dateKey = '';
+      try {
+        if (ev.date instanceof Date) dateKey = ev.date.toISOString();
+        else if (typeof ev.date === 'string') dateKey = ev.date;
+        else if (ev.date && typeof ev.date === 'object' && ev.date.toISOString) dateKey = ev.date.toISOString();
+      } catch {}
+      const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${dateKey.slice(0,10)}`;
       compositeCounts.set(composite, (compositeCounts.get(composite) || 0) + 1);
 
       // Derive fallback score details (mirrors enhanced endpoint pre-enhancement)
