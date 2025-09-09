@@ -136,11 +136,31 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   // Specific EDM subgenre vs generic umbrella ("dance/electronic")
   const edmSpecificTokens = ['house','techno','trance','dubstep','drum & bass','dnb','bass','hardstyle','psytrance','tech house','deep house','progressive'];
   const hasSpecificEdmSubgenre = uniqueGenresLower.some(g => edmSpecificTokens.some(s => g.includes(s)));
-  const hasGenericEdmUmbrella = uniqueGenresLower.some(g => ['dance/electronic','electronic','dance'].includes(g));
+  // Generic umbrella handling: previously we treated 'dance' alone as EDM; tighten so 'dance' alone (without electronic or specific subgenre) is not enough.
+  const hasElectronic = uniqueGenresLower.includes('electronic');
+  const hasDance = uniqueGenresLower.includes('dance');
+  const hasDanceElectronicComposite = uniqueGenresLower.includes('dance/electronic');
+  const hasGenericEdmUmbrella = (
+    hasDanceElectronicComposite ||
+    hasElectronic ||
+    (hasDance && (hasElectronic || hasSpecificEdmSubgenre)) // require support signal if only 'dance'
+  );
+  const danceAlone = hasDance && !hasElectronic && !hasSpecificEdmSubgenre && !hasDanceElectronicComposite;
   // Generic EDM umbrella should still classify as EDM if no conflicting non-EDM genres present
-  const isPureEDM = (hasEDMGenre || textEDMMatch || hasGenericEdmUmbrella) && !hasNonEDMGenre;
+  const isPureEDM = (hasEDMGenre || textEDMMatch || hasGenericEdmUmbrella) && !hasNonEDMGenre && !danceAlone;
   const isMixed = (hasEDMGenre || textEDMMatch || hasGenericEdmUmbrella) && hasNonEDMGenre;
   const isNonEDM = !isPureEDM && !isMixed;
+
+  // Derive a simple signal strength metric for downstream demotion & debugging
+  let edmSignalStrength = 0; // 0 none, 1 generic, 2 specific, 3 multi-specific
+  if (isPureEDM || isMixed) {
+    if (hasSpecificEdmSubgenre) {
+      const specificCount = uniqueGenresLower.filter(g => edmSpecificTokens.some(s => g.includes(s))).length;
+      edmSignalStrength = specificCount > 1 ? 3 : 2;
+    } else if (hasEDMGenre || hasGenericEdmUmbrella) {
+      edmSignalStrength = 1;
+    }
+  }
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
   if (uniqueGenresLower.length > 0) {
@@ -207,7 +227,9 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       isMixed,
       isNonEDM,
   edmSpecificSubgenre: hasSpecificEdmSubgenre,
-  genericEdmOnly: !hasSpecificEdmSubgenre && (hasGenericEdmUmbrella || (hasEDMGenre && !hasSpecificEdmSubgenre))
+  genericEdmOnly: !hasSpecificEdmSubgenre && (hasGenericEdmUmbrella || (hasEDMGenre && !hasSpecificEdmSubgenre)),
+  edmSignalStrength,
+  danceAlone
     }
   };
 }
@@ -598,12 +620,16 @@ export default async function handler(req, res) {
             penalty = Math.min(15, Math.max(6, Math.round(ev.personalizedScore * 0.25)));
           } else if (isMixed && tasteGenresPts < 5) {
             penalty = Math.min(10, Math.max(4, Math.round(ev.personalizedScore * 0.15)));
+          } else if (ev.classification?.genericEdmOnly && (ev.edmRelevance || 0) < 0.25 && tasteGenresPts < 8) {
+            // Generic-only EDM (e.g. just 'dance/electronic') with weak relevance
+            penalty = Math.min(8, Math.max(3, Math.round(ev.personalizedScore * 0.12)));
           }
         }
         if (penalty > 0) {
           ev.personalizedScore = Math.max(10, ev.personalizedScore - penalty);
           ev.matchScore = ev.personalizedScore;
-          ev.scoreBreakdown.push(['post-non-edm-demote', -penalty]);
+          const label = pureNonEdm || isMixed ? 'post-non-edm-demote' : 'post-generic-edm-demote';
+          ev.scoreBreakdown.push([label, -penalty]);
           if (ev._tasteDebug) {
             ev._tasteDebug.postDemotion = {
               applied: true,
@@ -611,7 +637,8 @@ export default async function handler(req, res) {
               isMixed,
               pureNonEdm,
               tasteGenresPts,
-              userAllowsNonEdm
+              userAllowsNonEdm,
+              genericEdmOnly: !!ev.classification?.genericEdmOnly
             };
           }
         }
@@ -949,13 +976,14 @@ export default async function handler(req, res) {
           filtered = filtered.filter(ev => {
             if (!ev?.classification) return true;
             const pureNonEdm = !ev.classification.hasEDMGenre && !!ev.classification.hasNonEDMGenre;
+            const genericWeak = !!ev.classification.genericEdmOnly && (ev.edmRelevance || 0) < 0.15;
             if (!pureNonEdm) return true; // keep EDM or mixed (already demoted) for ranking context
             // Extract taste-genres points & edm relevance
             const tgEntry = ev.scoreBreakdown?.find(b => b[0] === 'taste-genres');
             const tasteGenresPts = tgEntry ? tgEntry[1] : 0;
             const edmRel = ev.edmRelevance || 0;
             // Drop if zero genre overlap & extremely low edm relevance & already low final score
-            if (tasteGenresPts === 0 && edmRel < 0.05 && (ev.personalizedScore || 0) < 28) return false;
+            if ((tasteGenresPts === 0 && edmRel < 0.05 && (ev.personalizedScore || 0) < 28) || genericWeak) return false;
             return true;
           });
           const after = filtered.length;
