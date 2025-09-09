@@ -392,6 +392,12 @@ export default async function handler(req, res) {
         tasteScoreObj = computeTasteScore(tasteInput, userPrefs || {});
       } catch {}
 
+      // Blend: keep higher signal if taste genres absent to avoid regressions
+      const hasTasteGenres = (tasteScoreObj.eventGenresUsed || []).length > 0 && (tasteScoreObj.userGenresUsed || []).length > 0;
+      const blendedScore = hasTasteGenres
+        ? Math.round((tasteScoreObj.score * 0.75) + (fallback * 0.25)) // weight taste higher
+        : fallback; // no genre signal -> trust fallback
+
       const eventResult = {
         ...ev,
         venue: venueObj,
@@ -401,12 +407,12 @@ export default async function handler(req, res) {
         baselineScore: fallback,
         baselineHardCap: details.hardCap,
         originalScore: fallback, // legacy alias
-        personalizedScore: tasteScoreObj.score,
+        personalizedScore: blendedScore,
         normalizedGenres,
         seasonalVibes,
         soundProfile,
         classification: details.classification,
-        scoreBreakdown: (details.breakdown || []).concat(tasteScoreObj.breakdown || []),
+        scoreBreakdown: (details.breakdown || []).concat(tasteScoreObj.breakdown || []).concat([["blend-adjust", blendedScore - tasteScoreObj.score]]),
         hardCap: Math.min(details.hardCap || 96, tasteScoreObj.hardCap || 96)
       };
 
@@ -429,8 +435,14 @@ export default async function handler(req, res) {
             hardCap: tasteScoreObj.hardCap,
             breakdown: tasteScoreObj.breakdown || []
           },
+          blend: {
+            hasTasteGenres,
+            blendedScore,
+            blendDelta: blendedScore - tasteScoreObj.score,
+            usedFallback: !hasTasteGenres
+          },
           combined: {
-            finalPersonalizedScore: tasteScoreObj.score,
+            finalPersonalizedScore: blendedScore,
             appliedHardCap: eventResult.hardCap
           }
         };
