@@ -29,24 +29,139 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
   
   // Calculate REAL score breakdown based on actual event data
   const getScoreBreakdown = () => {
-    // Show backend-provided score breakdown only; no client-side fabrication
-    if (!Array.isArray(event?.scoreBreakdown) || event.scoreBreakdown.length === 0) return null;
-    const sumFor = (substrs) => {
-      try {
-        return event.scoreBreakdown
-          .filter(([k]) => substrs.some(s => String(k).toLowerCase().includes(s)))
-          .reduce((acc, [, v]) => acc + Math.abs(Number(v) || 0), 0);
-      } catch { return 0; }
+    if (Array.isArray(event?.scoreBreakdown) && event.scoreBreakdown.length) {
+      const pick = (label) => {
+        const found = event.scoreBreakdown.find(([k]) => String(k).includes(label));
+        return found ? Math.abs(Number(found[1]) || 0) : 0;
+      };
+      const total = Number.isFinite(score) ? Math.round(score) : 0;
+      const genreMatch = pick('genre') || pick('music');
+      const artistMatch = pick('artist');
+      const venueMatch = pick('venue');
+      const timingMatch = pick('timing');
+      const remainder = Math.max(0, total - (genreMatch + artistMatch + venueMatch + timingMatch));
+      const soundMatch = remainder;
+      const isMusicEvent = !!event?.classification?.isEDM || !!event?.classification?.knownMusicProvider || !!event?.classification?.hasMusicHint;
+      return { genreMatch, soundMatch, artistMatch, venueMatch, timingMatch, total, isMusicEvent };
+    }
+    let genreMatch = 0;
+    let soundMatch = 0;
+    let artistMatch = 0;
+    let venueMatch = 0;
+    let timingMatch = 0;
+    
+    // IMPROVED: Better genre/music detection
+    const eventText = (event.name || '').toLowerCase();
+    const eventDescription = (event.description || '').toLowerCase();
+    const fullEventText = eventText + ' ' + eventDescription;
+    
+    // Get venue info early for analysis
+    const venueName = (typeof event.venue === 'object' ? event.venue?.name : event.venue || '').toLowerCase();
+    
+    // Check if this is actually a music event
+  const musicKeywords = ['dj', 'music', 'concert', 'festival', 'electronic', 'house', 'techno', 'edm', 'dance', 'bass', 'club', 'party', 'live music', 'band', 'artist', 'performance', 'tour', 'set', 'lineup'];
+    const nonMusicKeywords = ['museum', 'exhibition', 'castle', 'historic', 'visit', 'sightseeing'];
+    
+    // Special case: "general admission" is only non-music if it's NOT accompanied by music keywords
+  const hasGeneralAdmission = fullEventText.includes('general admission');
+    const hasSpecificNonMusicVenue = venueName.includes('casa loma') && !fullEventText.includes('concert');
+  const provider = (event?.source || event?.provider || '').toLowerCase();
+  const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
+    
+    const musicMatches = musicKeywords.filter(word => fullEventText.includes(word));
+    const nonMusicMatches = nonMusicKeywords.filter(word => fullEventText.includes(word));
+    
+    // Add general admission to non-music only if no music context
+    if (hasGeneralAdmission && musicMatches.length === 0) {
+      nonMusicMatches.push('general admission');
+    }
+    
+    // Add venue-specific non-music detection
+    if (hasSpecificNonMusicVenue) {
+      nonMusicMatches.push('historic venue tour');
+    }
+    
+    // Heavily penalize non-music events
+  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
+      genreMatch = 5; // Very low music relevance
+    } else {
+      // REAL Genre matching for actual music events
+      const electronicKeywords = ['electronic', 'house', 'techno', 'edm', 'dance', 'bass', 'dj', 'club'];
+      const matches = electronicKeywords.filter(word => fullEventText.includes(word));
+      genreMatch = Math.min(25, matches.length * 4 + 10);
+    }
+    
+    // REAL Sound characteristics from venue analysis
+    const venueText = venueName + ' ' + fullEventText;
+    
+  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
+      soundMatch = 3; // Very low for non-music venues
+    } else if (venueText.includes('club') || venueText.includes('lounge')) {
+      soundMatch = 20;
+    } else if (venueText.includes('theater') || venueText.includes('hall')) {
+      soundMatch = 25;
+    } else {
+      soundMatch = 15;
+    }
+    
+    // REAL Artist affinity
+    if (event.artists && event.artists.length > 0) {
+      artistMatch = Math.min(20, event.artists.length * 4 + 8);
+  } else if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
+      artistMatch = 2; // Very low for non-music events
+    } else {
+      artistMatch = 15;
+    }
+    
+    // REAL Venue preference
+    if (typeof event.venue === 'object' && event.venue?.name) {
+      const venueType = event.venue.name.toLowerCase();
+  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
+        venueMatch = 3; // Very low for non-music venues
+      } else if (venueType.includes('club')) venueMatch = 12;
+      else if (venueType.includes('theater') || venueType.includes('hall')) venueMatch = 15;
+      else if (venueType.includes('festival')) venueMatch = 18;
+      else venueMatch = 10;
+    } else {
+  venueMatch = (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) ? 2 : 8;
+    }
+    
+    // REAL Timing preference
+    const eventDate = event.date ? new Date(event.date) : null;
+    if (eventDate) {
+      const now = new Date();
+      const daysUntil = Math.ceil((eventDate - now) / (1000 * 60 * 60 * 24));
+      if (daysUntil >= 0 && daysUntil <= 7) timingMatch = 15;
+      else if (daysUntil > 7 && daysUntil <= 14) timingMatch = 12;
+      else if (daysUntil > 14 && daysUntil <= 30) timingMatch = 8;
+      else timingMatch = 5;
+    } else {
+      timingMatch = 5;
+    }
+    
+    // Normalize to match actual score
+    const calculatedTotal = genreMatch + soundMatch + artistMatch + venueMatch + timingMatch;
+    const scaleFactor = calculatedTotal > 0 ? percentage / calculatedTotal : 1;
+    
+    // DEBUG: Log analysis for questionable events
+    if (event.name && (event.name.toLowerCase().includes('casa loma') || nonMusicMatches.length > musicMatches.length)) {
+      console.log(`🔍 Event Analysis: "${event.name}"`);
+      console.log('Music keywords found:', musicMatches);
+      console.log('Non-music keywords found:', nonMusicMatches);
+      console.log('Is likely music event:', musicMatches.length > nonMusicMatches.length);
+      console.log('Raw scores:', { genreMatch, soundMatch, artistMatch, venueMatch, timingMatch });
+      console.log('Total calculated vs actual:', calculatedTotal, 'vs', percentage);
+    }
+    
+    return {
+      genreMatch: Math.round(genreMatch * scaleFactor),
+      soundMatch: Math.round(soundMatch * scaleFactor),
+      artistMatch: Math.round(artistMatch * scaleFactor),
+      venueMatch: Math.round(venueMatch * scaleFactor),
+      timingMatch: Math.round(timingMatch * scaleFactor),
+      total: percentage,
+  isMusicEvent: knownMusicProvider || (musicMatches.length > nonMusicMatches.length)
     };
-    const total = Number.isFinite(score) ? Math.round(score) : 0;
-    const genreMatch = sumFor(['genre']);
-    const artistMatch = sumFor(['artist']);
-    const venueMatch = sumFor(['venue']);
-    const timingMatch = sumFor(['timing']);
-    const assigned = genreMatch + artistMatch + venueMatch + timingMatch;
-    const soundMatch = Math.max(0, total - assigned); // remainder bucket
-    const isMusicEvent = !!event?.classification?.isEDM || !!event?.classification?.knownMusicProvider || !!event?.classification?.hasMusicHint;
-    return { genreMatch, soundMatch, artistMatch, venueMatch, timingMatch, total, isMusicEvent };
   };
   
   const breakdown = getScoreBreakdown();
@@ -102,7 +217,7 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
       </div>
       
       {/* Compact tooltip */}
-  {showBreakdown && breakdown && (
+      {showBreakdown && (
         <div className={styles.circularTooltip}>
           <div className={styles.tooltipHeader}>
             <span className={styles.tooltipTitle}>Match Score</span>
@@ -293,7 +408,7 @@ export default function EnhancedEventList({
 
     try {
       const raw = sessionStorage.getItem(scopedKey);
-  if (raw) {
+      if (raw) {
         const cached = JSON.parse(raw);
   // 60 min TTL (hourly cache)
   if (Date.now() - cached._ts < 60 * 60 * 1000 && Array.isArray(cached.events)) {
@@ -392,13 +507,30 @@ export default function EnhancedEventList({
   // Helper: Canonical Toronto fallback
   const torontoFallback = { city: 'Toronto', latitude: 43.6532, longitude: -79.3832, source: 'toronto-default' };
 
-  const loadEvents = async (scopedKey) => {
+  // Helper to build a deterministic scoped cache key
+  const buildScopedKey = () => {
+    const CACHE_KEY = 'tiko_events_cache_v1';
+    const keyParts = [
+      location?.city || userLocation?.city || 'unknown',
+      (location?.latitude || userLocation?.latitude || 'lat').toString(),
+      (location?.longitude || userLocation?.longitude || 'lon').toString(),
+      vibeMatch
+    ];
+    return `${CACHE_KEY}:${keyParts.join('|')}`;
+  };
+
+  const loadEvents = async (scopedKeyParam) => {
     try {
       setLoading(true);
       setDebugInfo({ query: 'Loading events...', timestamp: new Date().toISOString() });
       setNotice(null);
-  // DEFENSIVE PATCH: Neutralize stray global from old bundles (withJitter)
-  try { if (typeof withJitter !== 'undefined') { console.warn('Legacy withJitter global detected – resetting.'); /* eslint-disable-next-line no-undef */ withJitter = []; } } catch {}
+
+      // When invoked from a retry button, the first param may actually be a click event object.
+      // Normalize to a computed scoped key when param is missing or not a string.
+      let scopedKey = scopedKeyParam;
+      if (typeof scopedKey !== 'string') {
+        scopedKey = buildScopedKey();
+      }
 
       // Location detection priority:
       // 1) Provided prop (search box), 2) Browser geolocation, 3) IP, 4) Profile/localStorage, 5) Toronto default
@@ -414,37 +546,10 @@ export default function EnhancedEventList({
   try { if (typeof onLocationResolved === 'function') onLocationResolved(locationData); } catch {}
 
       // SURGICAL CHANGE: Use GET request with query parameters including vibeMatch
-      // Route fix: point to enhanced events API to avoid 404 on /api/events
-      let apiUrl = '/api/events/enhanced';
+  // Route fix: point to enhanced events API to avoid 404 on /api/events
+  let apiUrl = '/api/events/enhanced';
 
-      // NEW: Inline taste hints so backend can compute taste-first score even without a saved profile
-      const buildTasteParams = () => {
-        const taste = {};
-        try {
-          // Preferred genres from explicit preferences or top genres
-          const explicit = Array.isArray(userProfile?.preferredGenres) ? userProfile.preferredGenres : [];
-          const top = Array.isArray(userProfile?.genreProfile?.topGenres)
-            ? userProfile.genreProfile.topGenres.map(g => g?.name || g?.label).filter(Boolean)
-            : [];
-          const genres = (explicit.length ? explicit : top).slice(0, 8);
-          if (genres.length) taste.preferredGenres = genres.join(',');
-
-          // Audio features from audioFeatures/audioProfile/soundCharacteristics
-          const af = userProfile?.audioFeatures || userProfile?.audioProfile || userProfile?.soundCharacteristics || {};
-          const setIfNumber = (kApi, kSrc) => {
-            const v = af[kSrc];
-            if (typeof v === 'number' && isFinite(v)) taste[kApi] = String(v);
-          };
-          setIfNumber('energy', 'energy');
-          setIfNumber('danceability', 'danceability');
-          setIfNumber('valence', 'valence');
-          // Tempo optional if present
-          setIfNumber('tempo', 'tempo');
-        } catch {}
-        return taste;
-      };
-
-      if (locationData && locationData.latitude && locationData.longitude) {
+  if (locationData && locationData.latitude && locationData.longitude) {
         // Use real coordinates when available
         const params = new URLSearchParams({
           lat: locationData.latitude.toString(),
@@ -454,10 +559,7 @@ export default function EnhancedEventList({
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || '')
         });
-        // Append taste hints
-        const taste = buildTasteParams();
-        Object.entries(taste).forEach(([k, v]) => { if (v != null && v !== '') params.append(k, v); });
-        apiUrl = `/api/events/enhanced?${params.toString()}`;
+  apiUrl = `/api/events/enhanced?${params.toString()}`;
 
         // DEBUG: Log the location being passed
         console.log('🌍 [EventList] Location passed to API:', {
@@ -482,10 +584,7 @@ export default function EnhancedEventList({
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || '')
         });
-        // Append taste hints
-        const taste = buildTasteParams();
-        Object.entries(taste).forEach(([k, v]) => { if (v != null && v !== '') params.append(k, v); });
-        apiUrl = `/api/events/enhanced?${params.toString()}`;
+  apiUrl = `/api/events/enhanced?${params.toString()}`;
 
   setDebugInfo({
           query: `Using Toronto fallback location with ${vibeMatch}% vibe match`,
@@ -511,8 +610,13 @@ export default function EnhancedEventList({
       // PRESERVED: All existing response handling logic (unchanged)
   if (data.events && data.events.length > 0) {
 
-  // Use scores strictly as provided by backend
-  setEvents(data.events);
+        // Add tiny deterministic jitter to break ties client-side without affecting ordering perceptibly
+        const withJitter = data.events.map((e, idx) => {
+          const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
+          const jitter = ((idx % 7) + 1) * 0.03; // up to ~0.21
+          return { ...e, personalizedScore: Math.min(100, base + jitter) };
+        });
+        setEvents(withJitter);
         
         const newDebugInfo = {
           query: `Found ${data.events.length} events`,
@@ -523,19 +627,19 @@ export default function EnhancedEventList({
         };
         setDebugInfo(newDebugInfo);
 
-    // SURGICAL ADDITION: Update parent with successful data source
+        // SURGICAL ADDITION: Update parent with successful data source
     if (onDataSourceUpdate) {
-      onDataSourceUpdate({
-    isReal: true,
-    lastFetch: new Date().toISOString(),
-  eventsFound: data.events.length,
-    vibeMatchFilter: vibeMatch,
-  location: locationData?.city || 'Toronto'
-      });
-    }
+          onDataSourceUpdate({
+            isReal: true,
+            lastFetch: new Date().toISOString(),
+      eventsFound: withJitter.length,
+            vibeMatchFilter: vibeMatch,
+      location: locationData?.city || 'Toronto'
+          });
+        }
 
-  // Write to client cache (guard if scopedKey is unavailable)
-  try { if (scopedKey) sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: data.events })); } catch {}
+    // Write to client cache
+    try { sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
 
       } else {
         // Fallback: if no events for detected location, retry with Toronto @ 0% vibe
@@ -543,24 +647,24 @@ export default function EnhancedEventList({
           const fallbackParams = new URLSearchParams({
             lat: '43.6532', lon: '-79.3832', city: 'Toronto', radius: '50', vibeMatch: '0', userEmail: (window?.tikoUserEmail || '')
           });
-          // Append taste hints for fallback too
-          try {
-            const taste = buildTasteParams();
-            Object.entries(taste).forEach(([k, v]) => { if (v != null && v !== '') fallbackParams.append(k, v); });
-          } catch {}
           const fbUrl = `/api/events/enhanced?${fallbackParams.toString()}`;
           const fbRes = await fetch(fbUrl, { method: 'GET', headers: { 'Content-Type': 'application/json' } });
           if (fbRes.ok) {
             const fbData = await fbRes.json();
             if (fbData.events && fbData.events.length > 0) {
-              // Use backend scores
-              setEvents(fbData.events);
+              // Add jitter and set
+              const withJitter = fbData.events.map((e, idx) => {
+                const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
+                const jitter = ((idx % 7) + 1) * 0.03;
+                return { ...e, personalizedScore: Math.min(100, base + jitter) };
+              });
+              setEvents(withJitter);
               setNotice(`No events found near ${locationData?.city || 'your area'} with ${vibeMatch}% vibe. Showing Toronto results at 0%.`);
               setDebugInfo((prev) => ({ ...(prev||{}), fallback: 'toronto@0%' }));
               // Cache fallback too under separate scoped key to avoid confusion
-              try { if (scopedKey) sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: fbData.events })); } catch {}
+              try { sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
               if (onDataSourceUpdate) {
-                onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: fbData.events.length, vibeMatchFilter: 0, location: 'Toronto', source: 'fallback' });
+                onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: withJitter.length, vibeMatchFilter: 0, location: 'Toronto', source: 'fallback' });
               }
               setLoading(false);
               return;
@@ -642,7 +746,7 @@ export default function EnhancedEventList({
         <div className={styles.errorState}>
           <h3>Unable to Load Events</h3>
           <p>Error: {error}</p>
-          <button onClick={loadEvents} className={styles.retryButton}>
+          <button onClick={() => loadEvents()} className={styles.retryButton}>
             Try Again
           </button>
         </div>

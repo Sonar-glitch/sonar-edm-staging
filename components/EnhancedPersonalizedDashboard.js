@@ -368,14 +368,6 @@ export default function EnhancedPersonalizedDashboard() {
           if (isDemoMode) console.log('✅ Switching out of demo mode (real data detected)');
           setIsDemoMode(false);
         }
-        // HARD EXIT DEMO PATCH: If any real signals now present (genres>=3 OR sound metrics>=3) enforce non-demo
-        try {
-          const soundMetricKeysNow = Object.keys(tasteData.soundCharacteristics||{}).filter(k=> typeof tasteData.soundCharacteristics[k]==='number');
-          if ((hasGenres && genreKeys.length>=3) || soundMetricKeysNow.length>=3) {
-            if (isDemoMode) console.log('🚀 Hard override: real taste signals detected (genres or sound metrics) – forcing demo mode off');
-            setIsDemoMode(false);
-          }
-        } catch {}
       } else {
         console.log('🟡 Soft onboarding active - keeping demo mode state as set earlier');
       }
@@ -584,6 +576,27 @@ export default function EnhancedPersonalizedDashboard() {
     }
   };
 
+  // NEW: Tooltip event handlers (moved ABOVE getDataIndicator to avoid TDZ ReferenceError when callback invoked during initial render)
+  const handleMouseEnter = useCallback((e) => {
+    const content = e.target.getAttribute('data-tooltip');
+    if (content) {
+      setActiveTooltip({ content });
+    }
+  }, []);
+
+  const handleMouseLeave = useCallback(() => {
+    setActiveTooltip(null);
+  }, []);
+
+  const handleMouseMove = useCallback((e) => {
+    if (activeTooltip) {
+      setTooltipPosition({
+        x: e.clientX,
+        y: e.clientY
+      });
+    }
+  }, [activeTooltip]);
+
   // NEW: Enhanced data indicator with themed tooltips (COMPREHENSIVE COMPLETION TRACKING)
   const getDataIndicator = useCallback((sourceKey) => {
     const source = dataSources[sourceKey];
@@ -768,28 +781,7 @@ export default function EnhancedPersonalizedDashboard() {
         {label}
       </div>
     );
-  }, [dataSources, isDemoMode]);
-
-  // NEW: Tooltip event handlers
-  const handleMouseEnter = useCallback((e) => {
-    const content = e.target.getAttribute('data-tooltip');
-    if (content) {
-      setActiveTooltip({ content });
-    }
-  }, []);
-
-  const handleMouseLeave = useCallback(() => {
-    setActiveTooltip(null);
-  }, []);
-
-  const handleMouseMove = useCallback((e) => {
-    if (activeTooltip) {
-      setTooltipPosition({
-        x: e.clientX,
-        y: e.clientY
-      });
-    }
-  }, [activeTooltip]);
+  }, [dataSources, isDemoMode, activeTooltip, handleMouseEnter, handleMouseLeave, handleMouseMove]);
 
   // Delta indicator component
   const getDeltaIndicator = useCallback((type, key) => {
@@ -970,48 +962,6 @@ export default function EnhancedPersonalizedDashboard() {
       </div>
     );
   }
-
-  // Hook: derive integrity + classification when dashboardData updates
-  useEffect(()=>{
-    if (!dashboardData) return;
-    try {
-      const userProfile = dashboardData.userProfile || dashboardData.userPreferences || {};
-      const integrity = userProfile.integrity || userProfile.tasteIntegrity || {};
-      setIntegritySummary({
-        complete: !!integrity.complete,
-        reasons: integrity.reasons || [],
-        distinctGenreCount: integrity.distinctGenreCount,
-        audioFeatureCount: integrity.audioFeatureCount
-      });
-      setClassificationSummary(dashboardData.classificationSummary || null);
-      setFeedMetrics(dashboardData.feedMetrics || null);
-    } catch {}
-  }, [dashboardData]);
-
-  // Integrity + classification banner component
-  const IntegrityBanner = () => {
-    if (!integritySummary) return null;
-    const complete = integritySummary.complete;
-    const reasons = integritySummary.reasons || [];
-    const reasonText = !complete && reasons.length ? `Needs: ${reasons.map(r => r.replace(/-/g,' ')).join(', ')}` : (complete ? 'Profile integrity verified' : 'Collecting signals');
-    const cls = complete ? styles.integrityOk : styles.integrityWarn;
-    return (
-      <div className={`${styles.integrityBanner} ${cls}`}>
-        <strong>{complete ? '✅ Taste Profile Complete' : '⚠️ Incomplete Taste Profile'}</strong>
-        <span style={{marginLeft:8}}>{reasonText}</span>
-        {classificationSummary && (
-          <span style={{marginLeft:16, opacity:0.85}}>
-            Events: EDM {classificationSummary.edm} • Mixed {classificationSummary.mixed} • Non-EDM {classificationSummary.nonEdm}
-          </span>
-        )}
-        {feedMetrics && feedMetrics.avgScores && (
-          <span style={{marginLeft:16, fontSize:'0.85rem'}}>
-            Avg Scores — Pure: {feedMetrics.avgScores.pureEdm} | Mixed: {feedMetrics.avgScores.mixed} | Non: {feedMetrics.avgScores.nonEdm}
-          </span>
-        )}
-      </div>
-    );
-  };
 
   return (
     <div className={styles.container}>
@@ -1277,8 +1227,6 @@ export default function EnhancedPersonalizedDashboard() {
         </div>
       )}
 
-      {/* Integrity Summary Banner (NEW) */}
-      <IntegrityBanner />
     </div>
   );
 }
