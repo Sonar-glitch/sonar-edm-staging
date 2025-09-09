@@ -66,6 +66,8 @@ export default function EnhancedPersonalizedDashboard() {
   vibeMatch: 50,
     location: null
   });
+  // Collect debug data from EnhancedEventList for surface QA
+  const [eventsDebug, setEventsDebug] = useState(null);
   // Refs for geolocation gating
   const locationInitializedRef = useRef(false);
   const geoInProgressRef = useRef(false);
@@ -1199,12 +1201,21 @@ export default function EnhancedPersonalizedDashboard() {
                       setUserLocation(resolved);
                       setEventFilters(prev => ({ ...prev, location: resolved }));
                     }}
+                    onDebugUpdate={(dbg) => setEventsDebug(dbg)}
                   />
                 )}
               </div>
             </div>
           </div>
         </div>
+          {eventsDebug?.qaSummary && (
+            <div style={{marginTop:24}}>
+              <details>
+                <summary style={{cursor:'pointer',fontSize:12,color:'#bbb'}}>Events QA (dashboard aggregate)</summary>
+                <pre style={{fontSize:11,background:'rgba(255,255,255,0.05)',padding:12,borderRadius:8,overflow:'auto'}}>{JSON.stringify(eventsDebug.qaSummary, null, 2)}</pre>
+              </details>
+            </div>
+          )}
       </div>
 
       {/* NEW: Custom Themed Tooltip */}

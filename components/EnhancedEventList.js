@@ -274,7 +274,8 @@ export default function EnhancedEventList({
   location, 
   vibeMatch = 0, 
   onDataSourceUpdate,
-  onLocationResolved
+  onLocationResolved,
+  onDebugUpdate
 }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -511,31 +512,66 @@ export default function EnhancedEventList({
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-  const data = await response.json();
+      const data = await response.json();
 
       // PRESERVED: All existing response handling logic (unchanged)
   if (data.events && data.events.length > 0) {
+        // DEDUPLICATION: remove duplicate event objects (same _id OR same composite key)
+        const rawEvents = data.events.filter(e => e && typeof e === 'object');
+        const seenIds = new Set();
+        const seenKeys = new Set();
+        const deduped = [];
+        for (const ev of rawEvents) {
+          const id = ev._id || ev.id;
+          const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${(ev.date||'').slice(0,10)}`;
+          if (id && seenIds.has(id)) continue;
+          if (!id && seenKeys.has(composite)) continue;
+          if (id) seenIds.add(id); else seenKeys.add(composite);
+          deduped.push(ev);
+        }
 
-        // Add tiny deterministic jitter to break ties client-side without affecting ordering perceptibly
-  // Remove artificial jitter for logical integrity; display server scores directly
-  setEvents(data.events);
-        
+        // Sort defensively by personalizedScore (server already sorted, but ensure after dedupe)
+        deduped.sort((a,b) => (b.personalizedScore||0) - (a.personalizedScore||0));
+
+        setEvents(deduped);
+
+        // Compute QA summary for UI debugging & regression detection
+        const scores = deduped.map(e => e.personalizedScore || 0);
+        const highCaps = deduped.filter(e => Number.isFinite(e.hardCap) && e.hardCap < 96).length;
+        const nonMusic = deduped.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasEDMGenre).length;
+        const mismatchCount = deduped.filter(e => {
+          try {
+            const arr = Array.isArray(e.scoreBreakdown)? e.scoreBreakdown : [];
+            const sum = arr.reduce((s,[k,v]) => s + (Number(v)||0),0);
+            return Math.abs(sum - (e.personalizedScore||0)) > 1; // >1% discrepancy
+          } catch { return false; }
+        }).length;
+
         const newDebugInfo = {
-          query: `Found ${data.events.length} events`,
+          query: `Found ${deduped.length} events (raw ${data.events.length}, removed ${data.events.length - deduped.length} dups)`,
           timestamp: new Date().toISOString(),
           source: data.source || 'API',
           vibeMatchFilter: vibeMatch,
-          eventsFiltered: data.totalEvents ? `${data.events.length}/${data.totalEvents}` : null
+          eventsFiltered: data.totalEvents ? `${deduped.length}/${data.totalEvents}` : null,
+          qaSummary: {
+            minScore: scores.length? Math.min(...scores): null,
+            maxScore: scores.length? Math.max(...scores): null,
+            avgScore: scores.length? Math.round(scores.reduce((a,b)=>a+b,0)/scores.length): null,
+            cappedEvents: highCaps,
+            nonMusicEvents: nonMusic,
+            breakdownMismatch: mismatchCount
+          }
         };
-        setDebugInfo(newDebugInfo);
+  setDebugInfo(newDebugInfo);
+  try { if (typeof onDebugUpdate === 'function') onDebugUpdate(newDebugInfo); } catch {}
 
         // SURGICAL ADDITION: Update parent with successful data source
-    if (onDataSourceUpdate) {
-          onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: data.events.length, vibeMatchFilter: vibeMatch, location: locationData?.city || 'Toronto' });
+        if (onDataSourceUpdate) {
+          onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: deduped.length, vibeMatchFilter: vibeMatch, location: locationData?.city || 'Toronto' });
         }
 
-    // Write to client cache
-    try { sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
+        // Write to client cache (deduped events)
+        try { sessionStorage.setItem(scopedKey, JSON.stringify({ _ts: Date.now(), events: deduped })); } catch {}
 
       } else {
         // Fallback: if no events for detected location, retry with Toronto @ 0% vibe
@@ -552,6 +588,7 @@ export default function EnhancedEventList({
               setEvents(fbData.events);
               setNotice(`No events found near ${locationData?.city || 'your area'} with ${vibeMatch}% vibe. Showing Toronto results at 0%.`);
               setDebugInfo((prev) => ({ ...(prev||{}), fallback: 'toronto@0%' }));
+              try { if (typeof onDebugUpdate === 'function') onDebugUpdate({ ...(debugInfo||{}), fallback: 'toronto@0%' }); } catch {}
               // Cache fallback too under separate scoped key to avoid confusion
               try { sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: fbData.events })); } catch {}
               if (onDataSourceUpdate) {
@@ -571,7 +608,8 @@ export default function EnhancedEventList({
           source: data.source || 'API',
           vibeMatchFilter: vibeMatch
         };
-        setDebugInfo(newDebugInfo);
+  setDebugInfo(newDebugInfo);
+  try { if (typeof onDebugUpdate === 'function') onDebugUpdate(newDebugInfo); } catch {}
 
         // SURGICAL ADDITION: Update parent with fallback data source
         if (onDataSourceUpdate) {
@@ -596,7 +634,8 @@ export default function EnhancedEventList({
         error: err.message,
         vibeMatchFilter: vibeMatch
       };
-      setDebugInfo(newDebugInfo);
+  setDebugInfo(newDebugInfo);
+  try { if (typeof onDebugUpdate === 'function') onDebugUpdate(newDebugInfo); } catch {}
 
       // SURGICAL ADDITION: Update parent with error data source
   if (onDataSourceUpdate) {
@@ -723,6 +762,19 @@ export default function EnhancedEventList({
           color: '#fff',
           fontSize: 12
         }}>{notice}</div>
+      )}
+      {/* Inline QA summary (toggle) */}
+      {debugInfo?.qaSummary && (
+        <details style={{marginBottom:12}}>
+          <summary style={{cursor:'pointer',fontSize:12,color:'#ccc'}}>QA Summary (client) ▸</summary>
+          <div style={{fontSize:11,lineHeight:1.4,marginTop:6,display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:8}}>
+            <div><strong>Events</strong><br/>{debugInfo.qaSummary?.minScore!=null ? `${debugInfo.qaSummary.minScore}-${debugInfo.qaSummary.maxScore}` : 'n/a'} (avg {debugInfo.qaSummary.avgScore ?? 'n/a'})</div>
+            <div><strong>Capped</strong><br/>{debugInfo.qaSummary.cappedEvents}</div>
+            <div><strong>Non-Music</strong><br/>{debugInfo.qaSummary.nonMusicEvents}</div>
+            <div><strong>Breakdown Mismatch</strong><br/>{debugInfo.qaSummary.breakdownMismatch}</div>
+            {debugInfo.eventsFiltered && <div><strong>Filtered</strong><br/>{debugInfo.eventsFiltered}</div>}
+          </div>
+        </details>
       )}
       <div className={styles.eventsList}>
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
