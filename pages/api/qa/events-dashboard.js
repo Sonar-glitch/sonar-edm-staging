@@ -58,6 +58,13 @@ export default async function handler(req, res) {
       if (typeof dateKey !== 'string') dateKey = '';
       let dateKeySafe = '';
       try { dateKeySafe = dateKey.slice(0,10); } catch { dateKeySafe = ''; }
+      if (!dateKey && ev.date && typeof ev.date !== 'string') {
+        // Log minimal type info; avoid huge payloads
+        console.log('[QA:events-dashboard] Non-string date encountered', {
+          type: typeof ev.date,
+          keys: ev.date && typeof ev.date === 'object' ? Object.keys(ev.date).slice(0,5) : null
+        });
+      }
       const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${dateKeySafe}`;
       compositeCounts.set(composite, (compositeCounts.get(composite) || 0) + 1);
 
