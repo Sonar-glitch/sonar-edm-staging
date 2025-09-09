@@ -498,17 +498,26 @@ export default async function handler(req, res) {
 
       // Local lightweight user profile builder (avoid duplication)
       const buildUserProfile = (events) => {
-        const counts = new Map();
+        const genreCounts = new Map();
+        const artistCounts = new Map();
         events.forEach(e => {
           (Array.isArray(e.normalizedGenres) ? e.normalizedGenres : []).forEach(g => {
-            counts.set(g, (counts.get(g) || 0) + 1);
+            genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+          });
+          (Array.isArray(e.artists) ? e.artists : []).forEach(a => {
+            const name = String(typeof a === 'object' ? (a?.name || '') : a).trim();
+            if (name) artistCounts.set(name, (artistCounts.get(name) || 0) + 1);
           });
         });
-        const total = Array.from(counts.values()).reduce((a,b)=>a+b,1);
-        const topGenres = Array.from(counts.entries())
+        const totalGenres = Array.from(genreCounts.values()).reduce((a,b)=>a+b,1);
+        const topGenres = Array.from(genreCounts.entries())
           .sort((a,b)=>b[1]-a[1])
           .slice(0,5)
-          .map(([label,count]) => ({ label, pct: Math.round((count/total)*100) }));
+          .map(([label,count]) => ({ label, pct: Math.round((count/totalGenres)*100) }));
+        const topArtists = Array.from(artistCounts.entries())
+          .sort((a,b)=>b[1]-a[1])
+          .slice(0,5)
+          .map(([name,count]) => ({ name, count }));
         // Seasonal aggregate
         const agg = { spring:0, summer:0, autumn:0, winter:0 };
         events.forEach(e => {
@@ -522,7 +531,7 @@ export default async function handler(req, res) {
           autumn: Math.round((agg.autumn/seasonTotal)*100),
           winter: Math.round((agg.winter/seasonTotal)*100)
         };
-        return { topGenres, seasonalProfile };
+  return { topGenres, topArtists, seasonalProfile };
       };
 
       return res.status(200).json({
@@ -636,7 +645,7 @@ export default async function handler(req, res) {
     }
 
     // Build a normalized user profile for UI cards (Top 5 chart, Seasonal, Sound)
-    function normalizeUserProfile(profile, events) {
+  function normalizeUserProfile(profile, events) {
       const out = { ...profile };
 
       // Top genres from profile or aggregate from events
@@ -715,6 +724,21 @@ export default async function handler(req, res) {
             if (acc[k] != null) out.audioProfile[k] = acc[k] / acc.count;
           });
         }
+      }
+
+      // Top artists aggregated from events if missing
+      if (!Array.isArray(out.topArtists) || out.topArtists.length === 0) {
+        const counts = new Map();
+        (events || []).forEach(e => {
+          (Array.isArray(e.artists) ? e.artists : []).forEach(a => {
+            const name = String(typeof a === 'object' ? (a?.name || '') : a).trim();
+            if (name) counts.set(name, (counts.get(name) || 0) + 1);
+          });
+        });
+        out.topArtists = Array.from(counts.entries())
+          .sort((a,b)=>b[1]-a[1])
+          .slice(0,5)
+          .map(([name,count]) => ({ name, count }));
       }
 
       return out;
