@@ -47,14 +47,18 @@ export default async function handler(req, res) {
     for (const ev of baseEvents) {
       const id = ev._id?.toString();
       if (id) byId.set(id, (byId.get(id) || 0) + 1);
-      // Normalize date field to ISO date string safely
+      // Normalize date field to ISO date string safely; handle numbers and invalids
       let dateKey = '';
       try {
         if (ev.date instanceof Date) dateKey = ev.date.toISOString();
         else if (typeof ev.date === 'string') dateKey = ev.date;
-        else if (ev.date && typeof ev.date === 'object' && ev.date.toISOString) dateKey = ev.date.toISOString();
+        else if (typeof ev.date === 'number' && Number.isFinite(ev.date)) dateKey = new Date(ev.date).toISOString();
+        else if (ev.date && typeof ev.date === 'object' && typeof ev.date.toISOString === 'function') dateKey = ev.date.toISOString();
       } catch {}
-      const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${dateKey.slice(0,10)}`;
+      if (typeof dateKey !== 'string') dateKey = '';
+      let dateKeySafe = '';
+      try { dateKeySafe = dateKey.slice(0,10); } catch { dateKeySafe = ''; }
+      const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${dateKeySafe}`;
       compositeCounts.set(composite, (compositeCounts.get(composite) || 0) + 1);
 
       // Derive fallback score details (mirrors enhanced endpoint pre-enhancement)
