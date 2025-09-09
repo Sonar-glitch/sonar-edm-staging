@@ -110,6 +110,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
   const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
+  // Build de-duplicated lowercase list for fair scoring (Ticketmaster often repeats umbrella genres)
+  const uniqueGenresLower = Array.from(new Set(genres.map(g => String(g).toLowerCase())));
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
 
@@ -131,9 +133,17 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
   const textEDMMatch = edmKeywords.some(k => full.includes(k))
     || ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
+  // Specific EDM subgenre vs generic umbrella ("dance/electronic")
+  const hasSpecificEdmSubgenre = uniqueGenresLower.some(g => ['house','techno','trance','dubstep','drum & bass','dnb','bass','hardstyle','psytrance','tech house','deep house','progressive'].some(s => g.includes(s)));
+  const isPureEDM = (hasEDMGenre || textEDMMatch) && !hasNonEDMGenre && hasSpecificEdmSubgenre;
+  const isMixed = (hasEDMGenre || textEDMMatch) && hasNonEDMGenre;
+  const isNonEDM = !isPureEDM && !isMixed;
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
-  if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
+  if (uniqueGenresLower.length > 0) {
+    const v = Math.min(15, uniqueGenresLower.length * 3);
+    score += v; breakdown.push(['genres', v]);
+  }
   if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
   if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
@@ -143,11 +153,11 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
   let hardCap = 96; // default max
   if (!userAllowsNonEdm) {
-    if (hasNonEDMGenre && !hasEDMGenre) {
+    if (isNonEDM && hasNonEDMGenre) {
       score -= 25; breakdown.push(['non-edm-penalty', -25]);
       hardCap = Math.min(hardCap, 55);
       breakdown.push(['cap-non-edm', 55]);
-    } else if (!hasEDMGenre && !textEDMMatch) {
+    } else if (!isPureEDM && !isMixed) {
       // Unknown or non-EDM text without EDM signals -> cap lower
       hardCap = Math.min(hardCap, 60);
       breakdown.push(['cap-unknown-genre', 60]);
@@ -183,12 +193,17 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     classification: {
       provider: (event?.source || event?.provider || null),
       genres: Array.isArray(event?.genres) ? event.genres : [],
+      genresUnique: uniqueGenresLower,
       hasMusicHint,
       hasNonMusic,
       knownMusicProvider,
       hasEDMGenre,
       hasNonEDMGenre,
-      isEDM: hasEDMGenre || textEDMMatch
+      isEDM: isPureEDM || isMixed,
+      isPureEDM,
+      isMixed,
+      isNonEDM,
+      edmSpecificSubgenre: hasSpecificEdmSubgenre
     }
   };
 }
