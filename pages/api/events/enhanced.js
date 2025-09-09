@@ -27,15 +27,46 @@ export function computeFallbackScore(event, userPrefs = {}) {
 function deriveNormalizedGenres(ev) {
   try {
     const fromApi = ev?.musicApiData?.dominantGenres;
-    const list = Array.isArray(fromApi) && fromApi.length > 0
+    const baseList = Array.isArray(fromApi) && fromApi.length > 0
       ? fromApi
       : (Array.isArray(ev?.genres) ? ev.genres : []);
+    // NEW: incorporate enrichment normalizedGenres if present for finer subgenres
+    const enrichList = Array.isArray(ev?.enrichment?.normalizedGenres) ? ev.enrichment.normalizedGenres : [];
+    const allRaw = [...baseList, ...enrichList];
     const seen = new Set();
     const out = [];
-    list.forEach(g => {
-      const s = String(g || '').trim().toLowerCase();
-      if (s && !seen.has(s)) { seen.add(s); out.push(s); }
-    });
+    const push = (val) => {
+      const s = String(val || '').trim().toLowerCase();
+      if (!s) return;
+      if (!seen.has(s)) { seen.add(s); out.push(s); }
+    };
+    const canon = (g) => {
+      let s = String(g || '').trim().toLowerCase();
+      if (!s) return [];
+      // Strip stray newlines & punctuation noise
+      s = s.replace(/\s+/g,' ').replace(/[,;]+/g,' ').trim();
+      // Known composite tokens splitting (but keep original too)
+      const parts = [s];
+      // If contains slash create splits
+      if (s.includes('/')) s.split('/').forEach(p => parts.push(p.trim()));
+      if (s.includes('&')) s.split('&').forEach(p => parts.push(p.trim()));
+      if (s.includes('|')) s.split('|').forEach(p => parts.push(p.trim()));
+      // Canonical replacements
+      const mapped = parts.map(p => {
+        let t = p;
+        if (t === 'dance/electronic') t = 'electronic';
+        if (t === 'electronic pop') t = 'electropop';
+        if (t === 'witchstep') t = 'dubstep';
+        if (t.endsWith(' house')) return 'house'; // tropical house, tech house handled below
+        if (t === 'tropical house') t = 'house';
+        if (t === 'tech house') t = 'tech house';
+        if (t === 'deep house') t = 'deep house';
+        if (t.includes('drum & bass') || t.includes('drum and bass')) t = 'drum and bass';
+        return t.trim();
+      });
+      return Array.from(new Set(mapped.filter(Boolean)));
+    };
+    allRaw.forEach(g => canon(g).forEach(push));
     return out;
   } catch { return []; }
 }
