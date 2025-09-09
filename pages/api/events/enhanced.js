@@ -789,16 +789,24 @@ export default async function handler(req, res) {
           rawGenres.forEach(g => {
             const key = String(g).toLowerCase().trim();
             if (!key) return;
+            // Canonicalize & de-noise
+            let k = key;
+            if (k === 'witchstep') k = 'dubstep';
+            if (k === 'electronic pop') k = 'electropop';
+            if (k === 'dance/electronic') { // drop composite if both parts appear elsewhere
+              // We'll skip adding now; components likely present from other events
+              if (counts.has('dance') || counts.has('electronic')) return;
+            }
             // Exclude generic non-EDM genres unless user explicitly allows them via preferred genres
-            if (isNonEdmGenre(key) && !preferredLower.some(pg => key.includes(pg))) return;
+            if (isNonEdmGenre(k) && !preferredLower.some(pg => k.includes(pg))) return;
             // If mixed, require the genre to look EDM-like; if pure, allow EDM-like OR explicit user preferred
             if (isMixed) {
-              if (!isEdmGenreLike(key)) return;
+              if (!isEdmGenreLike(k)) return;
             } else {
               // For pure EDM, still ignore obviously non-EDM tokens
-              if (!isEdmGenreLike(key) && isNonEdmGenre(key)) return;
+              if (!isEdmGenreLike(k) && isNonEdmGenre(k)) return;
             }
-            counts.set(key, (counts.get(key) || 0) + 1);
+            counts.set(k, (counts.get(k) || 0) + 1);
           });
         });
         // If nothing counted and we have preferred genres, seed from those
