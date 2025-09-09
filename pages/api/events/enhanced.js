@@ -654,26 +654,33 @@ export default async function handler(req, res) {
     }
 
     // Build a normalized user profile for UI cards (Top 5 chart, Seasonal, Sound)
-    function normalizeUserProfile(profile, events) {
+  function normalizeUserProfile(profile, events) {
       const out = { ...profile };
 
       // Top genres from profile or aggregate from events
       if (!Array.isArray(out.topGenres) || out.topGenres.length === 0) {
         const counts = new Map();
         (events || []).forEach(e => {
+          // Focus on EDM-classified events to avoid polluting profile with rock/pop when user prefers EDM
+          const isEdmLike = !!e.classification?.isEDM && !e.classification?.isNonEDM;
+          if (!isEdmLike) return;
           const gs = (e.musicApiData?.dominantGenres && Array.isArray(e.musicApiData.dominantGenres))
             ? e.musicApiData.dominantGenres
             : (Array.isArray(e.genres) ? e.genres : []);
-          gs.forEach(g => {
-            const key = String(g).toLowerCase();
-            counts.set(key, (counts.get(key) || 0) + 1);
-          });
+            gs.forEach(g => {
+              const key = String(g).toLowerCase();
+              counts.set(key, (counts.get(key) || 0) + 1);
+            });
         });
         const total = Array.from(counts.values()).reduce((a,b) => a+b, 0) || 1;
         out.topGenres = Array.from(counts.entries())
           .sort((a,b) => b[1]-a[1])
           .slice(0,5)
           .map(([label, count]) => ({ label, pct: Math.round((count/total)*100) }));
+        // If still empty (no EDM events enhanced yet), seed with preferred genres
+        if (out.topGenres.length === 0 && Array.isArray(out.preferredGenres)) {
+          out.topGenres = out.preferredGenres.slice(0,5).map((g,i) => ({ label: String(g).toLowerCase(), pct: Math.round(100/out.preferredGenres.length) }));
+        }
       }
 
       // Seasonal profile normalization: prefer profile, else aggregate from events, else current-season default
@@ -717,7 +724,7 @@ export default async function handler(req, res) {
       if (!out.audioProfile) {
         const feats = ['valence','acousticness','energy','danceability'];
         const acc = { count: 0 };
-        allEvents.forEach(e => {
+        withScores.forEach(ev => {
           const ap = e.musicApiData?.audioProfile;
           if (ap) {
             acc.count += 1;
@@ -733,6 +740,14 @@ export default async function handler(req, res) {
             if (acc[k] != null) out.audioProfile[k] = acc[k] / acc.count;
           });
         }
+          // Additional edmRelevance based demotion (post coupling) to push down low relevance mixed/non-EDM
+          const edmRelEntry = ev.scoreBreakdown.find(b => b[0] === 'edm-relevance');
+          const edmRelPts = edmRelEntry ? edmRelEntry[1] : 0; // 0..20 scaling
+          const edmRel = edmRelPts / 20;
+          if (!userAllowsNonEdm && (isMixed || pureNonEdm) && edmRel < 0.25) {
+            // Soft additional penalty (stackable) when relevance very low
+              penalty += Math.min(8, Math.max(3, Math.round(ev.personalizedScore * 0.12)));
+          }
       }
 
       return out;
