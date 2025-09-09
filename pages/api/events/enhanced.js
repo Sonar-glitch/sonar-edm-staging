@@ -763,6 +763,30 @@ export default async function handler(req, res) {
   function normalizeUserProfile(profile, events) {
       const out = { ...profile };
 
+      // Canonicalize any pre-existing topGenres coming from stored user profile
+      try {
+        if (Array.isArray(out.topGenres) && out.topGenres.length > 0) {
+          out.topGenres = out.topGenres.map(g => {
+            if (!g) return g;
+            const label = (g.label || g.name || g.genre || '').toString().toLowerCase();
+            if (!label) return g;
+            let canon = label;
+            if (canon === 'witchstep') canon = 'dubstep';
+            if (canon === 'electronic pop') canon = 'electropop';
+            if (canon === 'dance/electronic') canon = 'electronic'; // collapse composite
+            return { label: canon, pct: g.pct || g.count || 0 };
+          });
+          // De-duplicate after canon
+          const seenTG = new Set();
+            out.topGenres = out.topGenres.filter(g => {
+              if (!g || !g.label) return false;
+              if (seenTG.has(g.label)) return false;
+              seenTG.add(g.label);
+              return true;
+            });
+        }
+      } catch {}
+
       // Top genres from profile or aggregate from events
       if (!Array.isArray(out.topGenres) || out.topGenres.length === 0) {
         const counts = new Map();
@@ -985,6 +1009,35 @@ export default async function handler(req, res) {
           } else summary.nonEdm += 1;
         });
         return summary;
+      })(),
+      feedMetrics: (() => {
+        try {
+          const buckets = { pureEdm: [], mixed: [], nonEdm: [] };
+          filtered.forEach(ev => {
+            const cls = ev.classification || {};
+            if (cls.isEDM) {
+              if (cls.isMixed) buckets.mixed.push(ev); else buckets.pureEdm.push(ev);
+            } else buckets.nonEdm.push(ev);
+          });
+          function avg(arr, fn) { return arr.length ? (arr.reduce((s,e)=>s+fn(e),0)/arr.length) : 0; }
+          return {
+            counts: {
+              pureEdm: buckets.pureEdm.length,
+              mixed: buckets.mixed.length,
+              nonEdm: buckets.nonEdm.length
+            },
+            avgScores: {
+              pureEdm: Math.round(avg(buckets.pureEdm, e => e.personalizedScore||0)),
+              mixed: Math.round(avg(buckets.mixed, e => e.personalizedScore||0)),
+              nonEdm: Math.round(avg(buckets.nonEdm, e => e.personalizedScore||0))
+            },
+            top10Composition: (() => {
+              const top10 = filtered.slice(0,10);
+              let pure=0,mix=0,non=0; top10.forEach(e=>{const c=e.classification||{}; if(c.isEDM){ if(c.isMixed) mix++; else pure++; } else non++;});
+              return { pureEdm: pure, mixed: mix, nonEdm: non };
+            })()
+          };
+        } catch { return null; }
       })(),
       timestamp: new Date().toISOString()
     };
