@@ -397,6 +397,8 @@ export default function EnhancedEventList({
       setLoading(true);
       setDebugInfo({ query: 'Loading events...', timestamp: new Date().toISOString() });
       setNotice(null);
+  // DEFENSIVE PATCH: Neutralize stray global from old bundles (withJitter)
+  try { if (typeof withJitter !== 'undefined') { console.warn('Legacy withJitter global detected – resetting.'); /* eslint-disable-next-line no-undef */ withJitter = []; } } catch {}
 
       // Location detection priority:
       // 1) Provided prop (search box), 2) Browser geolocation, 3) IP, 4) Profile/localStorage, 5) Toronto default
