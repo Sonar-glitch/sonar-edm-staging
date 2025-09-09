@@ -471,6 +471,23 @@ export default async function handler(req, res) {
 
       // Inline query overrides (already processed below) will be merged after this point
       userPrefs = { ...canonicalTaste, ...userPrefs };
+      // --- DEFAULT AUDIO FEATURE FALLBACK ---
+      // If user has EDM-centric preferred genres but no audio features, seed a representative neutral EDM profile
+      try {
+        const af = userPrefs.audioFeatures || {};
+        if (!af || Object.keys(af).length === 0) {
+          const prefsLower = (userPrefs.preferredGenres || []).map(g => String(g).toLowerCase());
+          const edmCore = ['house','techno','trance','progressive','edm','electronic'];
+            if (prefsLower.some(g => edmCore.some(k => g.includes(k)))) {
+              userPrefs.audioFeatures = {
+                energy: 0.78,
+                danceability: 0.78,
+                valence: 0.5,
+                tempo: 126
+              };
+            }
+        }
+      } catch {}
   const debugTaste = req.query && req.query.debugTaste === '1';
   const withScores = baseEvents.map((ev, idx) => {
       // Always compute details for consistent classification and caps
@@ -887,6 +904,33 @@ export default async function handler(req, res) {
     if (minVibe > 0) {
       filtered = allEvents.filter(e => (e.personalizedScore || 0) >= minVibe);
     }
+
+    // Optional strict non-EDM hide logic (default on) for users without explicit non-EDM preferences
+    try {
+      const hideNonEdm = String(req.query.hideNonEdm ?? '1') !== '0';
+      if (hideNonEdm) {
+        const nonEdmTokens = ['hip hop','hip-hop','rap','rock','indie','pop','r&b','country','latin','jazz','classical','folk','metal'];
+        const userPreferred = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
+        const userAllowsNonEdm = userPreferred.some(g => nonEdmTokens.some(t => g.includes(t)));
+        if (!userAllowsNonEdm) {
+          const before = filtered.length;
+          filtered = filtered.filter(ev => {
+            if (!ev?.classification) return true;
+            const pureNonEdm = !ev.classification.hasEDMGenre && !!ev.classification.hasNonEDMGenre;
+            if (!pureNonEdm) return true; // keep EDM or mixed (already demoted) for ranking context
+            // Extract taste-genres points & edm relevance
+            const tgEntry = ev.scoreBreakdown?.find(b => b[0] === 'taste-genres');
+            const tasteGenresPts = tgEntry ? tgEntry[1] : 0;
+            const edmRel = ev.edmRelevance || 0;
+            // Drop if zero genre overlap & extremely low edm relevance & already low final score
+            if (tasteGenresPts === 0 && edmRel < 0.05 && (ev.personalizedScore || 0) < 28) return false;
+            return true;
+          });
+          const after = filtered.length;
+          if (debugTaste) console.log(`🔎 hideNonEdm active: removed ${before - after} pure non-EDM low-relevance events`);
+        }
+      }
+    } catch {}
 
     // Ensure legacy consumers can use matchScore
     filtered = filtered.map(e => ({
