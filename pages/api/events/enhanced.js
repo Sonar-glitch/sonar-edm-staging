@@ -356,6 +356,13 @@ export default async function handler(req, res) {
       if (q.tempo != null) setNum('tempo', q.tempo);
       if (Object.keys(pf).length) userPrefs.audioFeatures = pf;
     } catch {}
+    // Pre-fetch full user music preferences (Spotify-derived) so taste scoring uses them
+    let resolvedUserPreferences = {};
+    try {
+      resolvedUserPreferences = await musicApiService.getUserMusicPreferences(userId).catch(() => (userPrefs || {}));
+    } catch {}
+    // Merge: explicit query overrides win over stored preferences
+    userPrefs = { ...resolvedUserPreferences, ...userPrefs };
   const debugTaste = req.query && req.query.debugTaste === '1';
   const withScores = baseEvents.map((ev, idx) => {
       // Always compute details for consistent classification and caps
@@ -459,8 +466,8 @@ export default async function handler(req, res) {
       });
     }
 
-  // Get user preferences (would typically come from user profile)
-  const userPreferences = await musicApiService.getUserMusicPreferences(userId).catch(() => userPrefs);
+  // userPreferences now already resolved above (merged into userPrefs)
+  const userPreferences = userPrefs;
 
     // Enhance events with music API data (process top events first)
   const enhancedEvents = [];
