@@ -123,7 +123,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
 
   // EDM vs non-EDM classification using genres and common labels
-  const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic','hardstyle','psytrance','tech house','deep house'];
+  const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic','hardstyle','psytrance','tech house','deep house','progressive house'];
   const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae','world','bollywood','indian','pakistani','desi','sufi','qawwali','bhangra','punjabi','hindi','urdu','latin'];
   const genresLower = genres.map(g => String(g).toLowerCase());
   const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
@@ -135,8 +135,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   try {
     const artistNamesLower = artists.map(a => (typeof a === 'object' ? (a?.name || '') : String(a)).toLowerCase());
     const edmArtistAliases = [
-      'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz'
-    ];
+        'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz','armin van buuren','tiesto','martin garrix','hardwell','nina kraviz','charlotte de witte','amelie lens','adam beyer','enrico sangiuliano','uz','seven lions','kaskade','swedish house mafia','zeds dead','excision','illeniun','illenium','gareth emery','cosmic gate','boris brejcha','claptone','markus schulz','paul kalkbrenner','john digweed','sasha','gorgon city','fisher','chris lake'
+      ];
     if (!textEDMMatch && artistNamesLower.some(n => edmArtistAliases.some(a => n === a || n.includes(a)))) {
       textEDMMatch = true;
       score += 5; breakdown.push(['edm-artist-alias', 5]);
@@ -153,16 +153,34 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
   const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
   let hardCap = 96; // default max
+  // Preference-aware and generic penalties (tighten high non-EDM scores)
   if (!userAllowsNonEdm) {
     if (hasNonEDMGenre && !hasEDMGenre) {
-      score -= 25; breakdown.push(['non-edm-penalty', -25]);
-      hardCap = Math.min(hardCap, 55);
-      breakdown.push(['cap-non-edm', 55]);
-    } else if (!hasEDMGenre && !textEDMMatch) {
-      // Unknown or non-EDM text without EDM signals -> cap lower
-      hardCap = Math.min(hardCap, 60);
-      breakdown.push(['cap-unknown-genre', 60]);
+      score -= 30; breakdown.push(['non-edm-penalty', -30]);
+      hardCap = Math.min(hardCap, 52); breakdown.push(['cap-non-edm', 52]);
+    } else if (!hasEDMGenre && !textEDMMatch && !hasMusicHint && !knownMusicProvider) {
+      // Unknown + no music signal => lower exploratory cap
+      hardCap = Math.min(hardCap, 58); breakdown.push(['cap-unknown-genre', 58]);
+      score -= 5; breakdown.push(['unknown-minor-penalty', -5]);
     }
+    if (hasEDMGenre || textEDMMatch) {
+      score += 6; breakdown.push(['edm-preference', 6]);
+    }
+  } else {
+    // Even if user allows non-EDM, mildly curb pure non-EDM dominating results
+    if (hasNonEDMGenre && !hasEDMGenre && score > 65) {
+      hardCap = Math.min(hardCap, 70); breakdown.push(['soft-cap-non-edm', 70]);
+    }
+  }
+
+  // Structural penalty: no genres & no artists & not EDM => likely generic listing
+  if (!hasEDMGenre && !textEDMMatch && artists.length === 0 && genres.length === 0) {
+    score -= 10; breakdown.push(['sparse-metadata-penalty', -10]);
+  }
+
+  // Post-rule guard: if still non-EDM and score remains high without strong music signals, enforce safety cap
+  if (!hasEDMGenre && !textEDMMatch && !hasMusicHint && !knownMusicProvider && score > 60) {
+    hardCap = Math.min(hardCap, 57); breakdown.push(['safety-cap-non-edm', 57]);
   }
 
   // Timing
@@ -187,9 +205,21 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
 
   // Final clamp with hardCap applied at the end
   const clamped = Math.max(10, Math.min(hardCap, Math.round(score)));
+  const breakdownSum = breakdown.reduce((s,[,v]) => s + v, 0);
+  // Provide richer classification reasoning for diagnostics
+  const classificationReasons = [];
+  if (hasEDMGenre) classificationReasons.push('edm-genre');
+  if (textEDMMatch) classificationReasons.push('text-edm');
+  if (hasMusicHint) classificationReasons.push('music-hint');
+  if (knownMusicProvider) classificationReasons.push('known-provider');
+  if (hasNonEDMGenre) classificationReasons.push('non-edm-genre');
+  if (hasNonMusic) classificationReasons.push('non-music-text');
+
   return {
     score: clamped,
+    rawScore: score,
     breakdown,
+    breakdownSum,
     hardCap,
     classification: {
       provider: (event?.source || event?.provider || null),
@@ -199,7 +229,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       knownMusicProvider,
       hasEDMGenre,
       hasNonEDMGenre,
-      isEDM: hasEDMGenre || textEDMMatch
+      isEDM: hasEDMGenre || textEDMMatch,
+      reasons: classificationReasons
     }
   };
 }
@@ -246,7 +277,8 @@ export default async function handler(req, res) {
       lon = '-79.3832', 
       city = 'Toronto',
       radius = '50',
-      enhance = 'true',
+  enhance = 'true',
+  edmFocus = 'true',
       userId = 'default',
       limit = '100',
   vibeMatch = '0',
@@ -354,10 +386,10 @@ export default async function handler(req, res) {
       userPrefs.preferredGenres = ['house','techno','electronic','dance'];
     }
   const withScores = baseEvents.map(ev => {
-      // Always compute details for consistent classification and caps
-      const existing = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
+      // Always recompute details; ignore stale legacy personalizedScore in DB so new logic applies
+      const legacy = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
       const details = computeFallbackScoreDetailed(ev, userPrefs);
-      const fallback = existing === null ? details.score : existing;
+      const fallback = details.score; // override legacy score to enforce new EDM prioritization
 
       // Normalize venue
       const resolvedVenue = resolveVenueName(ev);
@@ -379,7 +411,9 @@ export default async function handler(req, res) {
         soundProfile,
   classification: details.classification,
   scoreBreakdown: details.breakdown,
-  hardCap: details.hardCap
+  hardCap: details.hardCap,
+  _debugRawScore: details.rawScore,
+  _debugBreakdownSum: details.breakdownSum
       };
     });
 
@@ -427,8 +461,22 @@ export default async function handler(req, res) {
     if (enhance === 'false' || background === 'true') {
       const minVibe = parseInt(vibeMatch) || 0;
       let filtered = withScores;
+      // Apply edmFocus filtering here as well (was previously only in enhanced path)
+      let edmFocusApplied = false;
+      if (String(edmFocus).toLowerCase() === 'true') {
+        const edmEventsAll = filtered.filter(e => e.classification?.isEDM);
+        const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
+        if (edmEventsAll.length > 0) {
+          // Always apply focus if we have any EDM: keep all EDM + top non-EDM above threshold
+          const nonEdmKeep = nonEdmAll
+            .filter(e => (e.personalizedScore || 0) >= 65) // stricter now
+            .slice(0, 5); // limit noise
+          filtered = [...edmEventsAll, ...nonEdmKeep];
+          edmFocusApplied = true;
+        }
+      }
       if (minVibe > 0) {
-        filtered = withScores.filter(e => (e.personalizedScore || 0) >= minVibe);
+        filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
       }
       // Map legacy matchScore and sort
       filtered = filtered
@@ -440,12 +488,52 @@ export default async function handler(req, res) {
         }))
         .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
 
+      // Build lightweight classification stats & user profile (needed by dashboard even when enhancement disabled)
+      const classificationStats = {
+        total: filtered.length,
+        edm: filtered.filter(e => e.classification?.isEDM).length,
+        nonEdm: filtered.filter(e => e.classification && !e.classification.isEDM && e.classification.hasNonEDMGenre).length,
+        unknown: filtered.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasNonEDMGenre).length,
+      };
+
+      // Local lightweight user profile builder (avoid duplication)
+      const buildUserProfile = (events) => {
+        const counts = new Map();
+        events.forEach(e => {
+          (Array.isArray(e.normalizedGenres) ? e.normalizedGenres : []).forEach(g => {
+            counts.set(g, (counts.get(g) || 0) + 1);
+          });
+        });
+        const total = Array.from(counts.values()).reduce((a,b)=>a+b,1);
+        const topGenres = Array.from(counts.entries())
+          .sort((a,b)=>b[1]-a[1])
+          .slice(0,5)
+          .map(([label,count]) => ({ label, pct: Math.round((count/total)*100) }));
+        // Seasonal aggregate
+        const agg = { spring:0, summer:0, autumn:0, winter:0 };
+        events.forEach(e => {
+          const sv = e.seasonalVibes || { spring:0, summer:0, autumn:0, winter:0 };
+            agg.spring += sv.spring||0; agg.summer += sv.summer||0; agg.autumn += sv.autumn||0; agg.winter += sv.winter||0;
+        });
+        const seasonTotal = agg.spring+agg.summer+agg.autumn+agg.winter || 1;
+        const seasonalProfile = {
+          spring: Math.round((agg.spring/seasonTotal)*100),
+          summer: Math.round((agg.summer/seasonTotal)*100),
+          autumn: Math.round((agg.autumn/seasonTotal)*100),
+          winter: Math.round((agg.winter/seasonTotal)*100)
+        };
+        return { topGenres, seasonalProfile };
+      };
+
       return res.status(200).json({
-        events: filtered,
+        events: filtered.sort((a,b)=>(b.personalizedScore||0)-(a.personalizedScore||0)),
         enhanced: false,
         message: background === 'true' ? 'Background mode - enhancement skipped' : 'Music API enhancement disabled',
         totalEvents: baseEvents.length,
         city,
+        classificationStats,
+        userProfile: buildUserProfile(filtered),
+        edmFocusApplied: String(edmFocus).toLowerCase() === 'true',
         timestamp: new Date().toISOString()
       });
     }
@@ -458,7 +546,7 @@ export default async function handler(req, res) {
   const maxEventsToEnhance = 10; // Limit to avoid rate limits and timeouts
     
   // Sort by existing or derived score to enhance the most promising events first
-    const sortedEvents = withScores
+  const sortedEvents = withScores
       .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0))
       .slice(0, maxEventsToEnhance);
 
@@ -635,6 +723,19 @@ export default async function handler(req, res) {
     // Optional: apply vibeMatch threshold filtering if requested
     const minVibe = parseInt(vibeMatch) || 0;
     let filtered = allEvents;
+    // Optional EDM focus: if enabled and we have enough EDM events, filter out low-scoring non-EDM
+    let edmFocusApplied = false;
+    if (String(edmFocus).toLowerCase() === 'true') {
+      const edmEventsAll = filtered.filter(e => e.classification?.isEDM);
+      const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
+      if (edmEventsAll.length > 0) {
+        const nonEdmKeep = nonEdmAll
+          .filter(e => (e.personalizedScore || 0) >= 65)
+          .slice(0, 8);
+        filtered = [...edmEventsAll, ...nonEdmKeep];
+        edmFocusApplied = true;
+      }
+    }
     if (minVibe > 0) {
       filtered = allEvents.filter(e => (e.personalizedScore || 0) >= minVibe);
     }
@@ -648,7 +749,7 @@ export default async function handler(req, res) {
     // Re-sort by final scores
     filtered.sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
 
-    const response = {
+  const response = {
       events: filtered,
       enhanced: true,
       enhancementStats: {
@@ -660,7 +761,14 @@ export default async function handler(req, res) {
       },
       userPreferences,
       userProfile: normalizeUserProfile(userPreferences, allEvents),
-      timestamp: new Date().toISOString()
+      classificationStats: {
+        total: allEvents.length,
+        edm: allEvents.filter(e => e.classification?.isEDM).length,
+        nonEdm: allEvents.filter(e => e.classification && !e.classification.isEDM && e.classification.hasNonEDMGenre).length,
+        unknown: allEvents.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasNonEDMGenre).length,
+      },
+  edmFocusApplied,
+  timestamp: new Date().toISOString()
     };
 
     console.log(`✅ Enhanced events API complete: ${enhancedEvents.length}/${baseEvents.length} events enhanced`);

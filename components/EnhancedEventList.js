@@ -291,6 +291,8 @@ export default function EnhancedEventList({
   const initialSavedIds = useMemo(() => new Set(userProfile?.savedEventIds || []), [userProfile?.savedEventIds]);
   const [savedIds, setSavedIds] = useState(initialSavedIds);
   const [toasts, setToasts] = useState([]);
+  // NEW: Toggle to show only EDM/music events (default true)
+  const [showEdmOnly, setShowEdmOnly] = useState(true);
 
   // Sync when userProfile changes
   useEffect(() => { setSavedIds(new Set(userProfile?.savedEventIds || [])); }, [userProfile?.savedEventIds]);
@@ -539,6 +541,14 @@ export default function EnhancedEventList({
         const scores = deduped.map(e => e.personalizedScore || 0);
         const highCaps = deduped.filter(e => Number.isFinite(e.hardCap) && e.hardCap < 96).length;
         const nonMusic = deduped.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasEDMGenre).length;
+        const edmEvents = deduped.filter(e => e.classification && (e.classification.isEDM || e.classification.hasEDMGenre || e.classification.hasMusicHint));
+        const nonEdmHighScores = deduped.filter(e => (
+          !e.classification || (!e.classification.isEDM && !e.classification.hasEDMGenre && !e.classification.hasMusicHint)
+        ) && (e.personalizedScore||0) >= 70).length;
+        const classificationStats = data.classificationStats || {
+          edm: edmEvents.length,
+          nonEdm: deduped.length - edmEvents.length
+        };
         const mismatchCount = deduped.filter(e => {
           try {
             const arr = Array.isArray(e.scoreBreakdown)? e.scoreBreakdown : [];
@@ -559,7 +569,12 @@ export default function EnhancedEventList({
             avgScore: scores.length? Math.round(scores.reduce((a,b)=>a+b,0)/scores.length): null,
             cappedEvents: highCaps,
             nonMusicEvents: nonMusic,
-            breakdownMismatch: mismatchCount
+            nonEdmHighScores,
+            edmEvents: edmEvents.length,
+            totalEvents: deduped.length,
+            edmCoveragePct: deduped.length? Math.round((edmEvents.length / deduped.length)*100): null,
+            breakdownMismatch: mismatchCount,
+            classificationStats
           }
         };
   setDebugInfo(newDebugInfo);
@@ -724,7 +739,8 @@ export default function EnhancedEventList({
 
   // Enhanced events display with grouping
   const filteredEvents = (events || []).filter(event => event && typeof event === 'object');
-  const groupedEvents = groupEventsByTime(filteredEvents, userLocation);
+  const edmFiltered = showEdmOnly ? filteredEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint)) : filteredEvents;
+  const groupedEvents = groupEventsByTime(edmFiltered, userLocation);
   
   const groupTitles = {
     mustSee: 'Must See',
@@ -773,9 +789,23 @@ export default function EnhancedEventList({
             <div><strong>Non-Music</strong><br/>{debugInfo.qaSummary.nonMusicEvents}</div>
             <div><strong>Breakdown Mismatch</strong><br/>{debugInfo.qaSummary.breakdownMismatch}</div>
             {debugInfo.eventsFiltered && <div><strong>Filtered</strong><br/>{debugInfo.eventsFiltered}</div>}
+            <div><strong>EDM %</strong><br/>{debugInfo.qaSummary.edmCoveragePct ?? 'n/a'}%</div>
+            <div><strong>Non-EDM ≥70</strong><br/>{debugInfo.qaSummary.nonEdmHighScores}</div>
           </div>
+          {debugInfo.qaSummary?.classificationStats && (
+            <pre style={{marginTop:8,background:'rgba(255,255,255,0.05)',padding:8,borderRadius:6}}>{JSON.stringify(debugInfo.qaSummary.classificationStats, null, 2)}</pre>
+          )}
         </details>
       )}
+      <div style={{display:'flex',alignItems:'center',gap:12,margin:'0 0 12px 0',fontSize:12}}>
+        <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none'}}>
+          <input type="checkbox" checked={showEdmOnly} onChange={e=>setShowEdmOnly(e.target.checked)} />
+          <span>Show EDM / music events only</span>
+        </label>
+        {showEdmOnly && (
+          <span style={{opacity:0.7}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
+        )}
+      </div>
       <div className={styles.eventsList}>
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
           if (groupEvents.length === 0) return null;
