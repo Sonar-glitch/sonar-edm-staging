@@ -7,164 +7,63 @@ import TasteMatchVisuals from './TasteMatchVisuals';
 import styles from '../styles/EnhancedEventList.module.css';
 
 // Enhanced Circular Progress Component - SOLID COMPLETION CIRCLE
-const EnhancedCircularProgress = ({ score, event, userProfile }) => {
+const EnhancedCircularProgress = ({ score, event }) => {
   const [showBreakdown, setShowBreakdown] = useState(false);
-  
-  // If no score is provided, don't render the component
+
   if (score === undefined || score === null) {
     return (
       <div className={styles.circularProgressEnhanced}>
-        <div className={styles.progressTextEnhanced}>
-          <span className={styles.percentageSymbolEnhanced}>?</span>
+        <div className={styles.progressTextEnhanced}>?
         </div>
       </div>
     );
   }
-  
-  // Show 1-decimal precision to better differentiate close scores
-  const percentage = Math.max(0, Math.min(100, Number.isFinite(score) ? Math.round(score * 10) / 10 : 0));
-  const radius = 45; // BIGGER: Increased from 35 to 45
+
+  const rawScore = Number(score) || 0;
+  const percentage = Math.max(0, Math.min(100, rawScore));
+  const radius = 45;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
-  
-  // Calculate REAL score breakdown based on actual event data
-  const getScoreBreakdown = () => {
-    if (Array.isArray(event?.scoreBreakdown) && event.scoreBreakdown.length) {
-      const pick = (label) => {
-        const found = event.scoreBreakdown.find(([k]) => String(k).includes(label));
-        return found ? Math.abs(Number(found[1]) || 0) : 0;
-      };
-      const total = Number.isFinite(score) ? Math.round(score) : 0;
-      const genreMatch = pick('genre') || pick('music');
-      const artistMatch = pick('artist');
-      const venueMatch = pick('venue');
-      const timingMatch = pick('timing');
-      const remainder = Math.max(0, total - (genreMatch + artistMatch + venueMatch + timingMatch));
-      const soundMatch = remainder;
-      const isMusicEvent = !!event?.classification?.isEDM || !!event?.classification?.knownMusicProvider || !!event?.classification?.hasMusicHint;
-      return { genreMatch, soundMatch, artistMatch, venueMatch, timingMatch, total, isMusicEvent };
-    }
-    let genreMatch = 0;
-    let soundMatch = 0;
-    let artistMatch = 0;
-    let venueMatch = 0;
-    let timingMatch = 0;
-    
-    // IMPROVED: Better genre/music detection
-    const eventText = (event.name || '').toLowerCase();
-    const eventDescription = (event.description || '').toLowerCase();
-    const fullEventText = eventText + ' ' + eventDescription;
-    
-    // Get venue info early for analysis
-    const venueName = (typeof event.venue === 'object' ? event.venue?.name : event.venue || '').toLowerCase();
-    
-    // Check if this is actually a music event
-  const musicKeywords = ['dj', 'music', 'concert', 'festival', 'electronic', 'house', 'techno', 'edm', 'dance', 'bass', 'club', 'party', 'live music', 'band', 'artist', 'performance', 'tour', 'set', 'lineup'];
-    const nonMusicKeywords = ['museum', 'exhibition', 'castle', 'historic', 'visit', 'sightseeing'];
-    
-    // Special case: "general admission" is only non-music if it's NOT accompanied by music keywords
-  const hasGeneralAdmission = fullEventText.includes('general admission');
-    const hasSpecificNonMusicVenue = venueName.includes('casa loma') && !fullEventText.includes('concert');
-  const provider = (event?.source || event?.provider || '').toLowerCase();
-  const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
-    
-    const musicMatches = musicKeywords.filter(word => fullEventText.includes(word));
-    const nonMusicMatches = nonMusicKeywords.filter(word => fullEventText.includes(word));
-    
-    // Add general admission to non-music only if no music context
-    if (hasGeneralAdmission && musicMatches.length === 0) {
-      nonMusicMatches.push('general admission');
-    }
-    
-    // Add venue-specific non-music detection
-    if (hasSpecificNonMusicVenue) {
-      nonMusicMatches.push('historic venue tour');
-    }
-    
-    // Heavily penalize non-music events
-  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
-      genreMatch = 5; // Very low music relevance
-    } else {
-      // REAL Genre matching for actual music events
-      const electronicKeywords = ['electronic', 'house', 'techno', 'edm', 'dance', 'bass', 'dj', 'club'];
-      const matches = electronicKeywords.filter(word => fullEventText.includes(word));
-      genreMatch = Math.min(25, matches.length * 4 + 10);
-    }
-    
-    // REAL Sound characteristics from venue analysis
-    const venueText = venueName + ' ' + fullEventText;
-    
-  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
-      soundMatch = 3; // Very low for non-music venues
-    } else if (venueText.includes('club') || venueText.includes('lounge')) {
-      soundMatch = 20;
-    } else if (venueText.includes('theater') || venueText.includes('hall')) {
-      soundMatch = 25;
-    } else {
-      soundMatch = 15;
-    }
-    
-    // REAL Artist affinity
-    if (event.artists && event.artists.length > 0) {
-      artistMatch = Math.min(20, event.artists.length * 4 + 8);
-  } else if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
-      artistMatch = 2; // Very low for non-music events
-    } else {
-      artistMatch = 15;
-    }
-    
-    // REAL Venue preference
-    if (typeof event.venue === 'object' && event.venue?.name) {
-      const venueType = event.venue.name.toLowerCase();
-  if (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) {
-        venueMatch = 3; // Very low for non-music venues
-      } else if (venueType.includes('club')) venueMatch = 12;
-      else if (venueType.includes('theater') || venueType.includes('hall')) venueMatch = 15;
-      else if (venueType.includes('festival')) venueMatch = 18;
-      else venueMatch = 10;
-    } else {
-  venueMatch = (!knownMusicProvider && nonMusicMatches.length > musicMatches.length) ? 2 : 8;
-    }
-    
-    // REAL Timing preference
-    const eventDate = event.date ? new Date(event.date) : null;
-    if (eventDate) {
-      const now = new Date();
-      const daysUntil = Math.ceil((eventDate - now) / (1000 * 60 * 60 * 24));
-      if (daysUntil >= 0 && daysUntil <= 7) timingMatch = 15;
-      else if (daysUntil > 7 && daysUntil <= 14) timingMatch = 12;
-      else if (daysUntil > 14 && daysUntil <= 30) timingMatch = 8;
-      else timingMatch = 5;
-    } else {
-      timingMatch = 5;
-    }
-    
-    // Normalize to match actual score
-    const calculatedTotal = genreMatch + soundMatch + artistMatch + venueMatch + timingMatch;
-    const scaleFactor = calculatedTotal > 0 ? percentage / calculatedTotal : 1;
-    
-    // DEBUG: Log analysis for questionable events
-    if (event.name && (event.name.toLowerCase().includes('casa loma') || nonMusicMatches.length > musicMatches.length)) {
-      console.log(`🔍 Event Analysis: "${event.name}"`);
-      console.log('Music keywords found:', musicMatches);
-      console.log('Non-music keywords found:', nonMusicMatches);
-      console.log('Is likely music event:', musicMatches.length > nonMusicMatches.length);
-      console.log('Raw scores:', { genreMatch, soundMatch, artistMatch, venueMatch, timingMatch });
-      console.log('Total calculated vs actual:', calculatedTotal, 'vs', percentage);
-    }
-    
-    return {
-      genreMatch: Math.round(genreMatch * scaleFactor),
-      soundMatch: Math.round(soundMatch * scaleFactor),
-      artistMatch: Math.round(artistMatch * scaleFactor),
-      venueMatch: Math.round(venueMatch * scaleFactor),
-      timingMatch: Math.round(timingMatch * scaleFactor),
-      total: percentage,
-  isMusicEvent: knownMusicProvider || (musicMatches.length > nonMusicMatches.length)
-    };
+
+  // Server-provided breakdown normalization
+  const breakdownArray = Array.isArray(event?.scoreBreakdown) ? event.scoreBreakdown : [];
+  const categoryMap = {
+    genre: ['genres','pref-genre-overlap','edm-artist-alias'],
+    artist: ['artists'],
+    venue: ['venue-type','pref-venue'],
+    timing: ['timing-0-7d','timing-8-30d','timing-30d+'],
+    musicSignal: ['music-signal'],
+    penalties: ['non-edm-penalty','non-music-penalty'],
+    caps: ['cap-non-edm','cap-unknown-genre'],
+    base: ['base']
   };
-  
-  const breakdown = getScoreBreakdown();
+
+  const catTotals = Object.fromEntries(Object.keys(categoryMap).map(k => [k,0]));
+  let summed = 0;
+  for (const [k,v] of breakdownArray) {
+    summed += Number(v)||0;
+    for (const cat of Object.keys(categoryMap)) {
+      if (categoryMap[cat].some(tag => tag === k)) {
+        catTotals[cat] += Number(v)||0;
+      }
+    }
+  }
+  const isMusicEvent = !!event?.classification?.isEDM || !!event?.classification?.knownMusicProvider || !!event?.classification?.hasMusicHint;
+  const mismatch = Math.abs(summed - rawScore) > 1; // allow small rounding
+
+  const breakdown = {
+    genreMatch: Math.max(0, catTotals.genre),
+    artistMatch: Math.max(0, catTotals.artist),
+    venueMatch: Math.max(0, catTotals.venue),
+    timingMatch: Math.max(0, catTotals.timing),
+    musicSignal: Math.max(0, catTotals.musicSignal + catTotals.base),
+    penalties: catTotals.penalties,
+    caps: catTotals.caps,
+    total: rawScore,
+    isMusicEvent,
+    mismatch,
+    summed
+  };
   
   // Get color based on percentage
   const getColor = () => {
@@ -225,36 +124,43 @@ const EnhancedCircularProgress = ({ score, event, userProfile }) => {
           </div>
           
           <div className={styles.breakdownItems}>
-            <div className={styles.breakdownItem}>
-              <span className={styles.itemLabel}>🎵 Genre</span>
-              <span className={styles.itemScore}>{breakdown.genreMatch}%</span>
-            </div>
+            <div className={styles.breakdownItem}><span className={styles.itemLabel}>🎵 Genre</span><span className={styles.itemScore}>{breakdown.genreMatch}</span></div>
+            <div className={styles.breakdownItem}><span className={styles.itemLabel}>🎚 Music</span><span className={styles.itemScore}>{breakdown.musicSignal}</span></div>
             <div className={styles.breakdownItem}>
               <span className={styles.itemLabel}>🔊 Sound</span>
-              <span className={styles.itemScore}>{breakdown.soundMatch}%</span>
+              <span className={styles.itemScore}>—</span>
             </div>
             <div className={styles.breakdownItem}>
               <span className={styles.itemLabel}>🎤 Artist</span>
-              <span className={styles.itemScore}>{breakdown.artistMatch}%</span>
+              <span className={styles.itemScore}>{breakdown.artistMatch}</span>
             </div>
             <div className={styles.breakdownItem}>
               <span className={styles.itemLabel}>🏛️ Venue</span>
-              <span className={styles.itemScore}>{breakdown.venueMatch}%</span>
+              <span className={styles.itemScore}>{breakdown.venueMatch}</span>
             </div>
             <div className={styles.breakdownItem}>
               <span className={styles.itemLabel}>⏰ Timing</span>
-              <span className={styles.itemScore}>{breakdown.timingMatch}%</span>
+              <span className={styles.itemScore}>{breakdown.timingMatch}</span>
             </div>
+            {breakdown.penalties !== 0 && (
+              <div className={styles.breakdownItem}>
+                <span className={styles.itemLabel}>⚠ Penalties</span>
+                <span className={styles.itemScore}>{breakdown.penalties}</span>
+              </div>
+            )}
+            {breakdown.caps !== 0 && (
+              <div className={styles.breakdownItem}>
+                <span className={styles.itemLabel}>🧢 Caps Adj</span>
+                <span className={styles.itemScore}>{breakdown.caps}</span>
+              </div>
+            )}
           </div>
           
           <div className={styles.tooltipFooter}>
-            <p>Based on real event analysis</p>
-            {!breakdown.isMusicEvent && (
-              <p style={{color: '#FF6B6B', fontSize: '0.7rem'}}>⚠️ Non-music event detected</p>
-            )}
-            {Number.isFinite(event?.hardCap) && event.hardCap < 96 && (
-              <p style={{color: '#FFB800', fontSize: '0.7rem'}}>Capped at {event.hardCap}% due to non‑EDM/unknown genre</p>
-            )}
+            <p>Server score rationale</p>
+            {!breakdown.isMusicEvent && <p style={{color:'#FF6B6B',fontSize:'0.7rem'}}>⚠ Non-music/unknown classification</p>}
+            {Number.isFinite(event?.hardCap) && event.hardCap < 96 && <p style={{color:'#FFB800',fontSize:'0.7rem'}}>Hard cap {event.hardCap}% applied</p>}
+            {breakdown.mismatch && <p style={{color:'#FFB800',fontSize:'0.65rem'}}>Sum {breakdown.summed} vs shown {breakdown.total}</p>}
           </div>
         </div>
       )}
@@ -611,12 +517,8 @@ export default function EnhancedEventList({
   if (data.events && data.events.length > 0) {
 
         // Add tiny deterministic jitter to break ties client-side without affecting ordering perceptibly
-        const withJitter = data.events.map((e, idx) => {
-          const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
-          const jitter = ((idx % 7) + 1) * 0.03; // up to ~0.21
-          return { ...e, personalizedScore: Math.min(100, base + jitter) };
-        });
-        setEvents(withJitter);
+  // Remove artificial jitter for logical integrity; display server scores directly
+  setEvents(data.events);
         
         const newDebugInfo = {
           query: `Found ${data.events.length} events`,
@@ -629,13 +531,7 @@ export default function EnhancedEventList({
 
         // SURGICAL ADDITION: Update parent with successful data source
     if (onDataSourceUpdate) {
-          onDataSourceUpdate({
-            isReal: true,
-            lastFetch: new Date().toISOString(),
-      eventsFound: withJitter.length,
-            vibeMatchFilter: vibeMatch,
-      location: locationData?.city || 'Toronto'
-          });
+          onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: data.events.length, vibeMatchFilter: vibeMatch, location: locationData?.city || 'Toronto' });
         }
 
     // Write to client cache
@@ -653,18 +549,13 @@ export default function EnhancedEventList({
             const fbData = await fbRes.json();
             if (fbData.events && fbData.events.length > 0) {
               // Add jitter and set
-              const withJitter = fbData.events.map((e, idx) => {
-                const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
-                const jitter = ((idx % 7) + 1) * 0.03;
-                return { ...e, personalizedScore: Math.min(100, base + jitter) };
-              });
-              setEvents(withJitter);
+              setEvents(fbData.events);
               setNotice(`No events found near ${locationData?.city || 'your area'} with ${vibeMatch}% vibe. Showing Toronto results at 0%.`);
               setDebugInfo((prev) => ({ ...(prev||{}), fallback: 'toronto@0%' }));
               // Cache fallback too under separate scoped key to avoid confusion
-              try { sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: withJitter })); } catch {}
+              try { sessionStorage.setItem(`${scopedKey}:fallback`, JSON.stringify({ _ts: Date.now(), events: fbData.events })); } catch {}
               if (onDataSourceUpdate) {
-                onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: withJitter.length, vibeMatchFilter: 0, location: 'Toronto', source: 'fallback' });
+                onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: fbData.events.length, vibeMatchFilter: 0, location: 'Toronto', source: 'fallback' });
               }
               setLoading(false);
               return;
