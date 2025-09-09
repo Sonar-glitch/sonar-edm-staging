@@ -971,6 +971,48 @@ export default function EnhancedPersonalizedDashboard() {
     );
   }
 
+  // Hook: derive integrity + classification when dashboardData updates
+  useEffect(()=>{
+    if (!dashboardData) return;
+    try {
+      const userProfile = dashboardData.userProfile || dashboardData.userPreferences || {};
+      const integrity = userProfile.integrity || userProfile.tasteIntegrity || {};
+      setIntegritySummary({
+        complete: !!integrity.complete,
+        reasons: integrity.reasons || [],
+        distinctGenreCount: integrity.distinctGenreCount,
+        audioFeatureCount: integrity.audioFeatureCount
+      });
+      setClassificationSummary(dashboardData.classificationSummary || null);
+      setFeedMetrics(dashboardData.feedMetrics || null);
+    } catch {}
+  }, [dashboardData]);
+
+  // Integrity + classification banner component
+  const IntegrityBanner = () => {
+    if (!integritySummary) return null;
+    const complete = integritySummary.complete;
+    const reasons = integritySummary.reasons || [];
+    const reasonText = !complete && reasons.length ? `Needs: ${reasons.map(r => r.replace(/-/g,' ')).join(', ')}` : (complete ? 'Profile integrity verified' : 'Collecting signals');
+    const cls = complete ? styles.integrityOk : styles.integrityWarn;
+    return (
+      <div className={`${styles.integrityBanner} ${cls}`}>
+        <strong>{complete ? '✅ Taste Profile Complete' : '⚠️ Incomplete Taste Profile'}</strong>
+        <span style={{marginLeft:8}}>{reasonText}</span>
+        {classificationSummary && (
+          <span style={{marginLeft:16, opacity:0.85}}>
+            Events: EDM {classificationSummary.edm} • Mixed {classificationSummary.mixed} • Non-EDM {classificationSummary.nonEdm}
+          </span>
+        )}
+        {feedMetrics && feedMetrics.avgScores && (
+          <span style={{marginLeft:16, fontSize:'0.85rem'}}>
+            Avg Scores — Pure: {feedMetrics.avgScores.pureEdm} | Mixed: {feedMetrics.avgScores.mixed} | Non: {feedMetrics.avgScores.nonEdm}
+          </span>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className={styles.container}>
       {/* Header removed: now provided by AppLayout for consistency across pages */}
@@ -1235,6 +1277,8 @@ export default function EnhancedPersonalizedDashboard() {
         </div>
       )}
 
+      {/* Integrity Summary Banner (NEW) */}
+      <IntegrityBanner />
     </div>
   );
 }
