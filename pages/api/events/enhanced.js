@@ -390,7 +390,10 @@ export default async function handler(req, res) {
         venue: venueObj,
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
         isSoldOut: detectSoldOut(ev),
-        originalScore: fallback,
+        // Baseline (heuristic) score before taste-first adjustments
+        baselineScore: fallback,
+        baselineHardCap: details.hardCap,
+        originalScore: fallback, // legacy alias
         personalizedScore: tasteScoreObj.score,
         normalizedGenres,
         seasonalVibes,
@@ -404,17 +407,25 @@ export default async function handler(req, res) {
       if (debugTaste && idx < 50) {
         eventResult._tasteDebug = {
           tasteInput,
-            userPrefsUsed: {
-              preferredGenres: userPrefs?.preferredGenres,
-              topGenres: (userPrefs?.topGenres || []).slice(0,10),
-              audioFeatures: userPrefs?.audioFeatures || userPrefs?.audioProfile,
-            },
-          fallbackScore: fallback,
-          fallbackHardCap: details.hardCap,
-          fallbackBreakdown: details.breakdown || [],
-          tasteScoreObj,
-          finalPersonalizedScore: tasteScoreObj.score,
-          appliedHardCap: eventResult.hardCap
+          userPrefsUsed: {
+            preferredGenres: Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres : [],
+            topGenres: (userPrefs?.topGenres || []).slice(0,10),
+            audioFeatures: userPrefs?.audioFeatures || userPrefs?.audioProfile,
+          },
+          baseline: {
+            score: fallback,
+            hardCap: details.hardCap,
+            breakdown: details.breakdown || []
+          },
+          taste: {
+            score: tasteScoreObj.score,
+            hardCap: tasteScoreObj.hardCap,
+            breakdown: tasteScoreObj.breakdown || []
+          },
+          combined: {
+            finalPersonalizedScore: tasteScoreObj.score,
+            appliedHardCap: eventResult.hardCap
+          }
         };
       }
 
@@ -643,8 +654,20 @@ export default async function handler(req, res) {
       matchScore: Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : computeFallbackScore(e, userPrefs))
     }));
 
-    // Re-sort by final scores
-    filtered.sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
+    // Re-sort by final scores with EDM prioritization when scores are very close
+    filtered.sort((a, b) => {
+      const sa = a.personalizedScore || 0;
+      const sb = b.personalizedScore || 0;
+      const diff = sb - sa;
+      if (Math.abs(diff) <= 2) { // within 2 points treat as near tie
+        const aEdm = !!a.classification?.isEDM;
+        const bEdm = !!b.classification?.isEDM;
+        if (aEdm !== bEdm) {
+          return bEdm ? 1 : -1; // put EDM ahead
+        }
+      }
+      return diff;
+    });
 
     const response = {
       events: filtered,

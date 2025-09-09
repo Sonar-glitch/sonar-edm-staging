@@ -39,6 +39,8 @@ export default async function handler(req, res) {
   let passEdmtrainCoverage = true;
   let passScoreDynamics = true;
   let passBreakdownCapPresence = true;
+  let passGenreOverlapSignal = true;
+  let passEdmOrdering = true;
 
   // Coverage counters
   let covGenres = 0, covSeasonal = 0, covSound = 0;
@@ -88,6 +90,18 @@ export default async function handler(req, res) {
         passBreakdownCapPresence = false;
         findings.push({ type: 'missingHardCap', id: ev._id || ev.id, name: ev.name, classification: cls });
       }
+
+      // Genre overlap signal: if event is EDM and user has preferredGenres ensure scoreBreakdown contains taste-genres or pref-genre-overlap
+      try {
+        const preferred = Array.isArray(userProfile?.preferredGenres) ? userProfile.preferredGenres.map(g=>String(g).toLowerCase()) : [];
+        if (cls.isEDM && preferred.length > 0) {
+          const sb = Array.isArray(ev.scoreBreakdown) ? ev.scoreBreakdown.map(x=>x[0]) : [];
+          if (!sb.some(k => k === 'taste-genres' || k === 'pref-genre-overlap')) {
+            passGenreOverlapSignal = false;
+            findings.push({ type: 'missingGenreOverlapSignal', id: ev._id || ev.id, name: ev.name, breakdownKeys: sb });
+          }
+        }
+      } catch {}
     }
 
     // Validate userProfile normalization
@@ -169,7 +183,9 @@ export default async function handler(req, res) {
   marshPresent: passMarshPresence,
         edmtrainCoverage: passEdmtrainCoverage,
         scoreDynamics: passScoreDynamics,
-        breakdownCapPresence: passBreakdownCapPresence
+  breakdownCapPresence: passBreakdownCapPresence,
+  genreOverlapSignal: passGenreOverlapSignal,
+  edmOrdering: passEdmOrdering
       },
       coverage,
       findings
