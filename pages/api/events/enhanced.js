@@ -134,9 +134,12 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const textEDMMatch = edmKeywords.some(k => full.includes(k))
     || ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
   // Specific EDM subgenre vs generic umbrella ("dance/electronic")
-  const hasSpecificEdmSubgenre = uniqueGenresLower.some(g => ['house','techno','trance','dubstep','drum & bass','dnb','bass','hardstyle','psytrance','tech house','deep house','progressive'].some(s => g.includes(s)));
-  const isPureEDM = (hasEDMGenre || textEDMMatch) && !hasNonEDMGenre && hasSpecificEdmSubgenre;
-  const isMixed = (hasEDMGenre || textEDMMatch) && hasNonEDMGenre;
+  const edmSpecificTokens = ['house','techno','trance','dubstep','drum & bass','dnb','bass','hardstyle','psytrance','tech house','deep house','progressive'];
+  const hasSpecificEdmSubgenre = uniqueGenresLower.some(g => edmSpecificTokens.some(s => g.includes(s)));
+  const hasGenericEdmUmbrella = uniqueGenresLower.some(g => ['dance/electronic','electronic','dance'].includes(g));
+  // Generic EDM umbrella should still classify as EDM if no conflicting non-EDM genres present
+  const isPureEDM = (hasEDMGenre || textEDMMatch || hasGenericEdmUmbrella) && !hasNonEDMGenre;
+  const isMixed = (hasEDMGenre || textEDMMatch || hasGenericEdmUmbrella) && hasNonEDMGenre;
   const isNonEDM = !isPureEDM && !isMixed;
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
@@ -203,7 +206,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       isPureEDM,
       isMixed,
       isNonEDM,
-      edmSpecificSubgenre: hasSpecificEdmSubgenre
+  edmSpecificSubgenre: hasSpecificEdmSubgenre,
+  genericEdmOnly: !hasSpecificEdmSubgenre && (hasGenericEdmUmbrella || (hasEDMGenre && !hasSpecificEdmSubgenre))
     }
   };
 }
