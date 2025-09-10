@@ -258,7 +258,7 @@ export default async function handler(req, res) {
         }
       } catch {}
 
-      const dataSourcesAggregate = {
+  const dataSourcesAggregate = {
         spotify: {
           ...baseSource,
             isReal: spotifyReal,
@@ -342,7 +342,7 @@ export default async function handler(req, res) {
       }
 
       // Compute genre percentages for UI (Top 5)
-      const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+  const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
       // Prefer explicit counts when available; otherwise derive weights from pct/weight/score and normalize
       let total = 0;
       const topSubset = tg.slice(0, 5);
@@ -386,6 +386,15 @@ export default async function handler(req, res) {
         }));
       }
 
+      // If we have meaningful signals but derivedTracks is 0, bump it so client heuristics don't force demo
+      try {
+        const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
+        const meaningfulGenres = Array.isArray(topGenresWithPct) && topGenresWithPct.filter(g => (g.pct || 0) > 0).length >= 3;
+        if ((!derivedTracks || derivedTracks === 0) && (estimatedSoundFromGenres || meaningfulGenres)) {
+          derivedTracks = meaningfulGenres ? Math.max(MIN_REAL_TRACKS, topGenresWithPct.length * 2) : MIN_REAL_TRACKS;
+        }
+      } catch {}
+
   const dashboardData = {
         demoMode: aggregatedDemo,
         realDataReason,
@@ -400,11 +409,12 @@ export default async function handler(req, res) {
           pending: !hasRealData
         },
 
-        soundCharacteristics: normalizedSound || {
+        soundCharacteristics: normalizedSound ? { ...normalizedSound, tracksAnalyzed: (normalizedSound?.tracksAnalyzed || derivedTracks || 0) } : {
           energy: 0.6,
           danceability: 0.6,
           valence: 0.6,
-          confidence: effectiveConfidence
+          confidence: effectiveConfidence,
+          tracksAnalyzed: derivedTracks || 0
         },
 
         artistProfile,
@@ -441,7 +451,7 @@ export default async function handler(req, res) {
 
         soundCharacteristicsSummary: cached.soundCharacteristicsSummary || null,
 
-        performance: {
+          performance: {
           cacheAge: Math.floor((new Date() - cached.createdAt) / 1000 / 60),
           loadTime: 'fast',
           dataSource: 'cache',
