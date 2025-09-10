@@ -404,6 +404,89 @@ export default async function handler(req, res) {
           { $set: { userId, requestedAt: new Date(), reason: 'CACHE_MISS_FALLBACK' } },
           { upsert: true }
         );
+
+        // Fire-and-forget background build using Spotify + Essentia if access token available
+        if (session.accessToken) {
+          (async () => {
+            try {
+              console.log('🛠️ Starting background Essentia profile build due to cache miss...');
+              const topTracksResp = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', {
+                headers: { 'Authorization': `Bearer ${session.accessToken}` }
+              });
+              if (!topTracksResp.ok) {
+                console.warn('⚠️ Background build: Spotify top tracks fetch failed:', topTracksResp.status);
+                return;
+              }
+              const topTracksData = await topTracksResp.json();
+              if (!topTracksData.items || !topTracksData.items.length) {
+                console.warn('⚠️ Background build: No top tracks found');
+                return;
+              }
+
+              const fetchMod = await import('node-fetch');
+              const nfetch = fetchMod.default || fetchMod;
+              const ESSENTIA_SERVICE_URL = process.env.ESSENTIA_SERVICE_URL || 'https://tiko-essentia-audio-service-2eff1b2af167.herokuapp.com';
+              const essResp = await nfetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId, recentTracks: topTracksData.items, maxTracks: 20 }),
+                timeout: 120000
+              });
+              if (!essResp.ok) {
+                console.warn('⚠️ Background build: Essentia service call failed:', essResp.status);
+                return;
+              }
+              const essProfile = await essResp.json();
+              if (!essProfile.success) {
+                console.warn('⚠️ Background build: Essentia returned unsuccessful result');
+                return;
+              }
+
+              // Derive genres quickly (frequency of artist genres on top tracks if present)
+              let topGenresArray = [];
+              try {
+                const genreCounts = {};
+                topTracksData.items.forEach(t => {
+                  t.artists?.forEach(a => {
+                    if (Array.isArray(a.genres)) {
+                      a.genres.forEach(g => { if (g) genreCounts[g] = (genreCounts[g] || 0) + 1; });
+                    }
+                  });
+                });
+                topGenresArray = Object.entries(genreCounts)
+                  .sort((a,b)=>b[1]-a[1])
+                  .slice(0,25)
+                  .map(([genre,count]) => ({ genre, count }));
+              } catch {}
+
+              await db.collection('user_sound_profiles').replaceOne(
+                { $or: [ { userId }, { userId: normalizedEmail } ] },
+                {
+                  ...essProfile,
+                  userId,
+                  email: normalizedEmail,
+                  profileBuiltAt: new Date(),
+                  sourceType: 'essentia_ml_6_month_top_tracks',
+                  tracksAnalyzed: essProfile.trackCount || 0,
+                  trackCount: essProfile.trackCount || 0,
+                  topGenres: topGenresArray,
+                  soundCharacteristicsSummary: {
+                    energy: essProfile.soundPreferences?.energy || 0,
+                    danceability: essProfile.soundPreferences?.danceability || 0,
+                    valence: essProfile.soundPreferences?.valence || 0,
+                    acousticness: essProfile.soundPreferences?.acousticness || 0,
+                    tracksAnalyzed: essProfile.trackCount || 0,
+                    lastFetch: new Date()
+                  }
+                },
+                { upsert: true }
+              );
+              console.log('✅ Background Essentia profile persisted for', userId);
+            } catch (bgErr) {
+              console.warn('⚠️ Background profile build failed:', bgErr?.message || bgErr);
+            }
+          })();
+        }
       }
     } catch (queueErr) {
       console.warn('⚠️ Failed to queue profile rebuild request:', queueErr.message);
