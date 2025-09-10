@@ -8,7 +8,7 @@ import { authOptions } from "../auth/[...nextauth]";
 import { connectToDatabase as sharedConnect } from "@/lib/mongodb";
 
 let cachedClient = null;
-const DB_NAME = process.env.MONGODB_DB || 'sonar';
+const DB_NAME = process.env.MONGODB_DB || 'test';
 
 async function connectToDatabase() {
   // Prefer shared connector to ensure identical DB/driver options
@@ -212,7 +212,7 @@ export default async function handler(req, res) {
     if (!spotifyData) {
       try {
         if (dbClientForProgress) {
-          const db = dbClientForProgress.db('sonar');
+          const db = dbClientForProgress.db(DB_NAME);
           await db.collection('tasteCollectionProgress').updateOne(
             { email: session.user.email },
             { $set: { overall: 'error', lastUpdated: new Date(), currentStep: 'error' } }
