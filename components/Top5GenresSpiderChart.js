@@ -119,7 +119,10 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
     if (!payload || !payload.value) {
       return null;
     }
-  const deltaInfo = genreDeltas[payload.value];
+    const labelName = payload.value;
+    const deltaInfo = genreDeltas[labelName];
+    // Lookup current share value for this genre
+    const share = (chartData || []).find(it => it.genre === labelName)?.value;
     return (
       <g>
         <text
@@ -130,7 +133,12 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
           fill="#DADADA"
           fontWeight="500"
         >
-          {payload.value}
+          {labelName}
+          {Number.isFinite(share) && (
+            <tspan dx={6} fontSize={11} fill="#A7F3D0" fontWeight="600">
+              {Math.round(share)}%
+            </tspan>
+          )}
           {deltaInfo && (
               <tspan
                 dx={8}
