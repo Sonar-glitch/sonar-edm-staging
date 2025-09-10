@@ -28,13 +28,13 @@ const EnhancedCircularProgress = ({ score, event }) => {
   // Server-provided breakdown normalization
   const breakdownArray = Array.isArray(event?.scoreBreakdown) ? event.scoreBreakdown : [];
   const categoryMap = {
-    genre: ['genres','pref-genre-overlap','edm-artist-alias'],
-    artist: ['artists'],
-    venue: ['venue-type','pref-venue'],
+    genre: ['genres','pref-genre-overlap','edm-artist-alias','recency-genre-boost'],
+    artist: ['artists','saved-event'],
+    venue: ['venue-type','pref-venue','venue-bonus','venue-penalty'],
     timing: ['timing-0-7d','timing-8-30d','timing-30d+'],
     musicSignal: ['music-signal'],
     penalties: ['non-edm-penalty','non-music-penalty'],
-    caps: ['cap-non-edm','cap-unknown-genre'],
+    caps: ['cap-non-edm','cap-unknown-genre','cap-venue-mismatch'],
     base: ['base']
   };
 
@@ -306,7 +306,7 @@ export default function EnhancedEventList({
   // SURGICAL ADDITION: Trigger reload when filters change
   useEffect(() => {
     // Client cache to avoid constant refetching on navigation within session
-    const CACHE_KEY = 'tiko_events_cache_v1';
+  const CACHE_KEY = 'tiko_events_cache_v2';
     const keyParts = [
       location?.city || 'unknown',
       location?.latitude || 'lat',
@@ -466,7 +466,11 @@ export default function EnhancedEventList({
           city: locationData.city || 'Toronto',
           radius: '50',
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
-          userEmail: (window?.tikoUserEmail || '')
+          userEmail: (window?.tikoUserEmail || ''),
+          edmFocus: 'true',
+          enhance: 'false',
+          background: 'true',
+          ver: 'ui-venue-recency-v1'
         });
   apiUrl = `/api/events/enhanced?${params.toString()}`;
 
@@ -491,7 +495,11 @@ export default function EnhancedEventList({
           city: 'Toronto',
           radius: '50',
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
-          userEmail: (window?.tikoUserEmail || '')
+          userEmail: (window?.tikoUserEmail || ''),
+          edmFocus: 'true',
+          enhance: 'false',
+          background: 'true',
+          ver: 'ui-venue-recency-v1'
         });
   apiUrl = `/api/events/enhanced?${params.toString()}`;
 
