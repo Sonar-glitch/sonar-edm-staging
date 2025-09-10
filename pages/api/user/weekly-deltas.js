@@ -154,25 +154,10 @@ export default async function handler(req, res) {
     
     if (spotifySession && spotifySession.accessToken) {
       try {
-        console.log(`🎵 Fetching recent tracks & liked tracks for delta analysis...`);
+        console.log(`🎵 Fetching last 7 days LIKED tracks for delta analysis...`);
         const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
 
-        // 1. Recently played (limited window by Spotify)
-        let recentTracks = [];
-        try {
-          const recentResponse = await fetch('https://api.spotify.com/v1/me/player/recently-played?limit=50', {
-            headers: { 'Authorization': `Bearer ${spotifySession.accessToken}` }
-          });
-          if (recentResponse.ok) {
-            const recentData = await recentResponse.json();
-            recentTracks = recentData.items?.filter(item => new Date(item.played_at).getTime() > sevenDaysAgo).map(i => i.track) || [];
-            console.log(`   🎧 Recently played (7d) tracks: ${recentTracks.length}`);
-          }
-        } catch (rpErr) {
-          console.warn('   ⚠️ Recently played fetch error:', rpErr.message);
-        }
-
-        // 2. Recently liked tracks (Saved tracks with added_at within 7 days)
+        // 1. Recently liked tracks (Saved tracks with added_at within 7 days)
         let likedRecentTracks = [];
         try {
           let offset = 0;
@@ -186,6 +171,7 @@ export default async function handler(req, res) {
             const likedData = await likedResp.json();
             if (!likedData.items?.length) break;
             const pageRecent = likedData.items.filter(it => new Date(it.added_at).getTime() > sevenDaysAgo);
+            // Keep only track objects for analysis (Essentia + genres)
             likedRecentTracks.push(...pageRecent.map(it => it.track));
             // If last item in page already older than 7 days, stop
             const lastAdded = likedData.items[likedData.items.length - 1].added_at;
@@ -196,16 +182,16 @@ export default async function handler(req, res) {
         } catch (likedErr) {
           console.warn('   ⚠️ Liked tracks fetch error:', likedErr.message);
         }
-
-        // Merge and de-duplicate tracks by id
+        // Use ONLY liked tracks for delta calculations per spec
+        // De-duplicate liked tracks by id
         const trackMap = new Map();
-        [...likedRecentTracks, ...recentTracks].forEach(t => { if (t && t.id) trackMap.set(t.id, t); });
-        const mergedRecent = Array.from(trackMap.values());
-        console.log(`   🔀 Merged unique recent tracks for analysis: ${mergedRecent.length}`);
+        likedRecentTracks.forEach(t => { if (t && t.id) trackMap.set(t.id, t); });
+        const likedUnique = Array.from(trackMap.values());
+        console.log(`   ✅ Unique liked tracks (7d) for analysis: ${likedUnique.length}`);
 
-        if (mergedRecent.length > 0) {
+        if (likedUnique.length > 0) {
           // Gather artist IDs for genre extraction
-          const artistIds = Array.from(new Set(mergedRecent.flatMap(t => t.artists?.map(a => a.id).filter(Boolean) || [])));
+          const artistIds = Array.from(new Set(likedUnique.flatMap(t => t.artists?.map(a => a.id).filter(Boolean) || [])));
           let artistGenres = {};
           try {
             for (let i = 0; i < artistIds.length; i += 50) {
@@ -226,7 +212,7 @@ export default async function handler(req, res) {
 
           // Build current 7d genre counts
           const currentGenreCounts = {};
-          mergedRecent.forEach(t => {
+          likedUnique.forEach(t => {
             t.artists?.forEach(a => {
               (artistGenres[a.id] || []).forEach(g => {
                 if (!g) return; currentGenreCounts[g] = (currentGenreCounts[g] || 0) + 1;
@@ -268,12 +254,12 @@ export default async function handler(req, res) {
 
           // Analyze sound characteristics with Essentia (limit to recent 25 tracks for speed)
           const fetch = (await import('node-fetch')).default;
-          const deltaAnalysisResponse = await fetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
+      const deltaAnalysisResponse = await fetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               userId: `${userId}_delta_7days`,
-              recentTracks: mergedRecent.slice(0,25),
+        recentTracks: likedUnique.slice(0,25),
               maxTracks: 25
             }),
             timeout: 90000
@@ -289,15 +275,15 @@ export default async function handler(req, res) {
             }
           }
 
-          const calculatedDeltas = {
+      const calculatedDeltas = {
             genres: top5,
             soundCharacteristics: soundDeltas,
             dataQuality: {
               confidence: Object.keys(top5).length ? 0.9 : 0.6,
               daysOfData: 7,
               tracksAnalyzed: analyzedTrackCount,
-              essentiaAnalysis: !!analyzedTrackCount,
-              source: 'recent_likes+recently_played'
+        essentiaAnalysis: !!analyzedTrackCount,
+        source: 'recent_likes_7d'
             }
           };
 
@@ -322,9 +308,8 @@ export default async function handler(req, res) {
                 $set: {
                   weeklyDeltas: calculatedDeltas,
                   lastWeeklyDeltaAt: new Date(),
-                  recentSavedTracksSnapshot: likedRecentTracks.slice(0,500).map(t => ({ id: t.id, name: t.name, artists: t.artists?.map(a=>a.name), addedAt: null })),
-                  recentPlayedTracksCount: recentTracks.length,
-                  recentMergedTracksAnalyzed: mergedRecent.length
+                  recentSavedTracksSnapshot: likedUnique.slice(0,500).map(t => ({ id: t.id, name: t.name, artists: t.artists?.map(a=>a.name), addedAt: null })),
+                  recentLikedTracksCount: likedUnique.length
                 }
               },
               { upsert: true }
@@ -350,12 +335,12 @@ export default async function handler(req, res) {
             }
           });
         } else {
-          console.log('⚠️ No merged recent tracks (liked or played) within 7 days; using fallback deltas');
+      console.log('⚠️ No liked tracks within 7 days; using fallback deltas');
           // Persist fallback with error flag
           try {
             await db.collection('user_sound_profiles').updateOne(
               { userId },
-              { $set: { weeklyDeltas: getFallbackDeltas(), lastWeeklyDeltaAt: new Date(), weeklyDeltasError: 'NO_RECENT_TRACKS' } },
+        { $set: { weeklyDeltas: getFallbackDeltas(), lastWeeklyDeltaAt: new Date(), weeklyDeltasError: 'NO_RECENT_LIKED_TRACKS' } },
               { upsert: true }
             );
           } catch {}

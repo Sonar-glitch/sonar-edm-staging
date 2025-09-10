@@ -102,6 +102,41 @@ function deriveSoundProfile(ev) {
   }
 }
 
+// Classify venue type using name keywords and simple heuristics
+function classifyVenueType(ev) {
+  try {
+    const venueNameRaw = resolveVenueName(ev) || '';
+    const v = venueNameRaw.toLowerCase();
+    const reasons = [];
+    let type = 'unknown';
+    let confidence = 0.4;
+
+    // Curated/seeded examples
+    if (/\bcoda\b/.test(v)) { type = 'edm_club'; confidence = 0.95; reasons.push('curated:coda'); }
+
+    // Keyword heuristics
+    const tests = [
+      { re: /(night)?club|discotheque|afterhours|warehouse rave|underground/, type: 'edm_club', conf: 0.8 },
+      { re: /warehouse/, type: 'warehouse', conf: 0.7 },
+      { re: /festival|open\s*air|rave|park|beach|outdoor/, type: 'festival', conf: 0.7 },
+      { re: /theatre|theater|opera|auditorium|performing arts/, type: 'theatre', conf: 0.75 },
+      { re: /arena|stadium|coliseum|centre|center/, type: 'arena', conf: 0.7 },
+      { re: /lounge|bar/, type: 'lounge', conf: 0.6 },
+      { re: /warehouse|loft/, type: 'warehouse', conf: 0.65 },
+    ];
+    for (const t of tests) {
+      if (t.re.test(v)) { type = t.type; confidence = Math.max(confidence, t.conf); reasons.push(`kw:${t.re}`); }
+    }
+    // Mixed club if club with theatre/arena cues
+    if (type === 'edm_club' && /(theatre|theater|arena|stadium)/.test(v)) {
+      type = 'mixed_club'; confidence = Math.min(confidence, 0.7); reasons.push('mixed-signal');
+    }
+    return { type, confidence, reasons, venueName: venueNameRaw };
+  } catch {
+    return { type: 'unknown', confidence: 0.3, reasons: [], venueName: resolveVenueName(ev) || '' };
+  }
+}
+
 // More detailed scorer used internally to expose reasoning and proper hard caps
 export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const name = (event?.name || '').toLowerCase();
@@ -111,6 +146,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
+  const eventIdStr = String(event?._id || '');
 
   const breakdown = [];
   let score = 35; breakdown.push(['base', 35]);
@@ -208,6 +244,42 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     if (preferredVenues.some(v => venueName.includes(v.toLowerCase()))) { score += 6; breakdown.push(['pref-venue', 6]); }
   }
 
+  // 7-day recency boosts: genre ups from weekly deltas (strictly last 7 days liked tracks)
+  try {
+    const recentGenreUps = Array.isArray(userPrefs?.recentGenreUps) ? userPrefs.recentGenreUps.map(g => String(g).toLowerCase()) : [];
+    if (recentGenreUps.length && genres.length) {
+      const matchCount = genres.map(g => String(g).toLowerCase()).filter(g => recentGenreUps.includes(g)).length;
+      if (matchCount > 0) {
+        const v = Math.min(8, matchCount * 4);
+        score += v; breakdown.push(['recency-genre-boost', v]);
+      }
+    }
+  } catch {}
+
+  // Venue-type classification & user venue preferences
+  const vType = classifyVenueType(event);
+  try {
+    const weights = userPrefs?.venueTypeWeights && typeof userPrefs.venueTypeWeights === 'object' ? userPrefs.venueTypeWeights : null;
+    const preferredTypes = Array.isArray(userPrefs?.preferredVenueTypes) ? userPrefs.preferredVenueTypes : [];
+    if (weights && vType.type && vType.type !== 'unknown') {
+      const w = Number(weights[vType.type]);
+      if (!isNaN(w) && w !== 0) {
+        const v = Math.round(10 * vType.confidence * w);
+        score += v; breakdown.push([w > 0 ? 'venue-bonus' : 'venue-penalty', v]);
+        if (w < -0.5) { const cap = 65; breakdown.push(['cap-venue-mismatch', cap]); hardCap = Math.min(hardCap, cap); }
+      }
+    } else if (preferredTypes.length && vType.type && preferredTypes.includes(vType.type)) {
+      const v = Math.round(6 * vType.confidence);
+      score += v; breakdown.push(['venue-bonus', v]);
+    }
+  } catch {}
+
+  // Saved event boost
+  try {
+    const savedIds = Array.isArray(userPrefs?.savedEventIds) ? userPrefs.savedEventIds.map(String) : [];
+    if (eventIdStr && savedIds.includes(eventIdStr)) { score += 15; breakdown.push(['saved-event', 15]); }
+  } catch {}
+
   // Final clamp with hardCap applied at the end
   const clamped = Math.max(10, Math.min(hardCap, Math.round(score)));
   const breakdownSum = breakdown.reduce((s,[,v]) => s + v, 0);
@@ -219,6 +291,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   if (knownMusicProvider) classificationReasons.push('known-provider');
   if (hasNonEDMGenre) classificationReasons.push('non-edm-genre');
   if (hasNonMusic) classificationReasons.push('non-music-text');
+  if (vType?.type) classificationReasons.push(`venue:${vType.type}`);
 
   return {
     score: clamped,
@@ -235,7 +308,9 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       hasEDMGenre,
       hasNonEDMGenre,
       isEDM: hasEDMGenre || textEDMMatch,
-      reasons: classificationReasons
+      reasons: classificationReasons,
+      venueType: vType?.type || 'unknown',
+      venueTypeConfidence: vType?.confidence || 0.0
     }
   };
 }
@@ -382,13 +457,46 @@ export default async function handler(req, res) {
     try {
       if (req.query.userEmail) {
         const { db } = await connectToDatabase();
-        const profile = await db.collection('userProfiles').findOne({ email: String(req.query.userEmail).toLowerCase() });
+        const userEmail = String(req.query.userEmail).toLowerCase();
+        const profile = await db.collection('userProfiles').findOne({ email: userEmail });
         userPrefs = profile?.preferences || {};
+        // Saved events for boost
+        if (Array.isArray(profile?.savedEventIds)) {
+          userPrefs.savedEventIds = profile.savedEventIds.map(String);
+        }
+        // Weekly deltas (7d liked tracks) to compute recent genre ups
+        try {
+          const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+          const cache = await db.collection('weekly_deltas_cache').findOne({ userId: userEmail, createdAt: { $gte: since } });
+          if (cache?.deltas?.genres) {
+            const ups = Object.entries(cache.deltas.genres)
+              .filter(([_,v]) => v && typeof v.change === 'number' && v.change > 0)
+              .sort((a,b)=>Math.abs(b[1].change) - Math.abs(a[1].change))
+              .slice(0,5)
+              .map(([g]) => String(g).toLowerCase());
+            userPrefs.recentGenreUps = ups;
+          }
+        } catch {}
+        // Venue preference weights (optional)
+        if (profile?.preferences?.venueTypeWeights) {
+          userPrefs.venueTypeWeights = profile.preferences.venueTypeWeights;
+        } else if (Array.isArray(profile?.preferences?.venueTypes)) {
+          // Convert array to weights map (1.0 for preferred types)
+          const map = {};
+          profile.preferences.venueTypes.forEach(t => { map[t] = 1.0; });
+          userPrefs.venueTypeWeights = map;
+          userPrefs.preferredVenueTypes = profile.preferences.venueTypes;
+        }
       }
     } catch {}
     // Provide a sensible default preference profile so QA can detect genre overlap signals
     if (!Array.isArray(userPrefs.preferredGenres) || userPrefs.preferredGenres.length === 0) {
       userPrefs.preferredGenres = ['house','techno','electronic','dance'];
+    }
+    // Default venue bias toward EDM club
+    if (!userPrefs.venueTypeWeights) {
+      userPrefs.venueTypeWeights = { edm_club: 1.0 };
+      userPrefs.preferredVenueTypes = ['edm_club'];
     }
   const withScores = baseEvents.map(ev => {
       // Always recompute details; ignore stale legacy personalizedScore in DB so new logic applies
@@ -404,6 +512,7 @@ export default async function handler(req, res) {
       const normalizedGenres = deriveNormalizedGenres(ev);
       const seasonalVibes = deriveSeasonalVibes(ev);
       const soundProfile = deriveSoundProfile(ev);
+      const vType = classifyVenueType(ev);
 
       return {
         ...ev,
@@ -414,6 +523,8 @@ export default async function handler(req, res) {
         normalizedGenres,
         seasonalVibes,
         soundProfile,
+        venueType: vType.type,
+        venueTypeConfidence: vType.confidence,
   classification: details.classification,
   scoreBreakdown: details.breakdown,
   hardCap: details.hardCap,

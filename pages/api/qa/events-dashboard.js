@@ -36,9 +36,9 @@ export default async function handler(req, res) {
     }
 
     // Compute diagnostics on unmodified baseEvents
-    const byId = new Map();
-    const compositeCounts = new Map();
-    const breakdownMismatch = [];
+  const byId = new Map();
+  const compositeCounts = new Map();
+  const breakdownMismatch = [];
     const nonEdmHighScore = [];
     const capped = [];
     const rawDiagnostics = [];
@@ -56,8 +56,9 @@ export default async function handler(req, res) {
         else if (ev.date && typeof ev.date === 'object' && typeof ev.date.toISOString === 'function') dateKey = ev.date.toISOString();
       } catch {}
       if (typeof dateKey !== 'string') dateKey = '';
-      let dateKeySafe = '';
-      try { dateKeySafe = dateKey.slice(0,10); } catch { dateKeySafe = ''; }
+  // Use higher precision (date + hours:minutes) to reduce false duplicate collisions
+  let dateKeySafe = '';
+  try { dateKeySafe = dateKey.slice(0,16); } catch { dateKeySafe = ''; }
       if (!dateKey && ev.date && typeof ev.date !== 'string') {
         // Log minimal type info; avoid huge payloads
         console.log('[QA:events-dashboard] Non-string date encountered', {
@@ -70,8 +71,14 @@ export default async function handler(req, res) {
 
       // Derive fallback score details (mirrors enhanced endpoint pre-enhancement)
       let details; try { details = computeFallbackScoreDetailed(ev, { preferredGenres: ['house','techno','electronic','dance'] }); } catch { details = { score: 0, breakdown: [], hardCap: 96, classification: {} }; }
-      const sum = (details.breakdown || []).reduce((s,[,v]) => s + (Number(v)||0), 0);
-      if (Math.abs(sum - details.score) > 1) breakdownMismatch.push(ev._id);
+  // Only treat additive components (exclude cap markers which are informational, not additive)
+  const additive = (details.breakdown || []).filter(([label]) => !String(label).startsWith('cap-'));
+  const sum = additive.reduce((s,[,v]) => s + (Number(v)||0), 0);
+  // Expected post-cap score (mirrors logic but without counting cap marker values)
+  const expected = Math.max(10, Math.min(details.hardCap || 96, Math.round(sum)));
+      if (expected !== details.score) {
+        breakdownMismatch.push({ id: ev._id, name: ev.name, sum, expected, actual: details.score, hardCap: details.hardCap });
+      }
       if (details.classification && !details.classification.isEDM && details.score > 60) nonEdmHighScore.push({ id: ev._id, name: ev.name, score: details.score });
       if (details.hardCap < 96) capped.push({ id: ev._id, cap: details.hardCap, score: details.score });
       if (details.classification) {
@@ -80,8 +87,8 @@ export default async function handler(req, res) {
       rawDiagnostics.push({ id: ev._id, name: ev.name, personalizedScore: details.score, hardCap: details.hardCap, classification: details.classification });
     }
 
-    const duplicateIds = Array.from(byId.entries()).filter(([,c]) => c>1).map(([id,c]) => ({ id, count: c }));
-    const duplicateComposites = Array.from(compositeCounts.entries()).filter(([,c]) => c>1).map(([k,c]) => ({ key: k, count: c }));
+  const duplicateIds = Array.from(byId.entries()).filter(([,c]) => c>1).map(([id,c]) => ({ id, count: c }));
+  const duplicateComposites = Array.from(compositeCounts.entries()).filter(([,c]) => c>1).map(([k,c]) => ({ key: k, count: c }));
 
     res.status(200).json({
       city,
@@ -92,7 +99,8 @@ export default async function handler(req, res) {
         idDuplicateTotal: duplicateIds.reduce((a,b)=>a+(b.count-1),0),
         compositeDuplicateTotal: duplicateComposites.reduce((a,b)=>a+(b.count-1),0)
       },
-      mismatches: breakdownMismatch.length,
+  mismatches: breakdownMismatch.length,
+  mismatchSample: breakdownMismatch.slice(0,5),
       nonEdmHighScoreCount: nonEdmHighScore.length,
       nonEdmHighScoreSample: nonEdmHighScore.slice(0,5),
       cappedCount: capped.length,

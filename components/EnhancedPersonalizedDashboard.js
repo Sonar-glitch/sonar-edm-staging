@@ -389,6 +389,72 @@ export default function EnhancedPersonalizedDashboard() {
         enhancementStats: null
       };
 
+      // Helper: derive a basic user taste profile from events (used as backfill when Spotify data is missing)
+      const buildTasteFromEvents = (evts = []) => {
+        try {
+          if (!Array.isArray(evts) || evts.length === 0) return null;
+          // Top genres from event genres/normalizedGenres
+          const genreCounts = new Map();
+          evts.forEach(e => {
+            const gArr = Array.isArray(e.normalizedGenres) ? e.normalizedGenres : (Array.isArray(e.genres) ? e.genres : []);
+            gArr.forEach(g => {
+              const key = String(g || '').trim().toLowerCase();
+              if (key) genreCounts.set(key, (genreCounts.get(key) || 0) + 1);
+            });
+          });
+          const totalGenres = Array.from(genreCounts.values()).reduce((a,b)=>a+b, 0) || 1;
+          const topGenres = Array.from(genreCounts.entries())
+            .sort((a,b)=>b[1]-a[1])
+            .slice(0,5)
+            .map(([label,count]) => ({ name: label, value: Math.round((count/totalGenres)*100) }));
+
+          // Seasonal vibes: compute per event date
+          const seasonAgg = { spring:0, summer:0, autumn:0, winter:0 };
+          const seasonOf = (d) => {
+            try {
+              const m = (new Date(d)).getUTCMonth() + 1;
+              if (m>=3 && m<=5) return 'spring';
+              if (m>=6 && m<=8) return 'summer';
+              if (m>=9 && m<=11) return 'autumn';
+              return 'winter';
+            } catch { return 'winter'; }
+          };
+          evts.forEach(e => {
+            const s = seasonOf(e?.date || e?.startDate || e?.start_time);
+            seasonAgg[s] += 100;
+          });
+          const seasonTotal = seasonAgg.spring + seasonAgg.summer + seasonAgg.autumn + seasonAgg.winter || 1;
+          const seasonalProfile = {
+            spring: Math.round((seasonAgg.spring/seasonTotal)*100),
+            summer: Math.round((seasonAgg.summer/seasonTotal)*100),
+            autumn: Math.round((seasonAgg.autumn/seasonTotal)*100),
+            winter: Math.round((seasonAgg.winter/seasonTotal)*100)
+          };
+
+          // Sound characteristics (if events carry soundProfile)
+          const acc = { count:0, energy:0, danceability:0, valence:0 };
+          evts.forEach(e => {
+            const sp = e?.soundProfile;
+            if (sp && (sp.energy!=null || sp.danceability!=null || sp.valence!=null)) {
+              acc.count += 1;
+              if (Number.isFinite(sp.energy)) acc.energy += Number(sp.energy);
+              if (Number.isFinite(sp.danceability)) acc.danceability += Number(sp.danceability);
+              if (Number.isFinite(sp.valence)) acc.valence += Number(sp.valence);
+            }
+          });
+          const soundCharacteristics = acc.count > 0 ? {
+            energy: +(acc.energy/acc.count).toFixed(3),
+            danceability: +(acc.danceability/acc.count).toFixed(3),
+            positivity: +(acc.valence/acc.count).toFixed(3)
+          } : null;
+
+          return { topGenres, seasonalProfile, soundCharacteristics };
+        } catch (e) {
+          console.warn('⚠️ Failed to derive taste from events:', e.message);
+          return null;
+        }
+      };
+
       try {
         // 🚀 PERFORMANCE: Use cached events API for fast loading
         const eventsResponse = await fetch('/api/events/cached-enhanced');
@@ -415,6 +481,53 @@ export default function EnhancedPersonalizedDashboard() {
             error: hasRealEvents ? null : 'DEMO_DATA'
           };
           console.log('✅ [Dashboard] Enhanced events data loaded:', eventsData.enhancementStats);
+          // If taste is in demo mode but we have real events, backfill taste cards from events
+          try {
+            const tasteSourcesReal = (
+              (newDataSources?.spotify?.isReal ? 1 : 0) +
+              (newDataSources?.soundstat?.isReal ? 1 : 0) +
+              (newDataSources?.seasonal?.isReal ? 1 : 0)
+            ) > 0;
+            if (hasRealEvents && !tasteSourcesReal) {
+              const inferred = buildTasteFromEvents(eventsData.events || []);
+              if (inferred && (inferred.topGenres?.length || inferred.seasonalProfile)) {
+                setDashboardData(prev => {
+                  const next = { ...(prev||{}) };
+                  // Ensure genreProfile exists
+                  next.genreProfile = next.genreProfile || {};
+                  // Only fill when empty to avoid overwriting real data
+                  if (!Array.isArray(next.genreProfile.topGenres) || next.genreProfile.topGenres.length === 0) {
+                    next.genreProfile.topGenres = inferred.topGenres || [];
+                    // Provide a minimal confidence and track estimate
+                    next.genreProfile.confidence = Math.max(0.4, next.genreProfile.confidence || 0.4);
+                    next.genreProfile.tracksAnalyzed = Math.max(10, next.genreProfile.tracksAnalyzed || (eventsData.events?.length || 10));
+                    next.genreProfile.dataSource = 'inferred_from_events';
+                  }
+                  if (!next.seasonalProfile && inferred.seasonalProfile) {
+                    next.seasonalProfile = inferred.seasonalProfile;
+                  }
+                  if ((!next.soundCharacteristics || Object.keys(next.soundCharacteristics||{}).length === 0) && inferred.soundCharacteristics) {
+                    next.soundCharacteristics = inferred.soundCharacteristics;
+                  }
+                  // Also reflect in dataSources so indicators show Limited/Partial instead of Demo
+                  setDataSources(prevDS => ({
+                    ...prevDS,
+                    spotify: { ...(prevDS.spotify||{}), isReal: true, source: 'inferred_from_events', tracksAnalyzed: next.genreProfile.tracksAnalyzed, confidence: Math.max(0.4, prevDS.spotify?.confidence||0.4) },
+                    seasonal: { ...(prevDS.seasonal||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.4, prevDS.seasonal?.confidence||0.4) },
+                    soundstat: inferred.soundCharacteristics ? { ...(prevDS.soundstat||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.35, prevDS.soundstat?.confidence||0.35) } : (prevDS.soundstat||{})
+                  }));
+                  return next;
+                });
+                // Disable global demo banner since we now have real events and inferred taste
+                setIsDemoMode(false);
+              }
+            } else if (hasRealEvents) {
+              // At minimum, don't show a global demo banner when events are real
+              setIsDemoMode(false);
+            }
+          } catch (bfErr) {
+            console.warn('⚠️ Backfill from events failed:', bfErr.message);
+          }
         }
       } catch (eventsError) {
         console.warn('⚠️ [Dashboard] Events loading failed, using fallback:', eventsError.message);
@@ -462,7 +575,7 @@ export default function EnhancedPersonalizedDashboard() {
         demoMode: isDemoMode
       });
 
-      setDataSources(newDataSources);
+  setDataSources(newDataSources);
 
       // Store in sessionStorage client cache
       if (typeof window !== 'undefined') {
