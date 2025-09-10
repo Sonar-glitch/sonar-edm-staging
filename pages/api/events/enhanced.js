@@ -123,10 +123,15 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
 
   // EDM vs non-EDM classification using genres and common labels
-  const edmKeywords = ['electronic','edm','house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','melodic','hardstyle','psytrance','tech house','deep house','progressive house'];
-  const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae','world','bollywood','indian','pakistani','desi','sufi','qawwali','bhangra','punjabi','hindi','urdu','latin'];
+  // Use specific EDM subgenres; avoid generic 'electronic'/'dance' which cause false positives when co-tagged
+  const edmKeywords = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
+  const edmGeneric = ['edm','electronic','dance'];
+  const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae','world','bollywood','indian','pakistani','desi','sufi','qawwali','bhangra','punjabi','hindi','urdu','latin','alternative','singer-songwriter','punk','emo','grunge','soul','funk','gospel'];
   const genresLower = genres.map(g => String(g).toLowerCase());
-  const hasEDMGenre = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
+  const hasEDMGenreSpecific = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
+  const hasEDMGenreGeneric = genresLower.some(g => edmGeneric.some(k => g.includes(k)));
+  // If generic EDM terms appear with explicit non-EDM genres, don't count as EDM
+  const hasEDMGenre = hasEDMGenreSpecific || (hasEDMGenreGeneric && !genresLower.some(g => nonEdmKeywords.some(k => g.includes(k))));
   const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));
   let textEDMMatch = edmKeywords.some(k => full.includes(k))
     || ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
