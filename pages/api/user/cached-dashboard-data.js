@@ -692,24 +692,57 @@ export default async function handler(req, res) {
     } catch (queueErr) {
       console.warn('⚠️ Failed to queue profile rebuild request:', queueErr.message);
     }
+    // Derive a better immediate fallback from userProfiles.tasteProfile
+    const tfGenresRaw = Array.isArray(userProfile?.tasteProfile?.genres)
+      ? userProfile.tasteProfile.genres
+      : (Array.isArray(userProfile?.topGenres) ? userProfile.topGenres : (Array.isArray(userProfile?.genres) ? userProfile.genres : []));
+    // Normalize to { genre, weight }
+    const tfEnriched = (tfGenresRaw || []).slice(0, 10).map(g => {
+      const name = (g?.genre || g?.name || '').toString();
+      let weight = 1;
+      if (typeof g?.count === 'number') weight = g.count;
+      else if (typeof g?.weight === 'number') weight = g.weight > 1 ? g.weight : g.weight * 100;
+      else if (typeof g?.pct === 'number') weight = g.pct > 1 ? g.pct : g.pct * 100;
+      else if (typeof g?.score === 'number') weight = g.score;
+      return { genre: name, weight };
+    }).filter(x => !!x.genre);
+    const tfTotal = tfEnriched.reduce((a,b)=> a + (b.weight || 0), 0) || tfEnriched.length || 1;
+    const tfTopGenresWithPct = tfEnriched.slice(0, 5).map(x => ({ genre: x.genre, count: 0, pct: Math.round(((x.weight || 1) / tfTotal) * 100) }));
+    // Estimate sound from genres if no audio present
+    const tfAudioRaw = userProfile?.tasteProfile?.audioProfile || userProfile?.audioFeatures || userProfile?.soundCharacteristics || null;
+    const tfEstimated = (!tfAudioRaw || Object.keys(tfAudioRaw).length < 1) ? estimateAudioFromGenresForCache(tfEnriched) : null;
+    const tfConfidence = userProfile?.tasteProfile?.confidence?.score ? (userProfile.tasteProfile.confidence.score / 100) : 0.5;
+
     const fallback = {
       dataSources: {
-        spotify: { isReal: false, error: 'CACHE_MISS', lastFetch: null },
-        soundstat: { isReal: false, error: 'CACHE_MISS', lastFetch: null },
-        events: { isReal: true, error: null, lastFetch: new Date().toISOString() },
-        seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null }
+        spotify: { isReal: Array.isArray(tfTopGenresWithPct) && tfTopGenresWithPct.length > 0, error: (tfTopGenresWithPct.length > 0 ? null : 'CACHE_MISS'), lastFetch: null, source: 'user_profile' },
+        soundstat: { isReal: !!(tfAudioRaw && Object.keys(tfAudioRaw).length >= 1) || !!tfEstimated, error: (tfAudioRaw || tfEstimated) ? null : 'CACHE_MISS', lastFetch: null, source: (tfAudioRaw ? 'user_profile' : (tfEstimated ? 'estimated_from_genres' : 'none')) },
+        events: { isReal: true, error: null, lastFetch: new Date().toISOString(), source: 'live_api' },
+        seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null, source: 'user_profile' }
       },
       genreProfile: {
-        topGenres: userProfile.topGenres || userProfile.genres || [],
-        confidence: 0.5,
+        topGenres: tfTopGenresWithPct,
+        confidence: tfConfidence,
         dataSource: 'user_profile_fallback'
       },
-      soundCharacteristics: userProfile.audioFeatures || userProfile.soundCharacteristics || {
+      soundCharacteristics: tfAudioRaw ? {
+        energy: typeof tfAudioRaw.energy === 'number' ? tfAudioRaw.energy : 0.6,
+        danceability: typeof tfAudioRaw.danceability === 'number' ? tfAudioRaw.danceability : 0.6,
+        valence: typeof tfAudioRaw.valence === 'number' ? tfAudioRaw.valence : 0.6,
+        acousticness: typeof tfAudioRaw.acousticness === 'number' ? tfAudioRaw.acousticness : 0,
+        confidence: tfConfidence
+      } : (tfEstimated ? {
+        energy: tfEstimated.energy,
+        danceability: tfEstimated.danceability,
+        valence: tfEstimated.valence,
+        acousticness: tfEstimated.acousticness,
+        confidence: tfConfidence
+      } : {
         energy: 0.6,
         danceability: 0.6,
         valence: 0.6,
         confidence: 0.3
-      },
+      }),
       performance: {
         cacheAge: null,
         loadTime: 'fast_fallback',
