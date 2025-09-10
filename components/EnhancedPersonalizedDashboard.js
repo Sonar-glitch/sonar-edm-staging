@@ -432,20 +432,21 @@ export default function EnhancedPersonalizedDashboard() {
           };
 
           // Sound characteristics (if events carry soundProfile)
-          const acc = { count:0, energy:0, danceability:0, valence:0 };
+          const acc = { count: 0, energy: 0, danceability: 0, valence: 0 };
           evts.forEach(e => {
-            const sp = e?.soundProfile;
+            const sp = e.soundProfile || e.audioFeatures || e.soundCharacteristics;
             if (sp && (sp.energy!=null || sp.danceability!=null || sp.valence!=null)) {
               acc.count += 1;
-              if (Number.isFinite(sp.energy)) acc.energy += Number(sp.energy);
-              if (Number.isFinite(sp.danceability)) acc.danceability += Number(sp.danceability);
-              if (Number.isFinite(sp.valence)) acc.valence += Number(sp.valence);
+              if (Number.isFinite(Number(sp.energy))) acc.energy += Number(sp.energy);
+              if (Number.isFinite(Number(sp.danceability))) acc.danceability += Number(sp.danceability);
+              if (Number.isFinite(Number(sp.valence))) acc.valence += Number(sp.valence);
             }
           });
           const soundCharacteristics = acc.count > 0 ? {
             energy: +(acc.energy/acc.count).toFixed(3),
             danceability: +(acc.danceability/acc.count).toFixed(3),
-            positivity: +(acc.valence/acc.count).toFixed(3)
+            valence: +(acc.valence/acc.count).toFixed(3),
+            tracksAnalyzed: acc.count
           } : null;
 
           return { topGenres, seasonalProfile, soundCharacteristics };
@@ -455,122 +456,58 @@ export default function EnhancedPersonalizedDashboard() {
         }
       };
 
-      try {
-        // 🚀 PERFORMANCE: Use cached events API for fast loading
-        const eventsResponse = await fetch('/api/events/cached-enhanced');
-        if (eventsResponse.ok) {
-          eventsData = await eventsResponse.json();
-          
-          // 🎯 FIXED: Only mark as real if we actually have valid events data
-          const hasRealEvents = eventsData.events && eventsData.events.length > 0 && !eventsData.error;
-          
-          eventsSource = {
-            isReal: hasRealEvents,
-            lastFetch: eventsData.timestamp || new Date().toISOString(),
-            eventsFound: eventsData.events?.length || 0,
-            confidence: eventsData.enhancementStats?.enhancedEvents > 0 ? 0.9 : 0.5,
-            source: hasRealEvents ? 'enhanced_events_api' : 'demo_data',
-            timePeriod: hasRealEvents ? 'live_data' : 'static',
-            description: hasRealEvents ? 'real events with Spotify/Apple Music + Essentia analysis' : 'demo events for UI testing',
-            enhanced: eventsData.enhanced || false,
-            enhancementStats: eventsData.enhancementStats,
-            musicApiIntegration: eventsData.enhancementStats?.enhancedEvents > 0,
-            essentiaIntegration: true, // Essentia is integrated
-            location: userLocation?.city || 'Auto-detected',
-            vibeMatchFilter: eventFilters.vibeMatch || 50,
-            error: hasRealEvents ? null : 'DEMO_DATA'
-          };
-          console.log('✅ [Dashboard] Enhanced events data loaded:', eventsData.enhancementStats);
-          // If taste is in demo mode but we have real events, backfill taste cards from events
-          try {
-            const tasteSourcesReal = (
-              (newDataSources?.spotify?.isReal ? 1 : 0) +
-              (newDataSources?.soundstat?.isReal ? 1 : 0) +
-              (newDataSources?.seasonal?.isReal ? 1 : 0)
-            ) > 0;
-            if (hasRealEvents && !tasteSourcesReal) {
-              const inferred = buildTasteFromEvents(eventsData.events || []);
-              if (inferred && (inferred.topGenres?.length || inferred.seasonalProfile)) {
-                setDashboardData(prev => {
-                  const next = { ...(prev||{}) };
-                  // Ensure genreProfile exists
-                  next.genreProfile = next.genreProfile || {};
-                  // Only fill when empty to avoid overwriting real data
-                  if (!Array.isArray(next.genreProfile.topGenres) || next.genreProfile.topGenres.length === 0) {
-                    next.genreProfile.topGenres = inferred.topGenres || [];
-                    // Provide a minimal confidence and track estimate
-                    next.genreProfile.confidence = Math.max(0.4, next.genreProfile.confidence || 0.4);
-                    next.genreProfile.tracksAnalyzed = Math.max(10, next.genreProfile.tracksAnalyzed || (eventsData.events?.length || 10));
-                    next.genreProfile.dataSource = 'inferred_from_events';
-                  }
-                  if (!next.seasonalProfile && inferred.seasonalProfile) {
-                    next.seasonalProfile = inferred.seasonalProfile;
-                  }
-                  if ((!next.soundCharacteristics || Object.keys(next.soundCharacteristics||{}).length === 0) && inferred.soundCharacteristics) {
-                    next.soundCharacteristics = inferred.soundCharacteristics;
-                  }
-                  // Also reflect in dataSources so indicators show Limited/Partial instead of Demo
-                  setDataSources(prevDS => ({
-                    ...prevDS,
-                    spotify: { ...(prevDS.spotify||{}), isReal: true, source: 'inferred_from_events', tracksAnalyzed: next.genreProfile.tracksAnalyzed, confidence: Math.max(0.4, prevDS.spotify?.confidence||0.4) },
-                    seasonal: { ...(prevDS.seasonal||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.4, prevDS.seasonal?.confidence||0.4) },
-                    soundstat: inferred.soundCharacteristics ? { ...(prevDS.soundstat||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.35, prevDS.soundstat?.confidence||0.35) } : (prevDS.soundstat||{})
-                  }));
-                  return next;
-                });
-                // Disable global demo banner since we now have real events and inferred taste
-                setIsDemoMode(false);
-              }
-            } else if (hasRealEvents) {
-              // At minimum, don't show a global demo banner when events are real
-              setIsDemoMode(false);
-            }
-          } catch (bfErr) {
-            console.warn('⚠️ Backfill from events failed:', bfErr.message);
-          }
-        }
-      } catch (eventsError) {
-        console.warn('⚠️ [Dashboard] Events loading failed, using fallback:', eventsError.message);
-        eventsSource.error = `API_ERROR: ${eventsError.message}`;
-      }
+      // Skipping enhanced events fetch in this build; eventsSource remains default demo unless set elsewhere.
 
       // ENHANCED: Process data sources with detailed tracking - preserve API response flags
     // Upgrade isReal when we inferred taste from events or have seasonal profile present
     const inferredFromEvents = (tasteData.genreProfile?.dataSource === 'inferred_from_events');
     const hasSeasonalProfile = !!(tasteData.seasonalProfile && (Object.keys(tasteData.seasonalProfile).length >= 3));
     const newDataSources = {
-        spotify: {
-      isReal: isRealSpotifyData || inferredFromEvents,
-          lastFetch: tasteData.dataSources?.spotify?.lastFetch,
-      tracksAnalyzed: inferredTracksAnalyzed || (inferredFromEvents ? (tasteData.genreProfile?.tracksAnalyzed || (eventsSource.eventsFound || 10)) : 0),
-      confidence: tasteData.genreProfile?.confidence || ((isRealSpotifyData || inferredFromEvents) ? Math.min(1, ((inferredTracksAnalyzed || eventsSource.eventsFound || 10) / 100)) : 0),
-      source: tasteData.dataSources?.spotify?.source || ((isRealSpotifyData || inferredFromEvents) ? 'inferred_spotify_api' : 'cached_profile'),
-          timePeriod: 'cached',
-      description: (isRealSpotifyData || inferredFromEvents) ? 'Real Spotify listening profile (inferred)' : 'Cached Spotify profile',
-      error: (isRealSpotifyData || inferredFromEvents) ? null : tasteData.dataSources?.spotify?.error
-        },
-        soundstat: {
-      isReal: isRealSoundData || (inferredFromEvents && !!tasteData.soundCharacteristics),
-          lastFetch: tasteData.dataSources?.soundstat?.lastFetch,
-      tracksAnalyzed: sc.tracksAnalyzed || inferredTracksAnalyzed || (inferredFromEvents ? (eventsSource.eventsFound || 8) : 0),
-      confidence: sc.confidence || ((isRealSoundData || inferredFromEvents) ? 0.6 : 0),
-      source: tasteData.dataSources?.soundstat?.source || ((isRealSoundData || inferredFromEvents) ? 'inferred_audio_features' : 'cached_profile'),
-          timePeriod: 'cached',
-      description: (isRealSoundData || inferredFromEvents) ? 'Audio feature profile (inferred)' : 'Cached audio feature profile',
-      error: (isRealSoundData || inferredFromEvents) ? null : tasteData.dataSources?.soundstat?.error
-        },
-        events: eventsSource,
-        seasonal: {
-      isReal: isRealSeasonalData || hasSeasonalProfile,
-          lastFetch: tasteData.dataSources?.seasonal?.lastFetch,
-      tracksAnalyzed: tasteData.seasonalAnalysis?.metadata?.tracksAnalyzed || inferredTracksAnalyzed || (hasSeasonalProfile ? (eventsSource.eventsFound || 10) : 0),
-      confidence: tasteData.seasonalAnalysis?.metadata?.confidence || ((isRealSeasonalData || hasSeasonalProfile) ? 0.5 : 0),
-      source: tasteData.dataSources?.seasonal?.source || ((isRealSeasonalData || hasSeasonalProfile) ? 'inferred_seasonal_profile' : 'cached_profile'),
-          timePeriod: 'cached',
-      description: (isRealSeasonalData || hasSeasonalProfile) ? 'Seasonal listening pattern (inferred)' : 'Seasonal listening pattern',
-      error: (isRealSeasonalData || hasSeasonalProfile) ? null : tasteData.dataSources?.seasonal?.error
-        }
-      };
+      spotify: {
+        isReal: isRealSpotifyData || inferredFromEvents,
+        lastFetch: tasteData.dataSources?.spotify?.lastFetch,
+        tracksAnalyzed: inferredTracksAnalyzed || (inferredFromEvents ? (tasteData.genreProfile?.tracksAnalyzed || (eventsSource.eventsFound || 10)) : 0),
+        confidence: tasteData.genreProfile?.confidence || ((isRealSpotifyData || inferredFromEvents) ? Math.min(1, ((inferredTracksAnalyzed || eventsSource.eventsFound || 10) / 100)) : 0),
+        source: tasteData.dataSources?.spotify?.source || ((isRealSpotifyData || inferredFromEvents) ? 'inferred_spotify_api' : 'cached_profile'),
+        timePeriod: 'cached',
+        description: (isRealSpotifyData || inferredFromEvents) ? 'Real Spotify listening profile (inferred)' : 'Cached Spotify profile',
+        error: (isRealSpotifyData || inferredFromEvents) ? null : tasteData.dataSources?.spotify?.error,
+        // Diagnostics
+        pending: !!tasteData.genreProfile?.pending,
+        demoReason: tasteData.dataSources?.spotify?.demoReason,
+        errorDetails: tasteData.dataSources?.spotify?.errorDetails
+      },
+      soundstat: {
+        isReal: isRealSoundData || (inferredFromEvents && !!tasteData.soundCharacteristics),
+        lastFetch: tasteData.dataSources?.soundstat?.lastFetch,
+        tracksAnalyzed: sc.tracksAnalyzed || inferredTracksAnalyzed || (inferredFromEvents ? (eventsSource.eventsFound || 8) : 0),
+        confidence: sc.confidence || ((isRealSoundData || inferredFromEvents) ? 0.6 : 0),
+        source: tasteData.dataSources?.soundstat?.source || ((isRealSoundData || inferredFromEvents) ? 'inferred_audio_features' : 'cached_profile'),
+        timePeriod: 'cached',
+        description: (isRealSoundData || inferredFromEvents) ? 'Audio feature profile (inferred)' : 'Cached audio feature profile',
+        error: (isRealSoundData || inferredFromEvents) ? null : tasteData.dataSources?.soundstat?.error,
+        // Diagnostics
+        pending: !!tasteData.dataSources?.soundstat?.analysisStatus?.pending,
+        usedSource: tasteData.dataSources?.soundstat?.usedSource,
+        demoReason: tasteData.dataSources?.soundstat?.demoReason,
+        errorDetails: tasteData.dataSources?.soundstat?.errorDetails
+      },
+      events: eventsSource,
+      seasonal: {
+        isReal: isRealSeasonalData || hasSeasonalProfile,
+        lastFetch: tasteData.dataSources?.seasonal?.lastFetch,
+        tracksAnalyzed: tasteData.seasonalAnalysis?.metadata?.tracksAnalyzed || inferredTracksAnalyzed || (hasSeasonalProfile ? (eventsSource.eventsFound || 10) : 0),
+        confidence: tasteData.seasonalAnalysis?.metadata?.confidence || ((isRealSeasonalData || hasSeasonalProfile) ? 0.5 : 0),
+        source: tasteData.dataSources?.seasonal?.source || ((isRealSeasonalData || hasSeasonalProfile) ? 'inferred_seasonal_profile' : 'cached_profile'),
+        timePeriod: 'cached',
+        description: (isRealSeasonalData || hasSeasonalProfile) ? 'Seasonal listening pattern (inferred)' : 'Seasonal listening pattern',
+        error: (isRealSeasonalData || hasSeasonalProfile) ? null : tasteData.dataSources?.seasonal?.error,
+        // Diagnostics
+        pending: !!tasteData.seasonalAnalysis?.metadata?.pending,
+        demoReason: tasteData.dataSources?.seasonal?.demoReason,
+        errorDetails: tasteData.dataSources?.seasonal?.errorDetails
+      }
+    };
       console.log('[Dashboard] Data source real flags', {
         spotify: newDataSources.spotify.isReal,
         soundstat: newDataSources.soundstat.isReal,
@@ -863,6 +800,8 @@ export default function EnhancedPersonalizedDashboard() {
   if (source.fallbackReason) errorChain.push(`fallback: ${source.fallbackReason}`);
   if (source.apiError) errorChain.push(`apiError: ${source.apiError}`);
   if (source.networkError) errorChain.push(`network: ${source.networkError}`);
+  if (source.errorDetails) errorChain.push(`details: ${source.errorDetails}`);
+  if (source.demoReason) errorChain.push(`demo: ${source.demoReason}`);
   const errorSummary = errorChain.length ? `\nIssues: ${errorChain.join(' | ')}` : '';
     if (isReal) {
   if (sourceKey === 'events') {
@@ -881,7 +820,7 @@ export default function EnhancedPersonalizedDashboard() {
           }
         }
         
-        tooltipContent = `${label}${integrations}\n${source.eventsFound || 0} events found\nLocation: ${source.location || 'Unknown'}\nVibe Match: ${source.vibeMatchFilter || 50}%${statsText}\nLast updated: ${source.lastFetch ? new Date(source.lastFetch).toLocaleString() : 'Unknown'}`;
+  tooltipContent = `${label}${integrations}\n${source.eventsFound || 0} events found\nLocation: ${source.location || 'Unknown'}\nVibe Match: ${source.vibeMatchFilter || 50}%${statsText}\nLast updated: ${source.lastFetch ? new Date(source.lastFetch).toLocaleString() : 'Unknown'}${errorSummary}`;
       } else if (sourceKey === 'weeklyDeltas') {
         const completionPercent = tracksAnalyzed > 0 ? 100 : 0;
         const confidencePercent = Math.round(confidence * 100);
@@ -903,8 +842,8 @@ export default function EnhancedPersonalizedDashboard() {
       }
     } else {
       // Fallback/demo data tooltip
-      const errorCode = source.error || 'INSUFFICIENT_DATA';
-      const fallbackReason = source.fallbackReason || 'Not enough tracks for reliable analysis';
+  const errorCode = source.error || 'INSUFFICIENT_DATA';
+  const fallbackReason = source.errorDetails || source.demoReason || source.fallbackReason || 'Not enough tracks for reliable analysis';
       
       if (sourceKey === 'events') {
   tooltipContent = `${label}\nReason: ${fallbackReason}\nUsing demonstration events${errorSummary}\nNote: Real events require valid location and API access`;
