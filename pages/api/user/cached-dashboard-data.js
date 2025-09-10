@@ -697,7 +697,7 @@ export default async function handler(req, res) {
       ? userProfile.tasteProfile.genres
       : (Array.isArray(userProfile?.topGenres) ? userProfile.topGenres : (Array.isArray(userProfile?.genres) ? userProfile.genres : []));
     // Normalize to { genre, weight }
-    const tfEnriched = (tfGenresRaw || []).slice(0, 10).map(g => {
+  const tfEnriched = (tfGenresRaw || []).slice(0, 10).map(g => {
       const name = (g?.genre || g?.name || '').toString();
       let weight = 1;
       if (typeof g?.count === 'number') weight = g.count;
@@ -706,12 +706,20 @@ export default async function handler(req, res) {
       else if (typeof g?.score === 'number') weight = g.score;
       return { genre: name, weight };
     }).filter(x => !!x.genre);
-    const tfTotal = tfEnriched.reduce((a,b)=> a + (b.weight || 0), 0) || tfEnriched.length || 1;
-    const tfTopGenresWithPct = tfEnriched.slice(0, 5).map(x => ({ genre: x.genre, count: 0, pct: Math.round(((x.weight || 1) / tfTotal) * 100) }));
+  // Normalize over the Top 5 subset so the chart sums to ~100%
+  const tfTop5 = tfEnriched.slice(0, 5);
+  const tfTop5Total = tfTop5.reduce((a,b)=> a + (b.weight || 0), 0) || tfTop5.length || 1;
+  const tfTopGenresWithPct = tfTop5.map(x => ({ genre: x.genre, count: 0, pct: Math.round(((x.weight || 1) / tfTop5Total) * 100) }));
     // Estimate sound from genres if no audio present
     const tfAudioRaw = userProfile?.tasteProfile?.audioProfile || userProfile?.audioFeatures || userProfile?.soundCharacteristics || null;
     const tfEstimated = (!tfAudioRaw || Object.keys(tfAudioRaw).length < 1) ? estimateAudioFromGenresForCache(tfEnriched) : null;
     const tfConfidence = userProfile?.tasteProfile?.confidence?.score ? (userProfile.tasteProfile.confidence.score / 100) : 0.5;
+    const tfTracks = (
+      userProfile?.spotifyData?.topTracksCount ||
+      userProfile?.tracksAnalyzed ||
+      userProfile?.trackCount ||
+      (tfTop5.length > 0 ? Math.max(2, tfTop5.length * 2) : 0)
+    );
 
     const fallback = {
       dataSources: {
@@ -721,9 +729,10 @@ export default async function handler(req, res) {
         seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null, source: 'user_profile' }
       },
       genreProfile: {
-        topGenres: tfTopGenresWithPct,
+  topGenres: tfTopGenresWithPct,
         confidence: tfConfidence,
-        dataSource: 'user_profile_fallback'
+  dataSource: 'user_profile_fallback',
+  tracksAnalyzed: tfTracks
       },
       soundCharacteristics: tfAudioRaw ? {
         energy: typeof tfAudioRaw.energy === 'number' ? tfAudioRaw.energy : 0.6,
