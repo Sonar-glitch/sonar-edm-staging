@@ -2,7 +2,7 @@
 // Accepts user-submitted event suggestions for review (plausible deniability flow)
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
-import { connectToDatabase as sharedConnect } from '@/lib/mongodb';
+import { connectToDatabase as sharedConnect } from '../../../lib/mongodb';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
 

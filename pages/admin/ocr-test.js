@@ -1,6 +1,6 @@
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../api/auth/[...nextauth]';
-import { isAdmin } from '@/lib/admin';
+import { isAdmin } from '../../lib/admin';
 import { useState } from 'react';
 
 export async function getServerSideProps(ctx) {

@@ -1,7 +1,7 @@
 // Enhanced Events API with Spotify/Apple Music Integration
 // GET /api/events/enhanced - Returns events with rich music API data
 
-import { connectToDatabase } from '@/lib/mongodb';
+import { connectToDatabase } from '../../../lib/mongodb';
 
 // Enhanced Events API that integrates all improvements:
 // 1. Fixed frontend fallback

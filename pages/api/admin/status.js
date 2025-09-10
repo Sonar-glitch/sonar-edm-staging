@@ -1,6 +1,6 @@
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
-import { isAdmin } from '@/lib/admin';
+import { isAdmin } from '../../../lib/admin';
 
 export default async function handler(req, res) {
   const session = await getServerSession(req, res, authOptions);

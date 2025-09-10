@@ -5,7 +5,7 @@
 import { MongoClient } from 'mongodb';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]";
-import { connectToDatabase as sharedConnect } from "@/lib/mongodb";
+import { connectToDatabase as sharedConnect } from "../../../lib/mongodb";
 
 let cachedClient = null;
 // Use the same default DB name as the shared Mongo connector to avoid drift

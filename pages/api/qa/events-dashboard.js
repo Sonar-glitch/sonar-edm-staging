@@ -2,7 +2,7 @@
 // GET /api/qa/events-dashboard
 // Returns diagnostics on raw events before frontend dedup logic for proof & regression tracking.
 
-import { connectToDatabase } from '@/lib/mongodb';
+import { connectToDatabase } from '../../../lib/mongodb';
 // Correct relative path: from pages/api/qa -> pages/api/events
 import { computeFallbackScoreDetailed } from '../events/enhanced';
 

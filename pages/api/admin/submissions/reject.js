@@ -1,7 +1,7 @@
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../../auth/[...nextauth]';
-import { isAdmin } from '@/lib/admin';
-import { connectToDatabase as sharedConnect } from '@/lib/mongodb';
+import { isAdmin } from '../../../../lib/admin';
+import { connectToDatabase as sharedConnect } from '../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
