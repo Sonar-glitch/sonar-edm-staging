@@ -1303,7 +1303,7 @@ export default function EnhancedPersonalizedDashboard() {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
                       gap: '1rem',
                       marginBottom: '0.75rem'
                     }}
