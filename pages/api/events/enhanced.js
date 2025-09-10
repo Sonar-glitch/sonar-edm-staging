@@ -11,6 +11,14 @@ import { connectToDatabase } from '@/lib/mongodb';
 const musicApiService = require('../../../lib/musicApiService');
 const essentiaIntegration = require('../../../lib/essentiaIntegration');
 
+// Utility: parse loose boolean query values ("true", "1", "yes", etc.)
+function parseBool(v, def = false) {
+  if (typeof v === 'boolean') return v;
+  if (v == null) return def;
+  const s = String(v).trim().toLowerCase();
+  return ['true', '1', 'yes', 'y', 'on'].includes(s);
+}
+
 // Heuristic fallback scoring to ensure dynamic scores even with sparse data
 export function computeFallbackScore(event, userPrefs = {}) {
   // Keep public API returning a number, but enforce caps at the very end
@@ -194,6 +202,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
   const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
   let hardCap = 96; // default max
+  const isMixedGenre = hasEDMGenre && hasNonEDMGenre;
   // Preference-aware and generic penalties (tighten high non-EDM scores)
   if (!userAllowsNonEdm) {
     if (hasNonEDMGenre && !hasEDMGenre) {
@@ -204,8 +213,14 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       hardCap = Math.min(hardCap, 58); breakdown.push(['cap-unknown-genre', 58]);
       score -= 5; breakdown.push(['unknown-minor-penalty', -5]);
     }
+    // Mixed-genre (EDM + non-EDM) penalty and softer boost
+    if (isMixedGenre) {
+      score -= 12; breakdown.push(['mixed-genre-penalty', -12]);
+      hardCap = Math.min(hardCap, 85); breakdown.push(['cap-mixed-genre', 85]);
+    }
     if (hasEDMGenre || textEDMMatch) {
-      score += 6; breakdown.push(['edm-preference', 6]);
+      const boost = isMixedGenre ? 2 : 6;
+      score += boost; breakdown.push(['edm-preference', boost]);
     }
   } else {
     // Even if user allows non-EDM, mildly curb pure non-EDM dominating results
@@ -574,20 +589,23 @@ export default async function handler(req, res) {
     } catch {}
 
     // When enhancement is disabled or running in background mode, return fast without external API calls
-    if (enhance === 'false' || background === 'true') {
+    const enhanceB = parseBool(enhance, true);
+    const backgroundB = parseBool(background, false);
+    const edmFocusB = parseBool(edmFocus, true);
+
+    if (!enhanceB || backgroundB) {
       const minVibe = parseInt(vibeMatch) || 0;
       let filtered = withScores;
       // Apply edmFocus filtering here as well (was previously only in enhanced path)
       let edmFocusApplied = false;
-      if (String(edmFocus).toLowerCase() === 'true') {
-        const edmEventsAll = filtered.filter(e => e.classification?.isEDM);
+      if (edmFocusB) {
+        const edmOnly = filtered.filter(e => e.classification?.isEDM && !e.classification?.hasNonEDMGenre);
+        const mixedEdm = filtered.filter(e => e.classification?.isEDM && e.classification?.hasNonEDMGenre);
         const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
-        if (edmEventsAll.length > 0) {
-          // Always apply focus if we have any EDM: keep all EDM + top non-EDM above threshold
-          const nonEdmKeep = nonEdmAll
-            .filter(e => (e.personalizedScore || 0) >= 65) // stricter now
-            .slice(0, 5); // limit noise
-          filtered = [...edmEventsAll, ...nonEdmKeep];
+        if (edmOnly.length > 0) {
+          const mixedKeep = mixedEdm.filter(e => (e.personalizedScore || 0) >= 85).slice(0, 3);
+          const nonEdmKeep = nonEdmAll.filter(e => (e.personalizedScore || 0) >= 70).slice(0, 3);
+          filtered = [...edmOnly, ...mixedKeep, ...nonEdmKeep];
           edmFocusApplied = true;
         }
       }
@@ -658,7 +676,7 @@ export default async function handler(req, res) {
         city,
         classificationStats,
         userProfile: buildUserProfile(filtered),
-        edmFocusApplied: String(edmFocus).toLowerCase() === 'true',
+  edmFocusApplied,
         timestamp: new Date().toISOString()
       });
     }
@@ -876,14 +894,14 @@ export default async function handler(req, res) {
     let filtered = allEvents;
     // Optional EDM focus: if enabled and we have enough EDM events, filter out low-scoring non-EDM
     let edmFocusApplied = false;
-    if (String(edmFocus).toLowerCase() === 'true') {
-      const edmEventsAll = filtered.filter(e => e.classification?.isEDM);
+    if (parseBool(edmFocus, true)) {
+      const edmOnly = filtered.filter(e => e.classification?.isEDM && !e.classification?.hasNonEDMGenre);
+      const mixedEdm = filtered.filter(e => e.classification?.isEDM && e.classification?.hasNonEDMGenre);
       const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
-      if (edmEventsAll.length > 0) {
-        const nonEdmKeep = nonEdmAll
-          .filter(e => (e.personalizedScore || 0) >= 65)
-          .slice(0, 8);
-        filtered = [...edmEventsAll, ...nonEdmKeep];
+      if (edmOnly.length > 0) {
+        const mixedKeep = mixedEdm.filter(e => (e.personalizedScore || 0) >= 85).slice(0, 3);
+        const nonEdmKeep = nonEdmAll.filter(e => (e.personalizedScore || 0) >= 70).slice(0, 5);
+        filtered = [...edmOnly, ...mixedKeep, ...nonEdmKeep];
         edmFocusApplied = true;
       }
     }

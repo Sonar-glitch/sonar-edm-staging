@@ -1245,7 +1245,8 @@ export default function EnhancedPersonalizedDashboard() {
                 {typeof window !== 'undefined' && window.innerWidth <= 640 ? (
                   <div style={{display:'grid', gap:8}}>
                     {['energy','danceability','positivity'].map((k) => {
-                      const val = dashboardData?.soundCharacteristics?.[k];
+                      const isSoundReal = !!(dataSources?.soundstat?.isReal);
+                      const val = isSoundReal ? (dashboardData?.soundCharacteristics?.[k]) : 0;
                       const delta = getDeltaIndicator('soundCharacteristics', k);
                       return (
                         <div key={k} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
@@ -1264,7 +1265,7 @@ export default function EnhancedPersonalizedDashboard() {
                   </div>
                 ) : (
                   <SoundCharacteristics 
-                    data={dashboardData.soundCharacteristics}
+                    data={dataSources?.soundstat?.isReal ? dashboardData.soundCharacteristics : {}}
                     dataSource={dataSources.soundstat}
                     getDeltaIndicator={getDeltaIndicator}
                   />
