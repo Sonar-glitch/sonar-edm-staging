@@ -34,18 +34,26 @@ export default async function handler(req, res) {
     // Small grace window (15m) allows slightly expired data to still serve while refresh is queued
     const now = new Date();
     const graceWindow = new Date(Date.now() - 15 * 60 * 1000);
-    // Broader lookup: some documents may have stored email instead of userId or variant keys
+    // Broader lookup: support docs without expiresAt using profileBuiltAt freshness
     const cached = await db.collection('user_sound_profiles').findOne({
-        $and: [
-          { expiresAt: { $gt: graceWindow } },
-          { $or: [
+      $and: [
+        {
+          $or: [
+            { expiresAt: { $gt: graceWindow } },
+            { expiresAt: { $exists: false } },
+            { profileBuiltAt: { $gt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } } // 30d freshness fallback
+          ]
+        },
+        {
+          $or: [
             { userId },
             { userId: normalizedEmail },
             { email: normalizedEmail },
             { email: session.user.email }
-          ] }
-        ]
-      });
+          ]
+        }
+      ]
+    });
 
     if (cached) {
       console.log(`⚡ Cache hit for dashboard data: ${userId} (docId=${cached._id})`);
@@ -104,8 +112,16 @@ export default async function handler(req, res) {
   const topGenresArray = tgArr;
   // Relaxed gating: count presence of signals even if derivedTracks is low
   const hasGenreSignals = topGenresArray.length >= 3 || (topGenresArray.length > 0 && derivedTracks > 0);
-  const soundNumericKeys = !!cached.soundCharacteristics ? Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number') : [];
-  const hasSoundSignals = soundNumericKeys.length >= 3;
+  // Prefer soundCharacteristics, then soundPreferences (Essentia), then soundCharacteristicsSummary
+  const rawSound = (cached.soundCharacteristics && typeof cached.soundCharacteristics === 'object')
+    ? cached.soundCharacteristics
+    : (cached.soundPreferences && typeof cached.soundPreferences === 'object')
+      ? cached.soundPreferences
+      : (cached.soundCharacteristicsSummary && typeof cached.soundCharacteristicsSummary === 'object')
+        ? cached.soundCharacteristicsSummary
+        : null;
+  const soundNumericKeys = rawSound ? Object.keys(rawSound).filter(k => typeof rawSound[k] === 'number') : [];
+  const hasSoundSignals = soundNumericKeys.filter(k => ['energy','danceability','valence','acousticness','acoustic'].includes(k)).length >= 3;
   const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && (hasRealData || hasGenreSignals));
   const soundReal = hasSoundSignals; // do not require hasRealData strictly
   const spotifyReal = hasGenreSignals; // presence of genres indicates real signals
@@ -133,7 +149,8 @@ export default async function handler(req, res) {
           ...baseSource,
             isReal: soundReal,
             error: soundReal ? null : 'NO_SOUND_CHARACTERISTICS',
-            demoReason: soundReal ? null : demoReason
+            demoReason: soundReal ? null : demoReason,
+            usedSource: rawSound ? (cached.soundCharacteristics ? 'soundCharacteristics' : (cached.soundPreferences ? 'soundPreferences' : (cached.soundCharacteristicsSummary ? 'soundCharacteristicsSummary' : 'none'))) : 'none'
         },
         events: {
           isReal: true,
@@ -171,6 +188,15 @@ export default async function handler(req, res) {
         placeholdersUsed.topTracks = topTracks.length > 0;
       }
 
+      // Normalize a concrete soundCharacteristics payload for the dashboard
+      const normalizedSound = rawSound ? {
+        energy: typeof rawSound.energy === 'number' ? rawSound.energy : (typeof rawSound.energy === 'string' ? +rawSound.energy : 0),
+        danceability: typeof rawSound.danceability === 'number' ? rawSound.danceability : 0,
+        valence: typeof rawSound.valence === 'number' ? rawSound.valence : 0,
+        acousticness: typeof rawSound.acousticness === 'number' ? rawSound.acousticness : (typeof rawSound.acoustic === 'number' ? rawSound.acoustic : 0),
+        confidence: effectiveConfidence
+      } : null;
+
       const dashboardData = {
         demoMode: aggregatedDemo,
         realDataReason,
@@ -185,7 +211,7 @@ export default async function handler(req, res) {
           pending: !hasRealData
         },
 
-        soundCharacteristics: cached.soundCharacteristics || {
+        soundCharacteristics: normalizedSound || {
           energy: 0.6,
           danceability: 0.6,
           valence: 0.6,
@@ -248,7 +274,8 @@ export default async function handler(req, res) {
           seasonalReal: dataSourcesAggregate.seasonal.isReal,
           placeholdersUsed,
           MIN_REAL_TRACKS,
-          realDataReason
+          realDataReason,
+          soundFieldUsed: dataSourcesAggregate.soundstat.usedSource
         };
       }
   return res.status(200).json(dashboardData);
