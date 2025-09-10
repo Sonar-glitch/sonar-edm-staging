@@ -246,11 +246,14 @@ export default async function handler(req, res) {
         }
       } catch {}
 
-      // If Essentia baseline missing, try to estimate sound characteristics from top genres
+      // If Essentia baseline is missing OR raw sound fields are effectively empty, estimate from top genres
       let estimatedSoundFromGenres = null;
       try {
-        if (!cached.soundPreferences) {
-          const tgForEstimate = Array.isArray(tgArr) ? tgArr.slice(0, 10) : [];
+        const tgForEstimate = Array.isArray(tgArr) ? tgArr.slice(0, 10) : [];
+        const rawNumericKeys = rawSound ? Object.keys(rawSound).filter(k => typeof rawSound[k] === 'number') : [];
+        const rawHasSignals = rawNumericKeys.filter(k => ['energy','danceability','valence','acousticness','acoustic'].includes(k)).length >= 3;
+        const rawAllZeros = rawHasSignals && rawNumericKeys.every(k => (rawSound[k] || 0) === 0);
+        if (!cached.soundPreferences || !rawHasSignals || rawAllZeros) {
           estimatedSoundFromGenres = estimateAudioFromGenresForCache(tgForEstimate);
         }
       } catch {}
@@ -313,49 +316,75 @@ export default async function handler(req, res) {
       }
 
       // Normalize a concrete soundCharacteristics payload for the dashboard
-      const normalizedSound = rawSound ? {
-        energy: typeof rawSound.energy === 'number' ? rawSound.energy : (typeof rawSound.energy === 'string' ? +rawSound.energy : 0),
-        danceability: typeof rawSound.danceability === 'number' ? rawSound.danceability : 0,
-        valence: typeof rawSound.valence === 'number' ? rawSound.valence : 0,
-        acousticness: typeof rawSound.acousticness === 'number' ? rawSound.acousticness : (typeof rawSound.acoustic === 'number' ? rawSound.acoustic : 0),
-        confidence: effectiveConfidence,
-        lastFetch: rawSound.lastFetch || cached.profileBuiltAt || cached.createdAt
-      } : (estimatedSoundFromGenres ? {
-        energy: estimatedSoundFromGenres.energy,
-        danceability: estimatedSoundFromGenres.danceability,
-        valence: estimatedSoundFromGenres.valence,
-        acousticness: estimatedSoundFromGenres.acousticness,
-        confidence: effectiveConfidence,
-        lastFetch: cached.profileBuiltAt || cached.createdAt
-      } : null);
+      // Prefer rawSound only when it carries meaningful non-zero signals; otherwise use genre-based estimate
+      let normalizedSound = null;
+      const rawNumericKeys2 = rawSound ? Object.keys(rawSound).filter(k => typeof rawSound[k] === 'number') : [];
+      const rawHasSignals2 = rawNumericKeys2.filter(k => ['energy','danceability','valence','acousticness','acoustic'].includes(k)).length >= 3;
+      const rawAllZeros2 = rawHasSignals2 && rawNumericKeys2.every(k => (rawSound[k] || 0) === 0);
+      if (rawSound && rawHasSignals2 && !rawAllZeros2) {
+        normalizedSound = {
+          energy: typeof rawSound.energy === 'number' ? rawSound.energy : (typeof rawSound.energy === 'string' ? +rawSound.energy : 0),
+          danceability: typeof rawSound.danceability === 'number' ? rawSound.danceability : 0,
+          valence: typeof rawSound.valence === 'number' ? rawSound.valence : 0,
+          acousticness: typeof rawSound.acousticness === 'number' ? rawSound.acousticness : (typeof rawSound.acoustic === 'number' ? rawSound.acoustic : 0),
+          confidence: effectiveConfidence,
+          lastFetch: rawSound.lastFetch || cached.profileBuiltAt || cached.createdAt
+        };
+      } else if (estimatedSoundFromGenres) {
+        normalizedSound = {
+          energy: estimatedSoundFromGenres.energy,
+          danceability: estimatedSoundFromGenres.danceability,
+          valence: estimatedSoundFromGenres.valence,
+          acousticness: estimatedSoundFromGenres.acousticness,
+          confidence: effectiveConfidence,
+          lastFetch: cached.profileBuiltAt || cached.createdAt
+        };
+      }
 
       // Compute genre percentages for UI (Top 5)
-  const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+      const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
       // Prefer explicit counts when available; otherwise derive weights from pct/weight/score and normalize
-      const hasAnyCounts = tg.some(g => typeof g.count === 'number' && g.count > 0);
-  let total = 0;
-  // Focus normalization on the actual Top 5 to avoid the uniform 10% look when many low-signal items exist
-  const topSubset = tg.slice(0, 5);
-  const enriched = topSubset.map(g => {
+      let total = 0;
+      const topSubset = tg.slice(0, 5);
+      let fallbackOnlyCount = 0;
+      const enriched = topSubset.map(g => {
         const count = typeof g.count === 'number' && g.count > 0 ? g.count : undefined;
-        // Derive a fallback weight if no count
         let weight = count;
         if (weight == null) {
           if (typeof g.pct === 'number') weight = g.pct > 1 ? g.pct : g.pct * 100;
           else if (typeof g.weight === 'number') weight = g.weight > 1 ? g.weight : g.weight * 100;
           else if (typeof g.score === 'number') weight = g.score;
-          else weight = 1; // last resort uniform weight
+          else { weight = 1; fallbackOnlyCount++; }
         }
         total += weight;
         return { genre: g.genre || g.name || 'Genre', count: count ?? 0, weight };
       });
-      // Avoid divide-by-zero and uniform 10% look; if all weights equal, keep as-is but still compute percentages
-  const denom = total > 0 ? total : enriched.length || 1;
-      const topGenresWithPct = enriched.map(g => ({
-        genre: g.genre,
-        count: g.count,
-        pct: Math.round((g.weight / denom) * 100)
-      }));
+      // If all five entries used uniform fallback, try to derive a better distribution from userProfiles.tasteProfile.genres
+      let topGenresWithPct;
+      if (enriched.length === 5 && fallbackOnlyCount === enriched.length) {
+        try {
+          const userProf = await db.collection('userProfiles').findOne({
+            $or: [ { email: normalizedEmail }, { userId }, { userId: normalizedEmail } ]
+          }, { projection: { 'tasteProfile.genres': 1 } });
+          const tf = userProf?.tasteProfile?.genres || [];
+          const tfTop = tf.slice(0, 5).map(x => ({
+            genre: x.genre || x.name || 'Genre',
+            weight: (typeof x.weight === 'number') ? (x.weight > 1 ? x.weight : x.weight * 100) : (typeof x.pct === 'number' ? (x.pct > 1 ? x.pct : x.pct * 100) : 1)
+          }));
+          const tfTotal = tfTop.reduce((a,b)=> a + (b.weight || 0), 0) || tfTop.length || 1;
+          topGenresWithPct = tfTop.map(x => ({ genre: x.genre, count: 0, pct: Math.round((x.weight / tfTotal) * 100) }));
+        } catch {
+          // fallback to uniform calculation below
+        }
+      }
+      if (!topGenresWithPct) {
+        const denom = total > 0 ? total : enriched.length || 1;
+        topGenresWithPct = enriched.map(g => ({
+          genre: g.genre,
+          count: g.count,
+          pct: Math.round((g.weight / denom) * 100)
+        }));
+      }
 
   const dashboardData = {
         demoMode: aggregatedDemo,
