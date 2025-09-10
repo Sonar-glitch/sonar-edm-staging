@@ -55,7 +55,7 @@ export default async function handler(req, res) {
       ]
     });
 
-    if (cached) {
+  if (cached) {
       console.log(`⚡ Cache hit for dashboard data: ${userId} (docId=${cached._id})`);
 
       // Derive tracks analyzed robustly (explicit field OR derived from genre metrics)
@@ -138,19 +138,83 @@ export default async function handler(req, res) {
         }
       } : {};
 
+      // Decide if Essentia baseline is missing and should be queued
+      let essBuildQueued = false;
+      const essMissing = !cached.soundPreferences;
+      const essQueueReason = essMissing ? 'ESSENTIA_MISSING_BASELINE' : null;
+
+      // Opportunistically queue Essentia build when baseline missing (throttled by last request time)
+      try {
+        if (essMissing && session.accessToken) {
+          const throttleSince = new Date(Date.now() - 6 * 60 * 60 * 1000); // 6h throttle
+          const existingReq = await db.collection('profile_rebuild_requests').findOne({ userId, reason: essQueueReason, requestedAt: { $gte: throttleSince } });
+          if (!existingReq) {
+            await db.collection('profile_rebuild_requests').updateOne(
+              { userId, reason: essQueueReason },
+              { $set: { userId, reason: essQueueReason, requestedAt: new Date() } },
+              { upsert: true }
+            );
+            essBuildQueued = true;
+            (async () => {
+              try {
+                const topTracksResp = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', {
+                  headers: { 'Authorization': `Bearer ${session.accessToken}` }
+                });
+                if (!topTracksResp.ok) return;
+                const topTracksData = await topTracksResp.json();
+                if (!topTracksData.items?.length) return;
+                const fetchMod = await import('node-fetch');
+                const nfetch = fetchMod.default || fetchMod;
+                const ESSENTIA_SERVICE_URL = process.env.ESSENTIA_SERVICE_URL || 'https://tiko-essentia-audio-service-2eff1b2af167.herokuapp.com';
+                const essResp = await nfetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ userId, recentTracks: topTracksData.items, maxTracks: 20 }),
+                  timeout: 120000
+                });
+                if (!essResp.ok) return;
+                const essProfile = await essResp.json();
+                if (!essProfile.success) return;
+                await db.collection('user_sound_profiles').updateOne(
+                  { $or: [ { userId }, { email: normalizedEmail } ] },
+                  {
+                    $set: {
+                      soundPreferences: essProfile.soundPreferences || null,
+                      soundCharacteristicsSummary: essProfile.soundPreferences ? {
+                        energy: essProfile.soundPreferences.energy || 0,
+                        danceability: essProfile.soundPreferences.danceability || 0,
+                        valence: essProfile.soundPreferences.valence || 0,
+                        acousticness: essProfile.soundPreferences.acousticness || 0,
+                        tracksAnalyzed: essProfile.trackCount || 0,
+                        lastFetch: new Date()
+                      } : null,
+                      profileBuiltAt: new Date(),
+                      sourceType: 'essentia_ml_6_month_top_tracks'
+                    }
+                  },
+                  { upsert: true }
+                );
+              } catch {}
+            })();
+          }
+        }
+      } catch {}
+
       const dataSourcesAggregate = {
         spotify: {
           ...baseSource,
             isReal: spotifyReal,
             error: spotifyReal ? null : 'NO_SPOTIFY_GENRES',
-            demoReason: spotifyReal ? null : demoReason
+            demoReason: spotifyReal ? null : demoReason,
+            errorDetails: spotifyReal ? null : 'No top genres detected from Spotify cache.'
         },
         soundstat: {
           ...baseSource,
             isReal: soundReal,
             error: soundReal ? null : 'NO_SOUND_CHARACTERISTICS',
             demoReason: soundReal ? null : demoReason,
-            usedSource: rawSound ? (cached.soundCharacteristics ? 'soundCharacteristics' : (cached.soundPreferences ? 'soundPreferences' : (cached.soundCharacteristicsSummary ? 'soundCharacteristicsSummary' : 'none'))) : 'none'
+            usedSource: rawSound ? (cached.soundCharacteristics ? 'soundCharacteristics' : (cached.soundPreferences ? 'soundPreferences' : (cached.soundCharacteristicsSummary ? 'soundCharacteristicsSummary' : 'none'))) : 'none',
+            errorDetails: soundReal ? null : (essMissing ? `Essentia baseline missing (user_sound_profiles.soundPreferences not found). Queued background build: ${essBuildQueued}` : 'Sound fields not present in cache.')
         },
         events: {
           isReal: true,
@@ -162,7 +226,8 @@ export default async function handler(req, res) {
           ...baseSource,
             isReal: seasonalReal,
             error: seasonalReal ? null : 'NO_SEASONAL_PROFILE',
-            demoReason: seasonalReal ? null : demoReason
+            demoReason: seasonalReal ? null : demoReason,
+            errorDetails: seasonalReal ? null : 'No seasonalProfile found in cache.'
         },
         ...weeklyDeltasSource
       };
@@ -207,7 +272,7 @@ export default async function handler(req, res) {
         pct: +(((typeof g.count === 'number' ? g.count : 1) / totalCounts) * 100).toFixed(0)
       }));
 
-      const dashboardData = {
+  const dashboardData = {
         demoMode: aggregatedDemo,
         realDataReason,
         dataSources: dataSourcesAggregate,
@@ -285,7 +350,9 @@ export default async function handler(req, res) {
           placeholdersUsed,
           MIN_REAL_TRACKS,
           realDataReason,
-          soundFieldUsed: dataSourcesAggregate.soundstat.usedSource
+          soundFieldUsed: dataSourcesAggregate.soundstat.usedSource,
+          essMissing,
+          essBuildQueued
         };
       }
   return res.status(200).json(dashboardData);
