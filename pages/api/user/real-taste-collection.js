@@ -8,7 +8,9 @@ import { authOptions } from "../auth/[...nextauth]";
 import { connectToDatabase as sharedConnect } from "@/lib/mongodb";
 
 let cachedClient = null;
-const DB_NAME = process.env.MONGODB_DB || 'test';
+// Use the same default DB name as the shared Mongo connector to avoid drift
+// Heroku env sets MONGODB_DB; fallback should be the production DB, not 'test'
+const DB_NAME = process.env.MONGODB_DB || 'sonar_edm';
 
 async function connectToDatabase() {
   // Prefer shared connector to ensure identical DB/driver options

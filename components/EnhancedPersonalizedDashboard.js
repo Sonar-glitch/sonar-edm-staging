@@ -246,13 +246,57 @@ export default function EnhancedPersonalizedDashboard() {
               if (Date.now() - cachedObj._ts < 5 * 60 * 1000 && cachedObj.payload) {
                 console.log('⚡ Using client cached dashboard payload');
                 setDashboardData(cachedObj.payload);
-                // Re-run real data detection quickly
+                // Hydrate dataSources from cached payload and normalize so tooltips don't show mock/static defaults
                 const p = cachedObj.payload;
+                try {
+                  const dsIn = p.dataSources || {};
+                  const genreArr = Array.isArray(p.genreProfile?.topGenres) ? p.genreProfile.topGenres : [];
+                  const sc = p.soundCharacteristics || {};
+                  const seasonalGenres = p.seasonalAnalysis?.genres || {};
+                  let inferredTracks = p.genreProfile?.tracksAnalyzed || sc.tracksAnalyzed || genreArr.reduce((a,g)=> a + (typeof g.count==='number'?g.count:0),0) || 0;
+                  if (!inferredTracks && genreArr.length > 0) {
+                    const withAltSignals = genreArr.filter(g => (
+                      typeof g.weight === 'number' || typeof g.pct === 'number' || typeof g.score === 'number' ||
+                      typeof g.plays === 'number' || typeof g.listens === 'number' || (typeof g.count === 'number' && g.count > 0)
+                    )).length;
+                    inferredTracks = Math.max(2, withAltSignals || genreArr.length);
+                  }
+          const normalizedDS = {
+                    spotify: {
+                      ...(dsIn.spotify || {}),
+                      isReal: (dsIn.spotify?.isReal !== undefined) ? dsIn.spotify.isReal : (genreArr.length > 0 && inferredTracks > 0),
+                      tracksAnalyzed: dsIn.spotify?.tracksAnalyzed || inferredTracks,
+            confidence: (dsIn.spotify?.confidence != null) ? dsIn.spotify.confidence : (p.genreProfile?.confidence ?? Math.min(1, inferredTracks / 100)),
+            error: (dsIn.spotify?.isReal || (genreArr.length > 0 && inferredTracks > 0)) ? null : (dsIn.spotify?.error || null)
+                    },
+                    soundstat: {
+                      ...(dsIn.soundstat || {}),
+                      isReal: (dsIn.soundstat?.isReal !== undefined) ? dsIn.soundstat.isReal : (Object.keys(sc).filter(k => typeof sc[k] === 'number').length >= 3 && inferredTracks > 0),
+                      tracksAnalyzed: dsIn.soundstat?.tracksAnalyzed || inferredTracks,
+            confidence: (dsIn.soundstat?.confidence != null) ? dsIn.soundstat.confidence : (sc.confidence ?? Math.min(1, inferredTracks / 100)),
+                      error: (dsIn.soundstat?.isReal || (Object.keys(sc).filter(k => typeof sc[k] === 'number').length >= 3)) ? null : (dsIn.soundstat?.error || null)
+                    },
+                    seasonal: {
+                      ...(dsIn.seasonal || {}),
+                      isReal: (dsIn.seasonal?.isReal !== undefined) ? dsIn.seasonal.isReal : (Object.keys(seasonalGenres).length >= 2 && inferredTracks > 0),
+                      tracksAnalyzed: dsIn.seasonal?.tracksAnalyzed || inferredTracks,
+            confidence: (dsIn.seasonal?.confidence != null) ? dsIn.seasonal.confidence : (p.seasonalAnalysis?.metadata?.confidence ?? Math.min(1, inferredTracks / 100)),
+                      error: (dsIn.seasonal?.isReal || (Object.keys(seasonalGenres).length >= 2)) ? null : (dsIn.seasonal?.error || null)
+                    },
+                    weeklyDeltas: dsIn.weeklyDeltas || undefined
+                  };
+                  setDataSources(prev => ({ ...prev, ...normalizedDS }));
+                } catch (e) {
+                  console.warn('Client cache: failed to hydrate dataSources', e.message);
+                }
+                // Re-run real data detection quickly
+                
+                const p2 = p; // alias for continuity
                 const isRealSpotifyData = p.dataSources?.spotify?.isReal === true;
                 const isRealSoundData = p.dataSources?.soundstat?.isReal === true;
                 const isRealSeasonalData = p.dataSources?.seasonal?.isReal === true;
-                const hasGenres = Array.isArray(p.genreProfile?.topGenres) && p.genreProfile.topGenres.length > 0;
-                const tracksAnalyzed = p.genreProfile?.tracksAnalyzed || p.soundCharacteristics?.tracksAnalyzed || 0;
+                const hasGenres = Array.isArray(p2.genreProfile?.topGenres) && p2.genreProfile.topGenres.length > 0;
+                const tracksAnalyzed = p2.genreProfile?.tracksAnalyzed || p2.soundCharacteristics?.tracksAnalyzed || 0;
                 const realSourcesCount = [isRealSpotifyData, isRealSoundData, isRealSeasonalData].filter(Boolean).length;
                 const allSourcesNonReal = realSourcesCount === 0;
                 if (!(allSourcesNonReal && (!hasGenres || tracksAnalyzed === 0))) {
