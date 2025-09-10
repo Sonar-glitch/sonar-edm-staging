@@ -717,12 +717,41 @@ export default function EnhancedPersonalizedDashboard() {
     const source = dataSources[sourceKey];
     if (!source) return null;
 
-    // Determine base metrics early
+    // Determine base metrics early (local copies)
     let tracksAnalyzed = source.tracksAnalyzed || 0;
-    const pending = source.analysisStatus?.pending || source.pending;
+    let pending = source.analysisStatus?.pending || source.pending;
+    let sourceIsReal = !!source.isReal;
+
+    // Heuristic: promote to real when content is clearly present even if flags are stale
+    try {
+      if (sourceKey === 'spotify') {
+        const tg = Array.isArray(dashboardData?.genreProfile?.topGenres) ? dashboardData.genreProfile.topGenres : [];
+        if ((!sourceIsReal || pending) && tg.length >= 3) {
+          sourceIsReal = true;
+          pending = false;
+          if (!tracksAnalyzed) tracksAnalyzed = Math.max(10, tg.length * 2);
+        }
+      } else if (sourceKey === 'soundstat') {
+        const sc = dashboardData?.soundCharacteristics || {};
+        const numericSC = Object.keys(sc).filter(k => typeof sc[k] === 'number');
+        if ((!sourceIsReal || pending) && numericSC.length >= 3) {
+          sourceIsReal = true;
+          pending = false;
+          if (!tracksAnalyzed) tracksAnalyzed = 10;
+        }
+      } else if (sourceKey === 'seasonal') {
+        const seasonsMap = (dashboardData?.seasonalAnalysis?.genres) || (dashboardData?.seasonalProfile?.profile) || (dashboardData?.seasonalProfile) || {};
+        const seasonKeys = Object.keys(seasonsMap).filter(k => ['spring','summer','autumn','fall','winter'].includes(String(k).toLowerCase()));
+        if ((!sourceIsReal || pending) && seasonKeys.length >= 2) {
+          sourceIsReal = true;
+          pending = false;
+          if (!tracksAnalyzed) tracksAnalyzed = 10;
+        }
+      }
+    } catch {}
 
     // NEW: Global demo eligibility only applies to taste-related sources when there is zero real data
-    const globalDemoEligible = isDemoMode && ['spotify','soundstat','seasonal','weeklyDeltas'].includes(sourceKey) && (tracksAnalyzed === 0) && !source.isReal;
+  const globalDemoEligible = isDemoMode && ['spotify','soundstat','seasonal','weeklyDeltas'].includes(sourceKey) && (tracksAnalyzed === 0) && !sourceIsReal;
 
     // 🎯 COMPREHENSIVE DATA QUALITY ASSESSMENT (per-source)
   let isReal = false;
@@ -731,7 +760,7 @@ export default function EnhancedPersonalizedDashboard() {
     
     // For real data assessment, check source.isReal flag first
   // If API marked this as real, respect it; we'll show Limited/Partial labels below when counts are low
-  if (!source.isReal) {
+  if (!sourceIsReal) {
       if (tracksAnalyzed > 0 && !pending) {
         // Some payloads don't set isReal but do include analyzed counts
         isReal = true;
@@ -742,7 +771,7 @@ export default function EnhancedPersonalizedDashboard() {
       }
   } else if (sourceKey === 'spotify') {
       // Spotify section: Based on actual artists/tracks analyzed
-      const artistsAnalyzed = source.tracksAnalyzed || 0;
+  const artistsAnalyzed = tracksAnalyzed || 0;
       confidence = source.confidence || 0;
       
       if (pending) {
@@ -1150,7 +1179,7 @@ export default function EnhancedPersonalizedDashboard() {
                   </div>
                 ) : (
                   <Top5GenresSpiderChart 
-                    data={dashboardData.genreProfile?.topGenres?.length ? dashboardData.genreProfile : (dashboardData.genreProfile || [])}
+                    data={dashboardData?.genreProfile?.topGenres || []}
                     dataSource={dataSources.spotify}
                     getDeltaIndicator={getDeltaIndicator}
                   />
