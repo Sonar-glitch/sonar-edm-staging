@@ -5,22 +5,29 @@
 import { MongoClient } from 'mongodb';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]";
+import { connectToDatabase as sharedConnect } from "@/lib/mongodb";
 
 let cachedClient = null;
-const DB_NAME = process.env.MONGODB_DB || 'test';
+const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
 async function connectToDatabase() {
-  if (cachedClient) {
-    return cachedClient;
+  // Prefer shared connector to ensure identical DB/driver options
+  try {
+    const { client } = await sharedConnect();
+    cachedClient = client;
+    return client;
+  } catch (e) {
+    // Fallback: direct client
+    if (cachedClient) return cachedClient;
+    const mongoUri = process.env.MONGODB_URI;
+    if (!mongoUri) {
+      throw new Error('MONGODB_URI missing');
+    }
+    const client = new MongoClient(mongoUri);
+    await client.connect();
+    cachedClient = client;
+    return client;
   }
-  const mongoUri = process.env.MONGODB_URI;
-  if (!mongoUri) {
-    throw new Error('MONGODB_URI missing');
-  }
-  const client = new MongoClient(mongoUri);
-  await client.connect();
-  cachedClient = client;
-  return client;
 }
 
 // Real Spotify API calls

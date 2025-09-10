@@ -18,7 +18,7 @@ export default async function handler(req, res) {
   } catch (innerErr) {
     // Fallback to network POST (should rarely be needed)
     try {
-      const proto = (req.headers['x-forwarded-proto'] || 'https');
+      const proto = (req.headers['x-forwarded-proto'] || (req.headers.host?.includes('localhost') ? 'http' : 'https'));
       const host = req.headers['x-forwarded-host'] || req.headers.host;
       const baseUrl = `${proto}://${host}`;
       const target = `${baseUrl}/api/user/real-taste-collection`;
@@ -29,7 +29,17 @@ export default async function handler(req, res) {
       });
       const text = await r.text();
       let json; try { json = JSON.parse(text); } catch { json = { raw: text }; }
-      return res.status(r.status).json(json);
+      if (r.ok) return res.status(r.status).json(json);
+      // If real collector failed (e.g., no Spotify), attempt materialization from userProfiles
+      const materializeUrl = `${baseUrl}/api/user/materialize-sound-cache`;
+      const m = await fetch(materializeUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cookie': req.headers.cookie || '' },
+        body: JSON.stringify({ reason: 'fallback-materialize' })
+      });
+      const mText = await m.text();
+      let mJson; try { mJson = JSON.parse(mText); } catch { mJson = { raw: mText }; }
+      return res.status(m.status).json(mJson);
     } catch (err) {
       return res.status(500).json({ error: 'TRIGGER_FAILED', message: err?.message });
     }
