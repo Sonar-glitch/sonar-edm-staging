@@ -195,6 +195,17 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
   if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
   if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
+  // Bonus: overlap with user's top artists (from cached profile, if provided via userPrefs.topArtists)
+  try {
+    const userTopArtists = Array.isArray(userPrefs?.topArtists)
+      ? userPrefs.topArtists.map(a => String(typeof a === 'object' ? (a.id || a.name) : a).toLowerCase())
+      : [];
+    if (userTopArtists.length && artists.length) {
+      const names = artists.map(a => (typeof a === 'object' ? (a.name || a) : a)).map(String).map(s => s.toLowerCase());
+      const overlap = names.filter(n => userTopArtists.some(t => t === n || n.includes(t) || t.includes(n)));
+      if (overlap.length) { const v = Math.min(18, overlap.length * 6); score += v; breakdown.push(['artist-overlap', v]); }
+    }
+  } catch {}
   if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
 
@@ -475,6 +486,39 @@ export default async function handler(req, res) {
         const userEmail = String(req.query.userEmail).toLowerCase();
         const profile = await db.collection('userProfiles').findOne({ email: userEmail });
         userPrefs = profile?.preferences || {};
+        // Also read cached sound profile for richer preferences
+        try {
+          const cached = await db.collection('user_sound_profiles').findOne({ $or: [ { userId: userEmail }, { email: userEmail } ] });
+          if (cached) {
+            // preferredGenres from topGenres
+            if (!Array.isArray(userPrefs.preferredGenres) || userPrefs.preferredGenres.length === 0) {
+              const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+              userPrefs.preferredGenres = tg.slice(0, 12).map(g => String(g.genre || g.name || '').toLowerCase()).filter(Boolean);
+            }
+            // topArtists for artist-overlap scoring
+            if (Array.isArray(cached.topArtists) && cached.topArtists.length) {
+              userPrefs.topArtists = cached.topArtists;
+            }
+            // recentGenreUps from weeklyDeltas (if available)
+            if (cached.weeklyDeltas?.genres) {
+              const ups = Object.entries(cached.weeklyDeltas.genres)
+                .filter(([_,v]) => v && typeof v.change === 'number' && v.change > 0)
+                .sort((a,b)=>Math.abs(b[1].change) - Math.abs(a[1].change))
+                .slice(0,5)
+                .map(([g]) => String(g).toLowerCase());
+              if (ups.length) userPrefs.recentGenreUps = ups;
+            }
+            // saved event ids mirror
+            if (Array.isArray(cached.savedEventIds)) {
+              userPrefs.savedEventIds = cached.savedEventIds.map(String);
+            }
+            // venue type preferences snapshot
+            if (!userPrefs.venueTypeWeights && cached.preferredVenueTypes) {
+              const map = {}; cached.preferredVenueTypes.forEach(t => map[t] = 1.0);
+              userPrefs.venueTypeWeights = map; userPrefs.preferredVenueTypes = cached.preferredVenueTypes;
+            }
+          }
+        } catch {}
         // Saved events for boost
         if (Array.isArray(profile?.savedEventIds)) {
           userPrefs.savedEventIds = profile.savedEventIds.map(String);

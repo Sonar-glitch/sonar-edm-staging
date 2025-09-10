@@ -1,7 +1,8 @@
 // REAL DELTA CALCULATION WITH ESSENTIA ML ANALYSIS
 // Compares last 7 days tracks vs 6-month baseline using Essentia pipeline
 
-import { getSession } from 'next-auth/react';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '../auth/[...nextauth]';
 const { connectToDatabase } = require('../../../lib/mongodb');
 
 // Essentia service configuration for delta analysis
@@ -47,7 +48,7 @@ export default async function handler(req, res) {
 
   try {
     // Authentication check with fallback
-    const session = await getSession({ req });
+  const session = await getServerSession(req, res, authOptions);
     if (!session?.user?.email) {
       const fallbackData = getFallbackDeltas();
       
@@ -265,12 +266,12 @@ export default async function handler(req, res) {
             timeout: 90000
           });
 
-          let soundDeltas = {};
-          let analyzedTrackCount = 0;
+      let soundDeltas = {};
+      let analyzedTrackCount = 0;
           if (deltaAnalysisResponse.ok) {
             const deltaProfile = await deltaAnalysisResponse.json();
             if (deltaProfile.success && deltaProfile.soundPreferences) {
-              analyzedTrackCount = deltaProfile.trackCount || mergedRecent.length;
+        analyzedTrackCount = deltaProfile.trackCount || likedUnique.length || 0;
               soundDeltas = calculateSoundDelta(deltaProfile.soundPreferences, currentProfile.soundPreferences || {});
             }
           }
