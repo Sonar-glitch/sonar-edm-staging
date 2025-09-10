@@ -16,6 +16,7 @@ const EnhancedLocationSearch = dynamic(() => import('./EnhancedLocationSearch'),
 const TasteCollectionProgress = dynamic(() => import('./TasteCollectionProgress'), { ssr: false });
 const ConfidenceIndicator = dynamic(() => import('./ConfidenceIndicator'), { ssr: false });
 const UserProfileButton = dynamic(() => import('./UserProfileButton'), { ssr: false });
+const UserEventSuggestForm = dynamic(() => import('./UserEventSuggestForm'), { ssr: false });
 
 export default function EnhancedPersonalizedDashboard() {
   const { data: session, status } = useSession();
@@ -70,6 +71,9 @@ export default function EnhancedPersonalizedDashboard() {
   const [eventsDebug, setEventsDebug] = useState(null);
   // Compact filter bar: collapsed by default to save vertical space
   const [filtersExpanded, setFiltersExpanded] = useState(false);
+  // Collapsible user submission panel
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [mySubmissionsCount, setMySubmissionsCount] = useState(0);
   // Refs for geolocation gating
   const locationInitializedRef = useRef(false);
   const geoInProgressRef = useRef(false);
@@ -87,6 +91,20 @@ export default function EnhancedPersonalizedDashboard() {
       setTasteCollectionStatus('completed'); // Skip onboarding entirely
     }
   }, [session]);
+
+  // Fetch user submission count when authenticated
+  useEffect(() => {
+    (async () => {
+      try {
+        if (!session?.user?.email) return;
+        const r = await fetch('/api/events/my-submissions');
+        if (r.ok) {
+          const d = await r.json();
+          setMySubmissionsCount(d.count || 0);
+        }
+      } catch {}
+    })();
+  }, [session?.user?.email]);
 
   // 🎵 FIXED: Check taste collection status without redirect loop
   const checkTasteCollectionStatus = async () => {
@@ -1377,6 +1395,33 @@ export default function EnhancedPersonalizedDashboard() {
                   </div>
                 )}
                 
+                {/* Submission CTA */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0 0.75rem' }}>
+                  <div style={{ color: '#c9c9d1', fontSize: '0.9rem' }}>
+                    Can’t find what you’re looking for? Missing a cool event?
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {mySubmissionsCount > 0 && (
+                      <span style={{ fontSize: '0.8rem', color: '#9bd3ff' }}>You submitted {mySubmissionsCount} event{mySubmissionsCount>1?'s':''}</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSubmitOpen(v => !v)}
+                      className="btn btn-sm"
+                      style={{ background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)', color: '#fff', border: 'none' }}
+                    >
+                      {submitOpen ? 'Close' : 'Add an event'}
+                    </button>
+                  </div>
+                </div>
+
+                {submitOpen && (
+                  <div className="rounded-xl border border-base-300 p-4 mb-3" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                    <p className="text-sm mb-3 opacity-80">Help others discover what’s happening. Share an event link and details. We’ll verify the link before sending it to the admin for approval.</p>
+                    <UserEventSuggestForm onSuccess={() => { setSubmitOpen(false); setMySubmissionsCount(c=>c+1); }} />
+                  </div>
+                )}
+
                 {/* 🎵 NEW: Show events loading or actual events */}
                 {eventsLoadingStatus === 'loading' ? (
                   <EventsLoadingIndicator />
