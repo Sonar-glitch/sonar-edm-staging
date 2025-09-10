@@ -194,8 +194,18 @@ export default async function handler(req, res) {
         danceability: typeof rawSound.danceability === 'number' ? rawSound.danceability : 0,
         valence: typeof rawSound.valence === 'number' ? rawSound.valence : 0,
         acousticness: typeof rawSound.acousticness === 'number' ? rawSound.acousticness : (typeof rawSound.acoustic === 'number' ? rawSound.acoustic : 0),
-        confidence: effectiveConfidence
+        confidence: effectiveConfidence,
+        lastFetch: rawSound.lastFetch || cached.profileBuiltAt || cached.createdAt
       } : null;
+
+      // Compute genre percentages for UI (Top 5)
+      const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+      const totalCounts = tg.reduce((a,g)=> a + (typeof g.count === 'number' ? g.count : 0), 0) || tg.length || 1;
+      const topGenresWithPct = tg.slice(0, 25).map(g => ({
+        genre: g.genre,
+        count: typeof g.count === 'number' ? g.count : 1,
+        pct: +(((typeof g.count === 'number' ? g.count : 1) / totalCounts) * 100).toFixed(0)
+      }));
 
       const dashboardData = {
         demoMode: aggregatedDemo,
@@ -203,7 +213,7 @@ export default async function handler(req, res) {
         dataSources: dataSourcesAggregate,
 
         genreProfile: {
-          topGenres: cached.topGenres || [],
+          topGenres: topGenresWithPct,
           confidence: effectiveConfidence,
           dataSource: 'cached_spotify_data',
           lastFetch: cached.createdAt,

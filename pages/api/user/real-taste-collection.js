@@ -155,6 +155,51 @@ function calculateAudioProfile(audioFeatures) {
   return profile;
 }
 
+// Fallback: estimate audio features from genres if Spotify audio features are unavailable
+function estimateAudioFromGenres(genreList) {
+  try {
+    const prefs = Array.isArray(genreList) ? genreList.map(g => (typeof g === 'string' ? { genre: g } : g)) : [];
+    const names = prefs.map(g => String(g.genre || g.name || '').toLowerCase()).filter(Boolean);
+    if (!names.length) return null;
+    const map = {
+      'melodic techno': { energy: 0.8, danceability: 0.8, valence: 0.3, acousticness: 0.05 },
+      'progressive house': { energy: 0.7, danceability: 0.8, valence: 0.6, acousticness: 0.1 },
+      'organic house': { energy: 0.6, danceability: 0.75, valence: 0.5, acousticness: 0.15 },
+      'deep house': { energy: 0.6, danceability: 0.8, valence: 0.4, acousticness: 0.15 },
+      'tech house': { energy: 0.75, danceability: 0.85, valence: 0.5, acousticness: 0.08 },
+      'techno': { energy: 0.9, danceability: 0.8, valence: 0.25, acousticness: 0.05 },
+      'house': { energy: 0.7, danceability: 0.85, valence: 0.6, acousticness: 0.1 },
+      'trance': { energy: 0.75, danceability: 0.7, valence: 0.55, acousticness: 0.05 },
+      'electronic': { energy: 0.7, danceability: 0.7, valence: 0.5, acousticness: 0.1 }
+    };
+    let agg = { energy: 0, danceability: 0, valence: 0, acousticness: 0 };
+    let n = 0;
+    for (const g of names) {
+      for (const [k, v] of Object.entries(map)) {
+        if (g.includes(k)) { agg.energy += v.energy; agg.danceability += v.danceability; agg.valence += v.valence; agg.acousticness += v.acousticness; n++; break; }
+      }
+    }
+    if (!n) return null;
+    return { energy: +(agg.energy / n).toFixed(3), danceability: +(agg.danceability / n).toFixed(3), valence: +(agg.valence / n).toFixed(3), acousticness: +(agg.acousticness / n).toFixed(3), count: 0 };
+  } catch { return null; }
+}
+
+// Aggregate distinct top genres from top artists with counts
+function aggregateTopGenresFromArtists(spotifyData, limit = 20) {
+  try {
+    const counts = {};
+    (spotifyData.topArtists?.items || []).forEach(artist => {
+      (artist.genres || []).forEach(g => {
+        if (!g) return;
+        counts[g] = (counts[g] || 0) + 1;
+      });
+    });
+    const arr = Object.entries(counts).map(([genre, count]) => ({ genre, count }));
+    arr.sort((a,b)=> b.count - a.count);
+    return arr.slice(0, limit);
+  } catch { return []; }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -227,7 +272,11 @@ export default async function handler(req, res) {
 
     // Step 2: Process the data
     const genres = extractGenres(spotifyData);
-    const audioProfile = calculateAudioProfile(spotifyData.audioFeatures);
+    let audioProfile = calculateAudioProfile(spotifyData.audioFeatures);
+    if (!audioProfile) {
+      // Try estimating from inferred genres as a last resort
+      audioProfile = estimateAudioFromGenres(genres);
+    }
     
     // Step 3: Create user profile in database
     let client, db;
@@ -312,7 +361,7 @@ export default async function handler(req, res) {
     // Also store/update lightweight sound profile cache (pending dashboard consumption)
     try {
       const trackApprox = (spotifyData.topTracks?.items?.length) || 0;
-      await db.collection('user_sound_profiles').updateOne(
+  await db.collection('user_sound_profiles').updateOne(
         { userId: session.user.id || session.user.email },
         { $set: {
             userId: session.user.id || session.user.email,
@@ -322,10 +371,12 @@ export default async function handler(req, res) {
             expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
             tracksAnalyzed: trackApprox,
             trackCount: trackApprox,
-            topGenres: (spotifyData.topArtists?.items || []).flatMap(a => (a.genres||[])).slice(0,10).map(g => ({ genre: g, count: 1 })),
-            soundCharacteristics: calculateAudioProfile(spotifyData.audioFeatures) || {},
+    topGenres: aggregateTopGenresFromArtists(spotifyData, 25),
+    soundCharacteristics: audioProfile ? { ...audioProfile, lastFetch: new Date() } : {},
             confidence: (spotifyData.confidence?.score || 0) / 100,
-            sourceType: 'spotify_api_collection'
+            sourceType: 'spotify_api_collection',
+            // Persist top artists to enable artist-driven matching/visualization downstream
+            topArtists: (spotifyData.topArtists?.items || []).slice(0, 20).map(a => ({ id: a.id, name: a.name, popularity: a.popularity }))
           }
         },
         { upsert: true }
