@@ -30,10 +30,10 @@ export default function EnhancedPersonalizedDashboard() {
 
   // ENHANCED: Data source tracking with weekly deltas
   const [dataSources, setDataSources] = useState({
-    spotify: { isReal: false, error: 'MOCK_DATA_ACTIVE', lastFetch: null },
-    soundstat: { isReal: false, error: 'ZERO_QUERIES', lastFetch: null },
-    events: { isReal: false, error: 'API_ERROR', lastFetch: null },
-    seasonal: { isReal: false, error: 'STATIC_DATA', lastFetch: null }
+    spotify: { isReal: false, error: null, lastFetch: null },
+    soundstat: { isReal: false, error: null, lastFetch: null },
+    events: { isReal: false, error: null, lastFetch: null },
+    seasonal: { isReal: false, error: null, lastFetch: null }
   });
 
   // Weekly delta tracking state with initial demo data
