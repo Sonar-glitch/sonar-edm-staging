@@ -68,6 +68,8 @@ export default function EnhancedPersonalizedDashboard() {
   });
   // Collect debug data from EnhancedEventList for surface QA
   const [eventsDebug, setEventsDebug] = useState(null);
+  // Compact filter bar: collapsed by default to save vertical space
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   // Refs for geolocation gating
   const locationInitializedRef = useRef(false);
   const geoInProgressRef = useRef(false);
@@ -1267,60 +1269,113 @@ export default function EnhancedPersonalizedDashboard() {
             <div className={styles.card}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
-                {getDataIndicator('events')}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {/* Small toggle to expand/collapse filters */}
+                  <button
+                    type="button"
+                    onClick={() => setFiltersExpanded(v => !v)}
+                    aria-label={filtersExpanded ? 'Collapse event filters' : 'Expand event filters'}
+                    title={filtersExpanded ? 'Hide filters' : 'Show filters'}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 6,
+                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#fff',
+                      fontWeight: 700,
+                      fontSize: 16,
+                      lineHeight: '26px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {filtersExpanded ? '−' : '+'}
+                  </button>
+                  {getDataIndicator('events')}
+                </div>
               </div>
               <div className={styles.cardContent}>
-                <div style={{ marginBottom: '1rem' }}>
-                  <label style={{ 
-                    display: 'block', 
-                    marginBottom: '0.5rem', 
-                    color: '#fff', 
-                    fontSize: '0.9rem' 
-                  }}>
-                    Vibe Match: {eventFilters.vibeMatch}%
-                  </label>
-                  <div style={{ position: 'relative', width: '100%' }}>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={eventFilters.vibeMatch}
-                      onChange={(e) => setEventFilters(prev => ({
-                        ...prev,
-                        vibeMatch: parseInt(e.target.value)
-                      }))}
-                      style={{
-                        width: '100%',
-                        height: '6px',
-                        background: `linear-gradient(to right, 
-                          #00CFFF 0%, 
-                          #FF00CC ${eventFilters.vibeMatch}%, 
-                          rgba(255, 255, 255, 0.1) ${eventFilters.vibeMatch}%, 
-                          rgba(255, 255, 255, 0.1) 100%)`,
-                        borderRadius: '3px',
-                        outline: 'none',
-                        WebkitAppearance: 'none',
-                        cursor: 'pointer',
-                        transition: 'background 0.2s ease'
-                      }}
-                    />
+                {/* Collapsible filter bar */}
+                {filtersExpanded && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '1rem',
+                      marginBottom: '0.75rem'
+                    }}
+                  >
+                    {/* Left: Vibe slider */}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '0.5rem', color: '#fff', fontSize: '0.9rem' }}>
+                        Vibe Match: {eventFilters.vibeMatch}%
+                      </label>
+                      <div style={{ position: 'relative', width: '100%' }}>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={eventFilters.vibeMatch}
+                          onChange={(e) => setEventFilters(prev => ({
+                            ...prev,
+                            vibeMatch: parseInt(e.target.value)
+                          }))}
+                          style={{
+                            width: '100%',
+                            height: '6px',
+                            background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(255,255,255,0.1) ${eventFilters.vibeMatch}%, rgba(255,255,255,0.1) 100%)`,
+                            borderRadius: '3px',
+                            outline: 'none',
+                            WebkitAppearance: 'none',
+                            cursor: 'pointer',
+                            transition: 'background 0.2s ease'
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Right: Location search + use my location */}
+                    <div>
+                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={requestBrowserLocation}
+                          style={{
+                            background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
+                            border: 'none',
+                            color: '#fff',
+                            padding: '6px 10px',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontSize: '0.8rem',
+                            fontWeight: 600,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          📍 {userLocation ? 'Refresh Location' : 'Use My Location'}
+                        </button>
+                        {userLocation && (
+                          <span style={{ fontSize: '0.75rem', color: '#aaa' }}>
+                            {userLocation.city || 'Location set'}
+                          </span>
+                        )}
+                      </div>
+                      <EnhancedLocationSearch
+                        selectedLocation={selectedLocation || userLocation}
+                        onLocationSelect={(locationData) => {
+                          setSelectedLocation(locationData);
+                          setUserLocation(locationData);
+                          setEventFilters(prev => ({ ...prev, location: locationData }));
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-                  <button type="button" onClick={requestBrowserLocation} style={{ background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>📍 {userLocation ? 'Refresh Location' : 'Use My Location'}</button>
-                  {userLocation && <span style={{ fontSize: '0.75rem', color: '#aaa' }}>{userLocation.city || 'Location set'}</span>}
-                </div>
-                <EnhancedLocationSearch 
-                  selectedLocation={selectedLocation || userLocation}
-                  onLocationSelect={(locationData) => {
-                    setSelectedLocation(locationData);
-                    setUserLocation(locationData);
-                    setEventFilters(prev => ({
-                      ...prev,
-                      location: locationData
-                    }));
-                  }}
-                />
+                )}
                 
                 {/* 🎵 NEW: Show events loading or actual events */}
                 {eventsLoadingStatus === 'loading' ? (
