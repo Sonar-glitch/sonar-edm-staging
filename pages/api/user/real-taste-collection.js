@@ -12,6 +12,99 @@ let cachedClient = null;
 // Heroku env sets MONGODB_DB; fallback should be the production DB, not 'test'
 const DB_NAME = process.env.MONGODB_DB || 'sonar_edm';
 
+// Helper: compute a simple seasonal profile from Spotify recent plays
+function computeSeasonalProfileFromRecent(recentTracks) {
+  try {
+    const seasons = { spring: 0, summer: 0, fall: 0, winter: 0 };
+    const items = recentTracks?.items || [];
+    if (!items.length) return null;
+    const seasonOf = (d) => {
+      const m = (new Date(d)).getUTCMonth() + 1;
+      if (m >= 3 && m <= 5) return 'spring';
+      if (m >= 6 && m <= 8) return 'summer';
+      if (m >= 9 && m <= 11) return 'fall';
+      return 'winter';
+    };
+    items.forEach(it => {
+      const playedAt = it.played_at || it.playedAt || it.added_at || it.addedAt || Date.now();
+      const s = seasonOf(playedAt);
+      seasons[s] += 1;
+    });
+    const total = Object.values(seasons).reduce((a,b)=>a+b,0) || 1;
+    const pct = Object.fromEntries(Object.entries(seasons).map(([k,v])=>[k, Math.round((v/total)*100)]));
+    return { profile: pct, metadata: { source: 'recent_plays', lastFetch: new Date(), playsCount: items.length } };
+  } catch { return null; }
+}
+
+// Helper: run Essentia baseline build immediately when none exists (first-time precedence)
+async function runImmediateEssentiaBuild(db, { userId, email, spotifyData }) {
+  const normalizedEmail = (email || '').toLowerCase();
+  const existing = await db.collection('user_sound_profiles').findOne({
+    $or: [ { userId }, { email: normalizedEmail } ]
+  });
+  const needsBaseline = !existing || !existing.soundPreferences;
+  if (!needsBaseline) return { skipped: true };
+
+  const ESSENTIA_SERVICE_URL = process.env.ESSENTIA_SERVICE_URL || 'https://tiko-essentia-audio-service-2eff1b2af167.herokuapp.com';
+  const topTrackItems = spotifyData?.topTracks?.items || [];
+  if (!topTrackItems.length) return { skipped: true, reason: 'NO_TOP_TRACKS' };
+
+  // Synchronous call with timeout so onboarding gets real values on first load
+  const controller = new AbortController();
+  const to = setTimeout(() => controller.abort(), 120000); // 120s max
+  try {
+    const resp = await fetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, recentTracks: topTrackItems, maxTracks: 20 }),
+      signal: controller.signal
+    });
+    clearTimeout(to);
+    if (!resp.ok) {
+      return { skipped: true, reason: `ESSENTIA_HTTP_${resp.status}` };
+    }
+    const essProfile = await resp.json();
+    if (!essProfile || essProfile.success === false) {
+      return { skipped: true, reason: 'ESSENTIA_RESPONSE_INVALID' };
+    }
+
+    // Persist baseline into cache
+    await db.collection('user_sound_profiles').updateOne(
+      { $or: [ { userId }, { email: normalizedEmail } ] },
+      {
+        $set: {
+          soundPreferences: essProfile.soundPreferences || null,
+          soundCharacteristicsSummary: essProfile.soundPreferences ? {
+            energy: essProfile.soundPreferences.energy || 0,
+            danceability: essProfile.soundPreferences.danceability || 0,
+            valence: essProfile.soundPreferences.valence || 0,
+            acousticness: essProfile.soundPreferences.acousticness || 0,
+            tracksAnalyzed: essProfile.trackCount || 0,
+            lastFetch: new Date()
+          } : null,
+          profileBuiltAt: new Date(),
+          sourceType: 'essentia_ml_6_month_top_tracks',
+          firstBaselineBuiltAt: new Date()
+        }
+      },
+      { upsert: true }
+    );
+
+    // Opportunistically compute seasonal profile from recent plays if missing
+    const seasonal = computeSeasonalProfileFromRecent(spotifyData?.recentTracks);
+    if (seasonal) {
+      await db.collection('user_sound_profiles').updateOne(
+        { $or: [ { userId }, { email: normalizedEmail } ] },
+        { $set: { seasonalProfile: seasonal } }
+      );
+    }
+
+    return { success: true, trackCount: essProfile.trackCount || 0 };
+  } catch (e) {
+    return { skipped: true, reason: e.name === 'AbortError' ? 'ESSENTIA_TIMEOUT' : e.message };
+  }
+}
+
 async function connectToDatabase() {
   // Prefer shared connector to ensure identical DB/driver options
   try {
@@ -383,6 +476,18 @@ export default async function handler(req, res) {
         },
         { upsert: true }
       );
+
+      // Force FIRST BUILD with precedence: run Essentia baseline and seasonal if not present
+      const firstBuild = await runImmediateEssentiaBuild(db, {
+        userId: session.user.id || session.user.email,
+        email: session.user.email,
+        spotifyData
+      });
+      if (firstBuild?.success) {
+        console.log('✅ First-time Essentia baseline built synchronously');
+      } else if (firstBuild?.skipped) {
+        console.log('ℹ️ First build skipped:', firstBuild.reason || 'baseline exists or insufficient data');
+      }
     } catch (cacheErr) {
       console.warn('⚠️ Failed to seed user_sound_profiles:', cacheErr.message);
     }
