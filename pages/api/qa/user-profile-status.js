@@ -2,7 +2,7 @@
 // Safe: read-only by default. Add ?rebuild=1 to queue a background rebuild marker (no immediate heavy work here).
 
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '../../auth/[...nextauth]';
+import { authOptions } from '../auth/[...nextauth]';
 const { connectToDatabase } = require('../../../lib/mongodb');
 
 export default async function handler(req, res) {
