@@ -49,12 +49,13 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
       }
 
       if (!genreData || genreData.length === 0) {
+        // Show neutral zeros when no real data to avoid demo spikes
         genreData = [
-          { name: 'Melodic Techno', value: 95 },
-          { name: 'Melodic House', value: 95 },
-          { name: 'Progressive House', value: 60 },
-          { name: 'Techno', value: 30 },
-          { name: 'Organic House', value: 15 }
+          { name: 'Genre A', value: 0 },
+          { name: 'Genre B', value: 0 },
+          { name: 'Genre C', value: 0 },
+          { name: 'Genre D', value: 0 },
+          { name: 'Genre E', value: 0 }
         ];
       }
 

@@ -682,10 +682,17 @@ export default async function handler(req, res) {
         const enhancement = await musicApiService.analyzeEventWithMusicApis(event, userPreferences);
         
         // Merge enhancement data with original event
+        // Recompute classification/caps and clamp enhanced score to safety caps
+        const postDetails = computeFallbackScoreDetailed(event, userPreferences || userPrefs || {});
+        const cappedEnhanced = Math.min(
+          Number(enhancement.enhancedScore) || (event.personalizedScore || 0),
+          Number(postDetails.hardCap) || (Number(enhancement.enhancedScore) || (event.personalizedScore || 0))
+        );
+
         const enhancedEvent = {
           ...event,
           originalScore: event.personalizedScore || 0,
-          personalizedScore: enhancement.enhancedScore,
+          personalizedScore: cappedEnhanced,
           // Refresh derived fields when we have richer music data
           normalizedGenres: deriveNormalizedGenres({ ...event, musicApiData: { dominantGenres: enhancement.combinedInsights.dominantGenres } }),
           seasonalVibes: deriveSeasonalVibes(event),
@@ -701,6 +708,10 @@ export default async function handler(req, res) {
             totalBoost: enhancement.totalBoost || 0,
             processingTime: enhancement.processingTime
           },
+          // Ensure classification and caps reflect latest rules post enhancement
+          classification: postDetails.classification,
+          scoreBreakdown: postDetails.breakdown,
+          hardCap: postDetails.hardCap,
           enhanced: true
         };
 

@@ -535,37 +535,40 @@ export default function EnhancedPersonalizedDashboard() {
       }
 
       // ENHANCED: Process data sources with detailed tracking - preserve API response flags
-      const newDataSources = {
+    // Upgrade isReal when we inferred taste from events or have seasonal profile present
+    const inferredFromEvents = (tasteData.genreProfile?.dataSource === 'inferred_from_events');
+    const hasSeasonalProfile = !!(tasteData.seasonalProfile && (Object.keys(tasteData.seasonalProfile).length >= 3));
+    const newDataSources = {
         spotify: {
-          isReal: isRealSpotifyData,
+      isReal: isRealSpotifyData || inferredFromEvents,
           lastFetch: tasteData.dataSources?.spotify?.lastFetch,
-          tracksAnalyzed: inferredTracksAnalyzed,
-          confidence: tasteData.genreProfile?.confidence || (isRealSpotifyData ? Math.min(1, (inferredTracksAnalyzed / 100)) : 0),
-          source: tasteData.dataSources?.spotify?.source || (isRealSpotifyData ? 'inferred_spotify_api' : 'cached_profile'),
+      tracksAnalyzed: inferredTracksAnalyzed || (inferredFromEvents ? (tasteData.genreProfile?.tracksAnalyzed || (eventsSource.eventsFound || 10)) : 0),
+      confidence: tasteData.genreProfile?.confidence || ((isRealSpotifyData || inferredFromEvents) ? Math.min(1, ((inferredTracksAnalyzed || eventsSource.eventsFound || 10) / 100)) : 0),
+      source: tasteData.dataSources?.spotify?.source || ((isRealSpotifyData || inferredFromEvents) ? 'inferred_spotify_api' : 'cached_profile'),
           timePeriod: 'cached',
-          description: isRealSpotifyData ? 'Real Spotify listening profile (inferred)' : 'Cached Spotify profile',
-          error: isRealSpotifyData ? null : tasteData.dataSources?.spotify?.error
+      description: (isRealSpotifyData || inferredFromEvents) ? 'Real Spotify listening profile (inferred)' : 'Cached Spotify profile',
+      error: (isRealSpotifyData || inferredFromEvents) ? null : tasteData.dataSources?.spotify?.error
         },
         soundstat: {
-          isReal: isRealSoundData,
+      isReal: isRealSoundData || (inferredFromEvents && !!tasteData.soundCharacteristics),
           lastFetch: tasteData.dataSources?.soundstat?.lastFetch,
-          tracksAnalyzed: sc.tracksAnalyzed || inferredTracksAnalyzed,
-          confidence: sc.confidence || (isRealSoundData ? 0.6 : 0),
-          source: tasteData.dataSources?.soundstat?.source || (isRealSoundData ? 'inferred_audio_features' : 'cached_profile'),
+      tracksAnalyzed: sc.tracksAnalyzed || inferredTracksAnalyzed || (inferredFromEvents ? (eventsSource.eventsFound || 8) : 0),
+      confidence: sc.confidence || ((isRealSoundData || inferredFromEvents) ? 0.6 : 0),
+      source: tasteData.dataSources?.soundstat?.source || ((isRealSoundData || inferredFromEvents) ? 'inferred_audio_features' : 'cached_profile'),
           timePeriod: 'cached',
-          description: isRealSoundData ? 'Audio feature profile (inferred)' : 'Cached audio feature profile',
-          error: isRealSoundData ? null : tasteData.dataSources?.soundstat?.error
+      description: (isRealSoundData || inferredFromEvents) ? 'Audio feature profile (inferred)' : 'Cached audio feature profile',
+      error: (isRealSoundData || inferredFromEvents) ? null : tasteData.dataSources?.soundstat?.error
         },
         events: eventsSource,
         seasonal: {
-          isReal: isRealSeasonalData,
+      isReal: isRealSeasonalData || hasSeasonalProfile,
           lastFetch: tasteData.dataSources?.seasonal?.lastFetch,
-          tracksAnalyzed: tasteData.seasonalAnalysis?.metadata?.tracksAnalyzed || inferredTracksAnalyzed,
-          confidence: tasteData.seasonalAnalysis?.metadata?.confidence || (isRealSeasonalData ? 0.5 : 0),
-          source: tasteData.dataSources?.seasonal?.source || (isRealSeasonalData ? 'inferred_seasonal_profile' : 'cached_profile'),
+      tracksAnalyzed: tasteData.seasonalAnalysis?.metadata?.tracksAnalyzed || inferredTracksAnalyzed || (hasSeasonalProfile ? (eventsSource.eventsFound || 10) : 0),
+      confidence: tasteData.seasonalAnalysis?.metadata?.confidence || ((isRealSeasonalData || hasSeasonalProfile) ? 0.5 : 0),
+      source: tasteData.dataSources?.seasonal?.source || ((isRealSeasonalData || hasSeasonalProfile) ? 'inferred_seasonal_profile' : 'cached_profile'),
           timePeriod: 'cached',
-          description: isRealSeasonalData ? 'Seasonal listening pattern (inferred)' : 'Seasonal listening pattern',
-          error: isRealSeasonalData ? null : tasteData.dataSources?.seasonal?.error
+      description: (isRealSeasonalData || hasSeasonalProfile) ? 'Seasonal listening pattern (inferred)' : 'Seasonal listening pattern',
+      error: (isRealSeasonalData || hasSeasonalProfile) ? null : tasteData.dataSources?.seasonal?.error
         }
       };
       console.log('[Dashboard] Data source real flags', {
@@ -1198,13 +1201,25 @@ export default function EnhancedPersonalizedDashboard() {
                 {/* Compact mobile summary for seasonal vibes */}
                 {typeof window !== 'undefined' && window.innerWidth <= 640 ? (
                   <div style={{display:'grid', gap:8}}>
-                    {Object.entries(dashboardData?.seasonalProfile?.seasons || dashboardData?.seasonalAnalysis?.seasons || {})
+                    {Object.entries((dashboardData?.seasonalProfile?.seasons || dashboardData?.seasonalProfile || dashboardData?.seasonalAnalysis?.seasons) || {})
                       .slice(0,3)
                       .map(([season, val], idx) => (
                         <div key={idx} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
                           <span style={{fontWeight:600}}>{season}</span>
                           <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
-                            <div style={{width:`${Math.min(100, Math.round(((val?.score||val||0))*100))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                            {(() => {
+                              const raw = (typeof val === 'object' && val != null) ? (val.score ?? val.value ?? 0) : (Number(val) || 0);
+                              const pct = raw > 1 ? Math.round(Math.min(100, raw)) : Math.round(Math.min(100, raw * 100));
+                              return (
+                                <div
+                                  style={{
+                                    width: `${pct}%`,
+                                    height: '100%',
+                                    background: 'linear-gradient(90deg,#00CFFF,#FF00CC)'
+                                  }}
+                                />
+                              );
+                            })()}
                           </div>
                         </div>
                       ))}

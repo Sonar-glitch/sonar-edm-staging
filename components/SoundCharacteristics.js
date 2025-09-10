@@ -39,7 +39,7 @@ export default function SoundCharacteristics({ data, dataSource, getDeltaIndicat
         features = data;
       }
 
-      if (features) {
+  if (features) {
         // Normalize helper: accept 0-1 or 0-100, return 0-100 integer
         const toPct = (v) => {
           if (v == null || Number.isNaN(+v)) return undefined;
@@ -76,12 +76,12 @@ export default function SoundCharacteristics({ data, dataSource, getDeltaIndicat
           }
         });
       } else {
-        // Fallback values if no data available
+        // Fallback when no data available: show 0 to make it clear it's not real yet
         setCharacteristics({
-          energy: { value: 75, description: "How energetic and intense your music feels" },
-          danceability: { value: 82, description: "How suitable your music is for dancing" },
-          positivity: { value: 65, description: "The mood of positivity conveyed by your tracks" },
-          acoustic: { value: 25, description: "How acoustic vs electronic your music is" }
+          energy: { value: 0, description: "No audio analysis yet – connect Spotify to unlock" },
+          danceability: { value: 0, description: "No audio analysis yet – connect Spotify to unlock" },
+          positivity: { value: 0, description: "No audio analysis yet – connect Spotify to unlock" },
+          acoustic: { value: 0, description: "No audio analysis yet – connect Spotify to unlock" }
         });
       }
 
