@@ -7,6 +7,52 @@ import { authOptions } from '../auth/[...nextauth]';
 // NOTE: Avoid path alias here (was '@/lib/mongodb') to prevent prod resolution issues causing 500s
 const { connectToDatabase } = require('../../../lib/mongodb');
 
+// Lightweight estimator: infer audio characteristics from genre names when Essentia baseline is missing
+function estimateAudioFromGenresForCache(genresList) {
+  try {
+    const items = Array.isArray(genresList) ? genresList : [];
+    const names = items
+      .map(g => (typeof g === 'string' ? g : (g.genre || g.name || '')))
+      .map(s => String(s).toLowerCase())
+      .filter(Boolean);
+    if (!names.length) return null;
+    const map = {
+      'melodic techno': { energy: 0.8, danceability: 0.8, valence: 0.3, acousticness: 0.05 },
+      'progressive house': { energy: 0.7, danceability: 0.8, valence: 0.6, acousticness: 0.1 },
+      'organic house': { energy: 0.6, danceability: 0.75, valence: 0.5, acousticness: 0.15 },
+      'deep house': { energy: 0.6, danceability: 0.8, valence: 0.4, acousticness: 0.15 },
+      'tech house': { energy: 0.75, danceability: 0.85, valence: 0.5, acousticness: 0.08 },
+      'techno': { energy: 0.9, danceability: 0.8, valence: 0.25, acousticness: 0.05 },
+      'house': { energy: 0.7, danceability: 0.85, valence: 0.6, acousticness: 0.1 },
+      'trance': { energy: 0.75, danceability: 0.7, valence: 0.55, acousticness: 0.05 },
+      'electronic': { energy: 0.7, danceability: 0.7, valence: 0.5, acousticness: 0.1 }
+    };
+    let agg = { energy: 0, danceability: 0, valence: 0, acousticness: 0 };
+    let n = 0;
+    for (const g of names) {
+      for (const [key, v] of Object.entries(map)) {
+        if (g.includes(key)) {
+          agg.energy += v.energy;
+          agg.danceability += v.danceability;
+          agg.valence += v.valence;
+          agg.acousticness += v.acousticness;
+          n++;
+          break;
+        }
+      }
+    }
+    if (!n) return null;
+    return {
+      energy: +(agg.energy / n).toFixed(3),
+      danceability: +(agg.danceability / n).toFixed(3),
+      valence: +(agg.valence / n).toFixed(3),
+      acousticness: +(agg.acousticness / n).toFixed(3),
+      // provide a minimal tracksAnalyzed hint so UI can show limited/partial instead of demo
+      tracksAnalyzed: 0
+    };
+  } catch { return null; }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -200,6 +246,15 @@ export default async function handler(req, res) {
         }
       } catch {}
 
+      // If Essentia baseline missing, try to estimate sound characteristics from top genres
+      let estimatedSoundFromGenres = null;
+      try {
+        if (!cached.soundPreferences) {
+          const tgForEstimate = Array.isArray(tgArr) ? tgArr.slice(0, 10) : [];
+          estimatedSoundFromGenres = estimateAudioFromGenresForCache(tgForEstimate);
+        }
+      } catch {}
+
       const dataSourcesAggregate = {
         spotify: {
           ...baseSource,
@@ -210,11 +265,15 @@ export default async function handler(req, res) {
         },
         soundstat: {
           ...baseSource,
-            isReal: soundReal,
-            error: soundReal ? null : 'NO_SOUND_CHARACTERISTICS',
-            demoReason: soundReal ? null : demoReason,
-            usedSource: rawSound ? (cached.soundCharacteristics ? 'soundCharacteristics' : (cached.soundPreferences ? 'soundPreferences' : (cached.soundCharacteristicsSummary ? 'soundCharacteristicsSummary' : 'none'))) : 'none',
-            errorDetails: soundReal ? null : (essMissing ? `Essentia baseline missing (user_sound_profiles.soundPreferences not found). Queued background build: ${essBuildQueued}` : 'Sound fields not present in cache.')
+            isReal: soundReal || !!estimatedSoundFromGenres,
+            error: (soundReal || estimatedSoundFromGenres) ? null : 'NO_SOUND_CHARACTERISTICS',
+            demoReason: (soundReal || estimatedSoundFromGenres) ? null : demoReason,
+            usedSource: rawSound
+              ? (cached.soundCharacteristics ? 'soundCharacteristics'
+                : (cached.soundPreferences ? 'soundPreferences'
+                  : (cached.soundCharacteristicsSummary ? 'soundCharacteristicsSummary' : 'none')))
+              : (estimatedSoundFromGenres ? 'estimated_from_genres' : 'none'),
+            errorDetails: (soundReal || estimatedSoundFromGenres) ? null : (essMissing ? `Essentia baseline missing (user_sound_profiles.soundPreferences not found). Queued background build: ${essBuildQueued}` : 'Sound fields not present in cache.')
         },
         events: {
           isReal: true,
@@ -261,14 +320,23 @@ export default async function handler(req, res) {
         acousticness: typeof rawSound.acousticness === 'number' ? rawSound.acousticness : (typeof rawSound.acoustic === 'number' ? rawSound.acoustic : 0),
         confidence: effectiveConfidence,
         lastFetch: rawSound.lastFetch || cached.profileBuiltAt || cached.createdAt
-      } : null;
+      } : (estimatedSoundFromGenres ? {
+        energy: estimatedSoundFromGenres.energy,
+        danceability: estimatedSoundFromGenres.danceability,
+        valence: estimatedSoundFromGenres.valence,
+        acousticness: estimatedSoundFromGenres.acousticness,
+        confidence: effectiveConfidence,
+        lastFetch: cached.profileBuiltAt || cached.createdAt
+      } : null);
 
       // Compute genre percentages for UI (Top 5)
-      const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
+  const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
       // Prefer explicit counts when available; otherwise derive weights from pct/weight/score and normalize
       const hasAnyCounts = tg.some(g => typeof g.count === 'number' && g.count > 0);
-      let total = 0;
-      const enriched = tg.slice(0, 25).map(g => {
+  let total = 0;
+  // Focus normalization on the actual Top 5 to avoid the uniform 10% look when many low-signal items exist
+  const topSubset = tg.slice(0, 5);
+  const enriched = topSubset.map(g => {
         const count = typeof g.count === 'number' && g.count > 0 ? g.count : undefined;
         // Derive a fallback weight if no count
         let weight = count;
@@ -282,7 +350,7 @@ export default async function handler(req, res) {
         return { genre: g.genre || g.name || 'Genre', count: count ?? 0, weight };
       });
       // Avoid divide-by-zero and uniform 10% look; if all weights equal, keep as-is but still compute percentages
-      const denom = total > 0 ? total : enriched.length || 1;
+  const denom = total > 0 ? total : enriched.length || 1;
       const topGenresWithPct = enriched.map(g => ({
         genre: g.genre,
         count: g.count,

@@ -22,30 +22,42 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
             .filter(it => it.name && Number.isFinite(it.value));
         }
         const arr = Array.isArray(src) ? src : [];
-        // Pre-calc total for count->share fallback
-        const totalCount = arr.reduce((sum, g) => sum + (typeof g.count === 'number' ? g.count : 0), 0) || 1;
-        return arr.map(g => {
+        // Pre-calc totals for top-5 subset only
+        const top5 = arr.slice(0, 5);
+        const totalCount = top5.reduce((sum, g) => sum + (typeof g.count === 'number' ? g.count : 0), 0);
+        const totalWeight = top5.reduce((sum, g) => {
+          if (typeof g.pct === 'number') return sum + (g.pct > 1 ? g.pct : g.pct * 100);
+          if (typeof g.weight === 'number') return sum + (g.weight > 1 ? g.weight : g.weight * 100);
+          if (typeof g.score === 'number') return sum + g.score;
+          if (typeof g.count === 'number') return sum + g.count; // handled above but keeps fallback robust
+          return sum + 1;
+        }, 0);
+        const safeDenom = (totalCount > 0 ? totalCount : (totalWeight > 0 ? totalWeight : top5.length || 1));
+        return top5.map(g => {
           const name = g.name || g.genre || g.id || 'Genre';
-          let val = undefined;
-          if (typeof g.percentage === 'number') val = g.percentage;
-          else if (typeof g.pct === 'number') val = g.pct;
-          else if (typeof g.score === 'number') val = g.score;
-          else if (typeof g.weight === 'number') val = g.weight * 100;
-          else if (typeof g.count === 'number') val = (g.count / totalCount) * 100;
-          // Clamp & coerce
-          val = Math.max(0, Math.min(100, Math.round((val ?? 0) * (val > 1 ? 1 : 1))));
+          let pctVal;
+          if (typeof g.percentage === 'number') pctVal = g.percentage;
+          else if (typeof g.pct === 'number') pctVal = (g.pct > 1 ? g.pct : g.pct * 100);
+          else if (typeof g.weight === 'number') {
+            const wt = g.weight > 1 ? g.weight : g.weight * 100;
+            pctVal = (wt / safeDenom) * 100;
+          }
+          else if (typeof g.score === 'number') pctVal = (g.score / safeDenom) * 100;
+          else if (typeof g.count === 'number' && totalCount > 0) pctVal = (g.count / totalCount) * 100;
+          else pctVal = (1 / (top5.length || 1)) * 100; // uniform fallback
+          const val = Math.max(0, Math.min(100, Math.round(pctVal)));
           return { name, value: val };
         });
       };
 
       let genreData;
       if (data && data.topGenres && data.topGenres.length > 0) {
-        genreData = normalizeList(data.topGenres).slice(0, 5);
+        genreData = normalizeList(data.topGenres);
       } else if (Array.isArray(data)) {
-        genreData = normalizeList(data).slice(0, 5);
+        genreData = normalizeList(data);
       } else if (data && typeof data === 'object') {
         // Some payloads use { [genre]: pct }
-        genreData = normalizeList(data).slice(0, 5);
+        genreData = normalizeList(data);
       }
 
       if (!genreData || genreData.length === 0) {
