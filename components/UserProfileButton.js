@@ -161,13 +161,6 @@ export default function UserProfileButton() {
                 {profileData.hasProfile && (
                   <>
                     <div className="text-sm">
-                      <span className="font-medium text-gray-700 dark:text-gray-300">Top Genres:</span>
-                      <span className="ml-2 text-gray-600 dark:text-gray-400">
-                        {profileData.topGenres?.slice(0, 3).join(', ') || 'None'}
-                      </span>
-                    </div>
-                    
-                    <div className="text-sm">
                       <span className="font-medium text-gray-700 dark:text-gray-300">Events Found:</span>
                       <span className="ml-2 text-gray-600 dark:text-gray-400">
                         {profileData.eventCount || 0} this week

@@ -265,11 +265,28 @@ export default async function handler(req, res) {
 
       // Compute genre percentages for UI (Top 5)
       const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
-      const totalCounts = tg.reduce((a,g)=> a + (typeof g.count === 'number' ? g.count : 0), 0) || tg.length || 1;
-      const topGenresWithPct = tg.slice(0, 25).map(g => ({
+      // Prefer explicit counts when available; otherwise derive weights from pct/weight/score and normalize
+      const hasAnyCounts = tg.some(g => typeof g.count === 'number' && g.count > 0);
+      let total = 0;
+      const enriched = tg.slice(0, 25).map(g => {
+        const count = typeof g.count === 'number' && g.count > 0 ? g.count : undefined;
+        // Derive a fallback weight if no count
+        let weight = count;
+        if (weight == null) {
+          if (typeof g.pct === 'number') weight = g.pct > 1 ? g.pct : g.pct * 100;
+          else if (typeof g.weight === 'number') weight = g.weight > 1 ? g.weight : g.weight * 100;
+          else if (typeof g.score === 'number') weight = g.score;
+          else weight = 1; // last resort uniform weight
+        }
+        total += weight;
+        return { genre: g.genre || g.name || 'Genre', count: count ?? 0, weight };
+      });
+      // Avoid divide-by-zero and uniform 10% look; if all weights equal, keep as-is but still compute percentages
+      const denom = total > 0 ? total : enriched.length || 1;
+      const topGenresWithPct = enriched.map(g => ({
         genre: g.genre,
-        count: typeof g.count === 'number' ? g.count : 1,
-        pct: +(((typeof g.count === 'number' ? g.count : 1) / totalCounts) * 100).toFixed(0)
+        count: g.count,
+        pct: Math.round((g.weight / denom) * 100)
       }));
 
   const dashboardData = {

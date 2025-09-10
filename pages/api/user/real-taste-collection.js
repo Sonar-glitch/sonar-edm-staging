@@ -10,7 +10,7 @@ import { connectToDatabase as sharedConnect } from "@/lib/mongodb";
 let cachedClient = null;
 // Use the same default DB name as the shared Mongo connector to avoid drift
 // Heroku env sets MONGODB_DB; fallback should be the production DB, not 'test'
-const DB_NAME = process.env.MONGODB_DB || 'sonar_edm';
+const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
 // Helper: compute a simple seasonal profile from Spotify recent plays
 function computeSeasonalProfileFromRecent(recentTracks) {

@@ -1148,7 +1148,10 @@ export default function EnhancedPersonalizedDashboard() {
                       .map((g, idx) => {
                         const key = (g.name || g.genre || '').toLowerCase();
                         const delta = getDeltaIndicator('genres', key);
-                        return (
+        // Resolve a percent-like value from multiple possible fields
+        const rawVal = (g.value!=null?g.value:(g.weight!=null?g.weight*100:(g.score!=null?g.score:(g.pct!=null?(g.pct>1?g.pct:g.pct*100):0))));
+        const pctVal = Math.max(0, Math.min(100, Math.round(rawVal)));
+        return (
                           <div key={idx} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
                             <div style={{display:'flex', alignItems:'center', gap:8}}>
                               <span style={{fontWeight:600}}>{g.name || g.genre || 'Genre'}</span>
@@ -1156,8 +1159,8 @@ export default function EnhancedPersonalizedDashboard() {
                                 <span style={{color:delta.color, fontSize:12}}>{delta.arrow} {delta.change}</span>
                               )}
                             </div>
-                              <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
-                              <div style={{width:`${Math.min(100, Math.round((g.value!=null?g.value:(g.weight!=null?g.weight*100:(g.score!=null?g.score:(g.pct!=null?g.pct*100:0))))))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+          <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
+          <div style={{width:`${pctVal}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
                             </div>
                           </div>
                         );
