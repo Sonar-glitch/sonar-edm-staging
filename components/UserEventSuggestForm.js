@@ -14,9 +14,8 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     genres: '', // kept in state but auto-managed; manual entry gated
     links: { spotify: '', soundcloud: '', other: '' },
   });
-  const [step, setStep] = useState(1); // 1=verify link, 2=venue, 3=time, 4=artist, 5=genres
-  const [stepError, setStepError] = useState('');
   const [confirmUnknown, setConfirmUnknown] = useState({ open: false, names: [] });
+  const [active, setActive] = useState('ticketUrl'); // ticketUrl -> venueName -> date -> artists -> genres
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [ok, setOk] = useState(false);
@@ -28,6 +27,34 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [autoGenres, setAutoGenres] = useState([]);
   const [manualGenreMode, setManualGenreMode] = useState(false);
   const lastValidatedUrlRef = useRef('');
+
+  // Refs for progressive focus
+  const urlRef = useRef(null);
+  const venueRef = useRef(null);
+  const dateRef = useRef(null);
+  const artistsRef = useRef(null);
+  const genresRef = useRef(null);
+
+  // Button styles (standardized)
+  const primaryBtnStyle = {
+    background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#FF2A7F,#00CFFF) border-box',
+    border: '1px solid transparent',
+    color:'#E0E6FF',
+    borderRadius: 9999
+  };
+  const ghostBtnStyle = {
+    background:'#15151F',
+    border:'1px solid rgba(255,255,255,0.1)',
+    color:'#DADADA',
+    borderRadius: 9999
+  };
+
+  const inputStyle = (name) => ({
+    background:'#15151F',
+    color:'#DADADA',
+    borderColor: active===name ? 'rgba(0,255,255,0.6)' : 'rgba(0,255,255,0.2)',
+    boxShadow: active===name ? '0 0 0 3px rgba(0,255,255,0.15)' : 'none'
+  });
 
   // Small debounce util
   const debounceRef = useRef({});
@@ -118,6 +145,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       if (resp.ok && data.isValid) {
         if (lastValidatedUrlRef.current !== url) return; // ignore stale results
         setLinkStatus({ state: 'ok', details: data });
+        // Advance focus to venue after successful verification
+        setActive('venueName');
+        setTimeout(()=>venueRef.current?.focus(), 0);
         // Auto-fill known fields from details if empty
   const d = data.details || {};
         const isBlocked = !!d.blocked;
@@ -181,7 +211,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               }}));
             }
           } catch {}
-        }
+  }
       }
   else setLinkStatus({ state: 'bad', details: data });
     } catch (e) { setLinkStatus({ state: 'bad', details: { error: e.message } }); }
@@ -197,8 +227,6 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
 
   const submit = async (e) => {
     e.preventDefault();
-    // If not at final step, advance instead of submitting
-    if (step < 5) { await goNext(); return; }
     setBusy(true); setError(null); setOk(false);
     try {
       if (form.ticketUrl) {
@@ -220,62 +248,61 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       const resp = await fetch('/api/events/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data?.message || data?.error || 'Submit failed');
-  setOk(true);
-  setForm({ title: '', date: '', venueName: '', address: '', city: defaultCity || '', region: '', country: '', ticketUrl: '', artists: '', genres: '', links: { spotify: '', soundcloud: '', other: '' } });
-  setAutoGenres([]);
-  setManualGenreMode(false);
-      setStep(1);
+      setOk(true);
+      setForm({ title: '', date: '', venueName: '', address: '', city: defaultCity || '', region: '', country: '', ticketUrl: '', artists: '', genres: '', links: { spotify: '', soundcloud: '', other: '' } });
+      setAutoGenres([]);
+      setManualGenreMode(false);
+      setActive('ticketUrl');
       onSuccess && onSuccess(data);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
 
-  // Helpers to validate step and move forward/back
-  const goBack = () => { setStepError(''); setStep(Math.max(1, step-1)); };
-  const goNext = async () => {
-    setStepError('');
-    if (step === 1) {
-      if (!form.ticketUrl?.trim()) return setStepError('Please paste a valid event/ticket link');
-      if (linkStatus.state !== 'ok') return setStepError('Please verify the link before continuing');
-      return setStep(2);
-    }
-    if (step === 2) {
-      if (!form.venueName?.trim()) return setStepError('Please enter a venue');
-      return setStep(3);
-    }
-    if (step === 3) {
-      if (!form.date?.trim()) return setStepError('Please select date & time');
-      return setStep(4);
-    }
-  if (step === 4) {
-      // Confirm unknown artist names before moving on
-      const names = Array.from(new Set(form.artists.split(',').map(s=>s.trim()).filter(Boolean)));
-  if (names.length === 0) { setStep(5); return; }
-      try {
-        const unknown = [];
-        for (const n of names.slice(0,5)) {
-          try {
-            const r = await fetch(`/api/search/artists?q=${encodeURIComponent(n)}&limit=1`);
-            const d = await r.json();
-            const items = Array.isArray(d?.items) ? d.items : [];
-            const match = items.find(a => (a?.name || '').toLowerCase() === n.toLowerCase());
-            if (!match) unknown.push(n);
-          } catch { unknown.push(n); }
-        }
-        if (unknown.length) { setConfirmUnknown({ open: true, names: unknown }); return; }
-        return setStep(5);
-      } catch { return setStep(5); }
-    }
-  };
+  // Focus advance rules
+  useEffect(()=>{
+    if (active==='ticketUrl') setTimeout(()=>urlRef.current?.focus(), 0);
+    if (active==='venueName') setTimeout(()=>venueRef.current?.focus(), 0);
+    if (active==='date') setTimeout(()=>dateRef.current?.focus(), 0);
+    if (active==='artists') setTimeout(()=>artistsRef.current?.focus(), 0);
+    if (active==='genres') setTimeout(()=>genresRef.current?.focus(), 0);
+  }, [active]);
 
-  const ActiveWrap = ({ children }) => (
-    <div style={{
-      background: 'linear-gradient(#0c0d14,#0c0d14) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-      border: '1px solid transparent',
-      borderRadius: 12,
-      padding: 12
-    }}>{children}</div>
-  );
+  // Auto-advance when fields are accepted
+  useEffect(()=>{
+    if (active==='venueName') return; // already here
+    if (linkStatus.state==='ok' && active==='ticketUrl') {
+      setActive('venueName');
+    }
+  }, [linkStatus.state, active]);
+  useEffect(()=>{
+    if (active==='venueName' && form.venueName.trim().length>=2) {
+      setActive('date');
+    }
+  }, [form.venueName, active]);
+  useEffect(()=>{
+    if (active==='date' && (form.date||'').trim()) {
+      setActive('artists');
+    }
+  }, [form.date, active]);
+
+  async function confirmArtistsThenAdvance() {
+    const names = Array.from(new Set(form.artists.split(',').map(s=>s.trim()).filter(Boolean)));
+    if (names.length===0) { setActive('genres'); return; }
+    try {
+      const unknown = [];
+      for (const n of names.slice(0,5)) {
+        try {
+          const r = await fetch(`/api/search/artists?q=${encodeURIComponent(n)}&limit=1`);
+          const d = await r.json();
+          const items = Array.isArray(d?.items) ? d.items : [];
+          const match = items.find(a => (a?.name || '').toLowerCase() === n.toLowerCase());
+          if (!match) unknown.push(n);
+        } catch { unknown.push(n); }
+      }
+      if (unknown.length) { setConfirmUnknown({ open:true, names: unknown }); return; }
+      setActive('genres');
+    } catch { setActive('genres'); }
+  }
 
   return (
     <form onSubmit={submit} className="space-y-4" style={{
@@ -289,25 +316,19 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       <div className="flex items-start justify-between">
         <h3 className="text-base font-semibold" style={{color:'#DADADA'}}>Suggest an Event</h3>
         <button type="button" onClick={() => onClose?.()} aria-label="Close add event panel"
-          className="btn btn-xs"
-          style={{
-            background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-            border: '1px solid transparent',
-            color:'#E0E6FF'
-          }}>Close</button>
+          className="btn btn-xs" style={primaryBtnStyle}>Close</button>
       </div>
-      {/* Step 1: Paste link, verify */}
-      {step === 1 && (
-        <ActiveWrap>
-          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
-          <input aria-label="Ticket URL" autoFocus className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.6)'}} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
-          <div className="text-xs mt-1 flex items-center gap-3">
-            {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
-            {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
-            {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
-            {/* Offer robust fetch if source is blocked */}
-            {linkStatus?.details?.details?.blocked && (
-              <button type="button" onClick={async ()=>{
+      {/* Event / ticket link */}
+      <div>
+        <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
+        <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={inputStyle('ticketUrl')} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
+        <div className="text-xs mt-1 flex items-center gap-3">
+          {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
+          {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
+          {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
+          {/* Offer robust fetch if source is blocked */}
+          {linkStatus?.details?.details?.blocked && (
+            <button type="button" onClick={async ()=>{
               try {
                 setLinkStatus({ state: 'checking' });
                 const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: form.ticketUrl, mode: 'robust' }) });
@@ -339,179 +360,122 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               } catch (e) {
                 setLinkStatus({ state: 'bad', details: { error: e.message } });
               }
-              }}
-              className="btn btn-xs"
-              style={{
-                background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-                border: '1px solid transparent',
-                color:'#E0E6FF'
-              }}
-              >Try robust fetch</button>
-            )}
-          </div>
-          {stepError && <div className="text-xs mt-2" style={{color:'#ef4444'}}>{stepError}</div>}
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" onClick={goNext} className="btn btn-sm" style={{
-              background: 'linear-gradient(#0b1220,#0b1220) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-              border: '1px solid transparent', color:'#E0E6FF'
-            }}>Next</button>
-          </div>
-        </ActiveWrap>
-      )}
+            }} className="btn btn-xs" style={primaryBtnStyle}>Try robust fetch</button>
+          )}
+        </div>
+      </div>
 
-      {/* Step 2: Venue (and location) */}
-      {step === 2 && (
-        <ActiveWrap>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="md:col-span-2">
-              <input aria-label="Venue name" autoFocus className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.6)'}} placeholder="Venue name" value={form.venueName} onChange={e=>setForm({...form, venueName:e.target.value})} />
-              {venueHints.length > 0 && (
-                <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
-                  {venueHints.map(v => (
-                    <li key={`${v.name}-${v.city}`}>
-                      <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ setForm({...form, venueName: v.name, city: v.city || form.city}); setVenueHints([]); }}>
-                        <span className="text-left" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
-                        <span className="ml-auto text-xs" style={{color:'#888'}}>{v.count || ''}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="relative md:col-span-2">
+          <input ref={venueRef} onFocus={()=>setActive('venueName')} aria-label="Venue name" className="input input-bordered w-full" style={inputStyle('venueName')} placeholder="Venue name" value={form.venueName} onChange={e=>setForm({...form, venueName:e.target.value})} onBlur={()=>{ if (form.venueName.trim()) setActive('date'); }} />
+          {venueHints.length > 0 && (
+            <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
+              {venueHints.map(v => (
+                <li key={`${v.name}-${v.city}`}>
+                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ setForm({...form, venueName: v.name, city: v.city || form.city}); setVenueHints([]); setActive('date'); setTimeout(()=>dateRef.current?.focus(),0); }}>
+                    <span className="text-left" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
+                    <span className="ml-auto text-xs" style={{color:'#888'}}>{v.count || ''}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <input aria-label="Address" className="input input-bordered w-full" style={inputStyle('address')} placeholder="Street address (optional)" value={form.address} onFocus={()=>setActive('address')} onChange={e=>setForm({...form, address:e.target.value})} />
+        <input aria-label="City" className="input input-bordered w-full" style={inputStyle('city')} placeholder="City" value={form.city} onFocus={()=>setActive('city')} onChange={e=>setForm({...form, city:e.target.value})} />
+        <input aria-label="Region" className="input input-bordered w-full" style={inputStyle('region')} placeholder="State/Region (optional)" value={form.region} onFocus={()=>setActive('region')} onChange={e=>setForm({...form, region:e.target.value})} />
+        <input aria-label="Country" className="input input-bordered w-full" style={inputStyle('country')} placeholder="Country (optional)" value={form.country} onFocus={()=>setActive('country')} onChange={e=>setForm({...form, country:e.target.value})} />
+
+        <input ref={dateRef} onFocus={()=>setActive('date')} aria-label="Event date" className="input input-bordered w-full" style={inputStyle('date')} type="datetime-local" value={form.date} onChange={e=>setForm({...form, date:e.target.value})} />
+        <input aria-label="Event title" className="input input-bordered w-full" style={inputStyle('title')} placeholder="Event title (optional)" value={form.title} onFocus={()=>setActive('title')} onChange={e=>setForm({...form, title:e.target.value})} />
+
+        <input ref={artistsRef} onFocus={()=>setActive('artists')} onBlur={confirmArtistsThenAdvance} aria-label="Artists" className="input input-bordered w-full md:col-span-2" style={inputStyle('artists')} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>setForm({...form, artists:e.target.value})} />
+        {artistHints.length>0 && (
+          <div className="md:col-span-2 -mt-2">
+            <div className="flex gap-2 flex-wrap">
+              {artistHints.map(a => (
+                <button type="button" key={a.name} onClick={()=>{
+                  const set = new Set(form.artists.split(',').map(s=>s.trim()).filter(Boolean));
+                  set.add(a.name);
+                  const nextArtists = Array.from(set).join(', ');
+                  const apply = (autoGenres=[]) => setForm({
+                    ...form,
+                    artists: nextArtists,
+                    genres: form.genres || autoGenres.slice(0,3).join(', '),
+                    links: { ...form.links, spotify: form.links.spotify || a.links?.spotify, soundcloud: form.links.soundcloud || a.links?.soundcloud }
+                  });
+                  if (!form.genres && Array.isArray(a.genres) && a.genres.length) {
+                    apply(a.genres);
+                  } else if (!form.genres) {
+                    fetch(`/api/search/genres?q=${encodeURIComponent(a.name)}&mode=from-artist`).then(r=>r.json()).then(g=>{
+                      const arr = Array.isArray(g.items)?g.items:[];
+                      apply(arr);
+                    }).catch(()=>apply([]));
+                  } else {
+                    apply([]);
+                  }
+                  setActive('genres'); setTimeout(()=>genresRef.current?.focus(),0);
+                }} className="px-2 py-1 rounded-full" style={{
+                  background:'#0b1220',
+                  color:'#9bd3ff',
+                  border:'1px solid rgba(0,207,255,0.25)'
+                }}>
+                  + {a.name}
+                </button>
+              ))}
             </div>
+          </div>
+        )}
 
-            <input aria-label="Address" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Street address (optional)" value={form.address} onChange={e=>setForm({...form, address:e.target.value})} />
-            <input aria-label="City" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="City" value={form.city} onChange={e=>setForm({...form, city:e.target.value})} />
-            <input aria-label="Region" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="State/Region (optional)" value={form.region} onChange={e=>setForm({...form, region:e.target.value})} />
-            <input aria-label="Country" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Country (optional)" value={form.country} onChange={e=>setForm({...form, country:e.target.value})} />
+        {/* Genres */}
+        <div className="md:col-span-2">
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-sm" style={{color:'#9CA3AF'}}>Genres</label>
+            <button type="button" className="text-xs underline" style={{color:'#9bd3ff'}} onClick={()=>{ setManualGenreMode(v=>!v); setTimeout(()=>genresRef.current?.focus(),0); setActive('genres'); }}>
+              {manualGenreMode ? 'Use auto genres' : 'Add genres manually'}
+            </button>
           </div>
-          {stepError && <div className="text-xs mt-2" style={{color:'#ef4444'}}>{stepError}</div>}
-          <div className="mt-3 flex justify-between gap-2">
-            <button type="button" onClick={goBack} className="btn btn-sm" style={{background:'#15151F', border:'1px solid rgba(255,255,255,0.1)', color:'#DADADA'}}>Back</button>
-            <button type="button" onClick={goNext} className="btn btn-sm" style={{
-              background: 'linear-gradient(#0b1220,#0b1220) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-              border: '1px solid transparent', color:'#E0E6FF'
-            }}>Next</button>
-          </div>
-        </ActiveWrap>
-      )}
-
-      {/* Step 3: Time */}
-      {step === 3 && (
-        <ActiveWrap>
-          <div className="grid grid-cols-1 gap-3">
-            <input aria-label="Event date" autoFocus className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.6)'}} type="datetime-local" value={form.date} onChange={e=>setForm({...form, date:e.target.value})} />
-            <input aria-label="Event title" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Event title (optional)" value={form.title} onChange={e=>setForm({...form, title:e.target.value})} />
-          </div>
-          {stepError && <div className="text-xs mt-2" style={{color:'#ef4444'}}>{stepError}</div>}
-          <div className="mt-3 flex justify-between gap-2">
-            <button type="button" onClick={goBack} className="btn btn-sm" style={{background:'#15151F', border:'1px solid rgba(255,255,255,0.1)', color:'#DADADA'}}>Back</button>
-            <button type="button" onClick={goNext} className="btn btn-sm" style={{
-              background: 'linear-gradient(#0b1220,#0b1220) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-              border: '1px solid transparent', color:'#E0E6FF'
-            }}>Next</button>
-          </div>
-        </ActiveWrap>
-      )}
-
-      {/* Step 4: Artists */}
-      {step === 4 && (
-        <ActiveWrap>
-          <div className="grid grid-cols-1 gap-3">
-            <input aria-label="Artists" autoFocus className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.6)'}} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>setForm({...form, artists:e.target.value})} />
-            {artistHints.length>0 && (
-              <div className="-mt-2">
-                <div className="flex gap-2 flex-wrap">
-                  {artistHints.map(a => (
-                    <button type="button" key={a.name} onClick={()=>{
-                      const set = new Set(form.artists.split(',').map(s=>s.trim()).filter(Boolean));
-                      set.add(a.name);
-                      const nextArtists = Array.from(set).join(', ');
-                      // If no genres yet, try auto fetch from server for selected artist
-                      const apply = (autoGenres=[]) => setForm({
-                        ...form,
-                        artists: nextArtists,
-                        genres: form.genres || autoGenres.slice(0,3).join(', '),
-                        links: { ...form.links, spotify: form.links.spotify || a.links?.spotify, soundcloud: form.links.soundcloud || a.links?.soundcloud }
-                      });
-                      if (!form.genres && Array.isArray(a.genres) && a.genres.length) {
-                        apply(a.genres);
-                      } else if (!form.genres) {
-                        fetch(`/api/search/genres?q=${encodeURIComponent(a.name)}&mode=from-artist`).then(r=>r.json()).then(g=>{
-                          const arr = Array.isArray(g.items)?g.items:[];
-                          apply(arr);
-                        }).catch(()=>apply([]));
-                      } else {
-                        apply([]);
-                      }
-                    }} className="px-2 py-1 rounded-full" style={{
-                      background:'#0b1220',
-                      color:'#9bd3ff',
-                      border:'1px solid rgba(0,207,255,0.25)'
-                    }}>
-                      + {a.name}
+          {!manualGenreMode && (
+            <div className="flex gap-2 flex-wrap">
+              {(autoGenres.length ? autoGenres : (form.genres? form.genres.split(',').map(s=>s.trim()).filter(Boolean):[])).slice(0,8).map(g => (
+                <span key={g} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>{g}</span>
+              ))}
+              {autoGenres.length===0 && <span className="text-xs" style={{color:'#666'}}>Add artists to auto-detect genres</span>}
+            </div>
+          )}
+          {manualGenreMode && (
+            <div>
+              <input ref={genresRef} onFocus={()=>setActive('genres')} aria-label="Genres" className="input input-bordered w-full" style={inputStyle('genres')} placeholder="Type to search allowed genres" value={form.genres} onChange={e=>setForm({...form, genres:e.target.value})} />
+              {genreHints.length>0 && (
+                <div className="-mt-2 flex gap-2 flex-wrap">
+                  {genreHints.slice(0,8).map(g => (
+                    <button type="button" key={g} onClick={()=>{
+                      const set = new Set(form.genres.split(',').map(s=>s.trim()).filter(Boolean));
+                      set.add(g);
+                      setForm({...form, genres: Array.from(set).join(', ')});
+                    }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
+                      + {g}
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
-          </div>
-          {stepError && <div className="text-xs mt-2" style={{color:'#ef4444'}}>{stepError}</div>}
-          <div className="mt-3 flex justify-between gap-2">
-            <button type="button" onClick={goBack} className="btn btn-sm" style={{background:'#15151F', border:'1px solid rgba(255,255,255,0.1)', color:'#DADADA'}}>Back</button>
-            <button type="button" onClick={goNext} className="btn btn-sm" style={{
-              background: 'linear-gradient(#0b1220,#0b1220) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-              border: '1px solid transparent', color:'#E0E6FF'
-            }}>Next</button>
-          </div>
-        </ActiveWrap>
-      )}
-
-      {/* Step 5: Genres */}
-      {step === 5 && (
-        <ActiveWrap>
-          <div className="md:col-span-2">
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-sm" style={{color:'#9CA3AF'}}>Genres</label>
-              <button type="button" className="text-xs underline" style={{color:'#9bd3ff'}} onClick={()=>setManualGenreMode(v=>!v)}>
-                {manualGenreMode ? 'Use auto genres' : 'Add genres manually'}
-              </button>
+              )}
             </div>
-            {!manualGenreMode && (
-              <div className="flex gap-2 flex-wrap">
-                {(autoGenres.length ? autoGenres : (form.genres? form.genres.split(',').map(s=>s.trim()).filter(Boolean):[])).slice(0,8).map(g => (
-                  <span key={g} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>{g}</span>
-                ))}
-                {autoGenres.length===0 && <span className="text-xs" style={{color:'#666'}}>Add artists to auto-detect genres</span>}
-              </div>
-            )}
-            {manualGenreMode && (
-              <div>
-                <input aria-label="Genres" autoFocus className="input input-bordered w-full" style={{background:'#15151F',color:'#00FFFF',borderColor:'rgba(0,255,255,0.6)'}} placeholder="Type to search allowed genres" value={form.genres} onChange={e=>setForm({...form, genres:e.target.value})} />
-                {genreHints.length>0 && (
-                  <div className="-mt-2 flex gap-2 flex-wrap">
-                    {genreHints.slice(0,8).map(g => (
-                      <button type="button" key={g} onClick={()=>{
-                        const set = new Set(form.genres.split(',').map(s=>s.trim()).filter(Boolean));
-                        set.add(g);
-                        setForm({...form, genres: Array.from(set).join(', ')});
-                      }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
-                        + {g}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="mt-3 flex justify-between gap-2">
-            <button type="button" onClick={goBack} className="btn btn-sm" style={{background:'#15151F', border:'1px solid rgba(255,255,255,0.1)', color:'#DADADA'}}>Back</button>
-            <button type="submit" disabled={busy} className="btn btn-sm" style={{
-              background: 'linear-gradient(#0b1220,#0b1220) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-              border: '1px solid transparent', color:'#E0E6FF'
-            }}>{busy ? 'Submitting…' : 'Submit'}</button>
-          </div>
-        </ActiveWrap>
-      )}
+          )}
+        </div>
+      </div>
+
+      {/* Extra links and submit */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <input aria-label="Spotify link" className="input input-bordered w-full" style={inputStyle('spotify')} placeholder="Spotify link (optional)" value={form.links.spotify} onFocus={()=>setActive('spotify')} onChange={e=>setForm({...form, links:{...form.links, spotify:e.target.value}})} />
+        <input aria-label="SoundCloud link" className="input input-bordered w-full" style={inputStyle('soundcloud')} placeholder="SoundCloud link (optional)" value={form.links.soundcloud} onFocus={()=>setActive('soundcloud')} onChange={e=>setForm({...form, links:{...form.links, soundcloud:e.target.value}})} />
+        <input aria-label="Other link" className="input input-bordered w-full" style={inputStyle('other')} placeholder="Other audio/link (optional)" value={form.links.other} onFocus={()=>setActive('other')} onChange={e=>setForm({...form, links:{...form.links, other:e.target.value}})} />
+      </div>
+      <div className="flex items-center gap-3">
+        <button className={`btn ${busy ? 'loading' : ''}`} style={primaryBtnStyle} disabled={busy}>Submit event</button>
+        {error && <div className="text-sm" style={{color:'#ef4444'}}>{error}</div>}
+        {ok && <div className="text-sm" style={{color:'#22c55e'}}>Thanks! We’ll review and publish it shortly.</div>}
+      </div>
 
       {/* Unknown artist confirmation dialog */}
       {confirmUnknown.open && (
@@ -529,33 +493,18 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               ))}
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={()=>setConfirmUnknown({ open:false, names:[] })} className="btn btn-sm" style={{background:'#15151F', border:'1px solid rgba(255,255,255,0.1)', color:'#DADADA'}}>Go back</button>
-              <button type="button" onClick={()=>{ setConfirmUnknown({ open:false, names:[] }); setStep(5); }} className="btn btn-sm" style={{
-                background: 'linear-gradient(#0b1220,#0b1220) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box', border:'1px solid transparent', color:'#E0E6FF'
-              }}>Use anyway</button>
+              <button type="button" onClick={()=>setConfirmUnknown({ open:false, names:[] })} className="btn btn-sm" style={ghostBtnStyle}>Go back</button>
+              <button type="button" onClick={()=>{ setConfirmUnknown({ open:false, names:[] }); setActive('genres'); setTimeout(()=>genresRef.current?.focus(),0); }} className="btn btn-sm" style={primaryBtnStyle}>Use anyway</button>
             </div>
           </div>
         </div>
       )}
 
-      {step === 5 && (
-        <>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <input aria-label="Spotify link" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Spotify link (optional)" value={form.links.spotify} onChange={e=>setForm({...form, links:{...form.links, spotify:e.target.value}})} />
-            <input aria-label="SoundCloud link" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="SoundCloud link (optional)" value={form.links.soundcloud} onChange={e=>setForm({...form, links:{...form.links, soundcloud:e.target.value}})} />
-            <input aria-label="Other link" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Other audio/link (optional)" value={form.links.other} onChange={e=>setForm({...form, links:{...form.links, other:e.target.value}})} />
-          </div>
-          {linkStatus.state==='ok' && (
-            <div className="text-xs -mt-2" style={{color:'#9CA3AF'}}>
-              {(!form.artists || (!form.genres && autoGenres.length===0)) && 'Tip: start typing artist names — we’ll auto-suggest and fill their genres when possible.'}
-            </div>
-          )}
-        </>
+      {linkStatus.state==='ok' && (
+        <div className="text-xs -mt-2" style={{color:'#9CA3AF'}}>
+          {(!form.artists || (!form.genres && autoGenres.length===0)) && 'Tip: start typing artist names — we’ll auto-suggest and fill their genres when possible.'}
+        </div>
       )}
-
-      {/* Status messages */}
-      {error && <div className="text-sm mt-2" style={{color:'#ef4444'}}>{error}</div>}
-      {ok && <div className="text-sm mt-2" style={{color:'#22c55e'}}>Thanks! We’ll review and publish it shortly.</div>}
     </form>
   );
 }
