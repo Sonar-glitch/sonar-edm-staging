@@ -24,6 +24,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [genreHints, setGenreHints] = useState([]);
   const [autoGenres, setAutoGenres] = useState([]);
   const [manualGenreMode, setManualGenreMode] = useState(false);
+  const lastValidatedUrlRef = useRef('');
 
   // Small debounce util
   const debounceRef = useRef({});
@@ -108,9 +109,11 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     if (!url) { setLinkStatus({ state: 'idle' }); return; }
     try {
       setLinkStatus({ state: 'checking' });
+      lastValidatedUrlRef.current = url;
       const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       const data = await resp.json();
       if (resp.ok && data.isValid) {
+        if (lastValidatedUrlRef.current !== url) return; // ignore stale results
         setLinkStatus({ state: 'ok', details: data });
         // Auto-fill known fields from details if empty
         const d = data.details || {};
@@ -170,6 +173,14 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     } catch (e) { setLinkStatus({ state: 'bad', details: { error: e.message } }); }
   };
 
+  // Debounced auto-validate on ticketUrl change
+  useEffect(() => {
+    const u = (form.ticketUrl || '').trim();
+    if (!u) { setLinkStatus({ state: 'idle' }); return; }
+    const h = setTimeout(() => { validateLink(u); }, 600);
+    return () => clearTimeout(h);
+  }, [form.ticketUrl]);
+
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setError(null); setOk(false);
@@ -220,6 +231,16 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             border: '1px solid transparent',
             color:'#E0E6FF'
           }}>Close</button>
+      </div>
+      {/* Primary: Event/Ticket link first */}
+      <div>
+        <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
+        <input aria-label="Ticket URL" autoFocus className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.35)'}} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
+        <div className="text-xs mt-1">
+          {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
+          {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
+          {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
+        </div>
       </div>
 
   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -321,14 +342,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           )}
         </div>
 
-        <div>
-          <input aria-label="Ticket URL" className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Ticket URL (required for verification)" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
-          <div className="text-xs mt-1">
-            {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
-            {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
-            {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
-          </div>
-        </div>
+  {/* ticket link moved to top */}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
