@@ -43,9 +43,24 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const fetchArtistHints = useMemo(() => debounced('artists', async (q) => {
     if (!q?.trim()) return setArtistHints([]);
     try {
+      // Primary in-house search
       const r = await fetch(`/api/search/artists?q=${encodeURIComponent(q)}&limit=8`);
       const d = await r.json();
-      setArtistHints(Array.isArray(d.items) ? d.items : []);
+      let items = Array.isArray(d.items) ? d.items : [];
+
+      // If too few results, optionally hit a secondary aggregator endpoint if available
+      if (items.length < 3) {
+        try {
+          const r2 = await fetch(`/api/search/artists?q=${encodeURIComponent(q)}&limit=12&source=expanded`);
+          const d2 = await r2.json();
+          const more = Array.isArray(d2.items) ? d2.items : [];
+          // Merge unique by name
+          const map = new Map();
+          [...items, ...more].forEach(a => { if (a?.name) map.set(a.name.toLowerCase(), a); });
+          items = Array.from(map.values());
+        } catch {}
+      }
+      setArtistHints(items);
     } catch { setArtistHints([]); }
   }, 220), []);
 
@@ -107,7 +122,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       <div className="flex items-start justify-between">
         <h3 className="text-base font-semibold" style={{color:'#DADADA'}}>Suggest an Event</h3>
         <button type="button" onClick={() => onClose?.()} aria-label="Close add event panel"
-          className="btn btn-xs" style={{background:'linear-gradient(135deg,#00CFFF,#FF00CC)',color:'#fff',border:'none'}}>Close</button>
+          className="btn btn-xs"
+          style={{
+            background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+            border: '1px solid transparent',
+            color:'#E0E6FF'
+          }}>Close</button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -140,8 +160,29 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                 <button type="button" key={a.name} onClick={()=>{
                   const set = new Set(form.artists.split(',').map(s=>s.trim()).filter(Boolean));
                   set.add(a.name);
-                  setForm({...form, artists: Array.from(set).join(', '), genres: form.genres || (a.genres||[]).slice(0,2).join(', '), links: { ...form.links, spotify: form.links.spotify || a.links?.spotify, soundcloud: form.links.soundcloud || a.links?.soundcloud }});
-                }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
+                  const nextArtists = Array.from(set).join(', ');
+                  // If no genres yet, try auto fetch from server for selected artist
+                  const apply = (autoGenres=[]) => setForm({
+                    ...form,
+                    artists: nextArtists,
+                    genres: form.genres || autoGenres.slice(0,3).join(', '),
+                    links: { ...form.links, spotify: form.links.spotify || a.links?.spotify, soundcloud: form.links.soundcloud || a.links?.soundcloud }
+                  });
+                  if (!form.genres && Array.isArray(a.genres) && a.genres.length) {
+                    apply(a.genres);
+                  } else if (!form.genres) {
+                    fetch(`/api/search/genres?q=${encodeURIComponent(a.name)}&mode=from-artist`).then(r=>r.json()).then(g=>{
+                      const arr = Array.isArray(g.items)?g.items:[];
+                      apply(arr);
+                    }).catch(()=>apply([]));
+                  } else {
+                    apply([]);
+                  }
+                }} className="px-2 py-1 rounded-full" style={{
+                  background:'#0b1220',
+                  color:'#9bd3ff',
+                  border:'1px solid rgba(0,207,255,0.25)'
+                }}>
                   + {a.name}
                 </button>
               ))}
@@ -185,7 +226,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       <textarea aria-label="Notes" className="textarea textarea-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} rows={3} placeholder="Notes (optional)" value={form.notes} onChange={e=>setForm({...form, notes:e.target.value})} />
 
       <div className="flex items-center gap-3">
-        <button className={`btn ${busy ? 'loading' : ''}`} style={{ background: 'linear-gradient(135deg,#00CFFF,#FF00CC)', color:'#fff', border:'none' }} disabled={busy}>Submit event</button>
+        <button className={`btn ${busy ? 'loading' : ''}`}
+          style={{
+            background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+            border: '1px solid transparent',
+            color:'#E0E6FF'
+          }} disabled={busy}>Submit event</button>
         {error && <div className="text-sm" style={{color:'#ef4444'}}>{error}</div>}
         {ok && <div className="text-sm" style={{color:'#22c55e'}}>Thanks! We’ll review and publish it shortly.</div>}
       </div>

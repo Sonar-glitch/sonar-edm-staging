@@ -37,7 +37,7 @@
 
 /* EVENT GROUPING STYLES - ENHANCED */
 .eventGroup {
-  margin-bottom: 1.2rem; /* tighter: reduce vertical gap between bundles */
+  margin-bottom: 0.9rem; /* even tighter gap between bundles */
 }
 
 .groupHeader {
@@ -95,7 +95,7 @@
 .groupEvents {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem; /* tighter card-to-card spacing */
+  gap: 0.6rem; /* tighter card-to-card spacing */
   padding-left: 0.5rem; /* slightly reduced indent */
 }
 

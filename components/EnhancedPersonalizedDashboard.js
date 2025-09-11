@@ -1308,23 +1308,23 @@ export default function EnhancedPersonalizedDashboard() {
                   border: '1px solid rgba(255,255,255,0.12)',
                   borderRadius: 12,
                   background: 'rgba(255,255,255,0.03)',
-                  padding: '12px',
+                  padding: '16px',
                   marginBottom: 0
                 }}>
                   <div
                     style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(320px,1fr) minmax(320px,1fr)',
+                      display: 'flex',
+                      flexDirection: 'column',
                       alignItems: 'center',
                       gap: '1rem'
                     }}
                   >
-                    {/* Left: Vibe slider (centered within its column) */}
-                    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center' }}>
+                    {/* Vibe slider on top, centered */}
+                    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', width:'100%', maxWidth: 720 }}>
                       <label style={{ display: 'block', marginBottom: 8, color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
                         Vibe Match: {eventFilters.vibeMatch}%
                       </label>
-                      <div style={{ position: 'relative', width: '100%', maxWidth: 520 }}>
+                      <div style={{ position: 'relative', width: '100%' }}>
                         <input
                           type="range"
                           min="0"
@@ -1348,18 +1348,16 @@ export default function EnhancedPersonalizedDashboard() {
                       </div>
                     </div>
 
-                    {/* Right: City search + Use My Location (inline, vertically centered) */}
-                    <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', justifyContent:'flex-end' }}>
-                      <div style={{ flex: 1, minWidth: 260 }}>
-                        <EnhancedLocationSearch
-                          selectedLocation={selectedLocation || userLocation}
-                          onLocationSelect={(locationData) => {
-                            setSelectedLocation(locationData);
-                            setUserLocation(locationData);
-                            setEventFilters(prev => ({ ...prev, location: locationData }));
-                          }}
-                        />
-                      </div>
+                    {/* City search below, centered with Refresh */}
+                    <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', justifyContent:'center', width:'100%', maxWidth: 720 }}>
+                      <EnhancedLocationSearch
+                        selectedLocation={selectedLocation || userLocation}
+                        onLocationSelect={(locationData) => {
+                          setSelectedLocation(locationData);
+                          setUserLocation(locationData);
+                          setEventFilters(prev => ({ ...prev, location: locationData }));
+                        }}
+                      />
                       <button
                         type="button"
                         onClick={requestBrowserLocation}
@@ -1377,7 +1375,7 @@ export default function EnhancedPersonalizedDashboard() {
                           gap: '6px'
                         }}
                       >
-                        📍 {userLocation ? 'Refresh' : 'Use Location'}
+                        � Refresh
                       </button>
                     </div>
                   </div>
