@@ -416,15 +416,24 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Date & time pickers */}
         <div className="md:col-span-1">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event date</label>
-          <input ref={dateRef} type="date" onFocus={()=>setActive('date')} className={inputClass('date')} style={inputStyle('date')} value={form.date} onChange={e=>{ setForm({...form, date:e.target.value}); setErrors(prev=>({ ...prev, date: undefined })); }} />
+          <div className="relative">
+            <input ref={dateRef} type="date" onFocus={()=>setActive('date')} className={`${inputClass('date')} pr-10`} style={inputStyle('date')} value={form.date} onChange={e=>{ setForm({...form, date:e.target.value}); setErrors(prev=>({ ...prev, date: undefined })); }} />
+            {form.date && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+          </div>
         </div>
         <div className="md:col-span-1">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Start time</label>
-          <input ref={startRef} type="time" step="900" onFocus={()=>setActive('startTime')} className={inputClass('startTime')} style={inputStyle('startTime')} value={form.startTime} onChange={e=>{ setForm({...form, startTime:e.target.value}); setErrors(prev=>({ ...prev, startTime: undefined })); }} />
+          <div className="relative">
+            <input ref={startRef} type="time" step="900" onFocus={()=>setActive('startTime')} className={`${inputClass('startTime')} pr-10`} style={inputStyle('startTime')} value={form.startTime} onChange={e=>{ setForm({...form, startTime:e.target.value}); setErrors(prev=>({ ...prev, startTime: undefined })); }} />
+            {form.startTime && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+          </div>
         </div>
         <div className="md:col-span-1">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>End time (optional)</label>
-          <input ref={endRef} type="time" step="900" onFocus={()=>setActive('endTime')} className={inputClass('endTime')} style={inputStyle('endTime')} value={form.endTime} onChange={e=>setForm({...form, endTime:e.target.value})} />
+          <div className="relative">
+            <input ref={endRef} type="time" step="900" onFocus={()=>setActive('endTime')} className={`${inputClass('endTime')} pr-10`} style={inputStyle('endTime')} value={form.endTime} onChange={e=>setForm({...form, endTime:e.target.value})} />
+            {form.endTime && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+          </div>
         </div>
         <div className="md:col-span-1">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event title (optional)</label>
