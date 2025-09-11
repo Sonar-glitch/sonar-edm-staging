@@ -1,40 +1,52 @@
-import { getUserLocation } from '@/lib/locationUtils';
+// Minimal IP-based location endpoint with safe Toronto fallback.
+// Avoids 404s for client calls from EnhancedPersonalizedDashboard and EnhancedEventList.
+// In production, replace with a real IP geolocation service via env-configured URL.
 
-export default async function handler(req, res) {
+function handler(req, res) {
+  if (req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
   try {
-    // Check if location is in cookies
-    const cookies = req.headers.cookie || '';
-    const cookieObj = cookies.split(';').reduce((acc, cookie) => {
-      const [key, value] = cookie.trim().split('=');
-      if (key && value) {
-        acc[key] = value;
-      }
-      return acc;
-    }, {});
-    
-    const locationCookie = cookieObj.userLocation;
-    
-    if (locationCookie) {
-      try {
-        const locationData = JSON.parse(decodeURIComponent(locationCookie));
-        const now = Date.now();
-        const locationAge = locationData?.timestamp ? now - locationData.timestamp : Infinity;
-        
-        // Use cookie location if not expired (24 hours)
-        if (locationData && locationAge < 24 * 60 * 60 * 1000) {
-          return res.status(200).json(locationData);
-        }
-      } catch (e) {
-        console.error('Error parsing location cookie:', e);
-      }
+    // Best-effort header-based hints (CDN/proxy specific); often unavailable on Heroku
+    const h = req.headers || {};
+    const hintedCity = h['x-vercel-ip-city'] || h['x-geo-city'] || h['cf-ipcity'] || h['x-appengine-city'];
+    const hintedRegion = h['x-vercel-ip-country-region'] || h['x-geo-region'] || h['cf-region'] || h['x-appengine-region'];
+    const hintedCountry = h['x-vercel-ip-country'] || h['x-geo-country'] || h['cf-ipcountry'] || h['x-appengine-country'];
+
+    // Known cloud DC cities that shouldn't be surfaced to users
+    const knownDataCenters = new Set(['Ashburn', 'Boardman', 'Dulles', 'The Dalles', 'Council Bluffs', 'Mountain View']);
+
+    // If we have reasonable hints and city isn't a DC, surface them but include Toronto lat/lon fallback until real geo lookup is wired
+  if (hintedCity && !knownDataCenters.has(String(hintedCity))) {
+      return res.status(200).json({
+        city: String(hintedCity),
+        region: hintedRegion ? String(hintedRegion) : 'Unknown',
+        country: hintedCountry ? String(hintedCountry) : 'Unknown',
+        // Provide approximate Toronto coords as neutral fallback for map-based features
+        latitude: 43.6532,
+        longitude: -79.3832,
+        lat: 43.6532,
+        lon: -79.3832,
+        source: 'header-hints+toronto-fallback'
+      });
     }
-    
-    // If no valid cookie location, detect from request
-    const detectedLocation = await getUserLocation(req);
-    
-    return res.status(200).json(detectedLocation);
-  } catch (error) {
-    console.error('Error getting location:', error);
-    return res.status(500).json({ error: 'Failed to get location' });
+
+    // Default: Toronto fallback per product rule
+    return res.status(200).json({
+      city: 'Toronto',
+      region: 'Ontario',
+      country: 'Canada',
+      latitude: 43.6532,
+      longitude: -79.3832,
+      lat: 43.6532,
+      lon: -79.3832,
+      source: 'toronto-fallback'
+    });
+  } catch (e) {
+    return res.status(500).json({ error: 'IP location lookup failed', message: e.message });
   }
 }
+
+module.exports = handler;
+ 
