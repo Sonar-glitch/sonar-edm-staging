@@ -3,6 +3,7 @@ import { authOptions } from '../../auth/[...nextauth]';
 import { isAdmin } from '../../../../lib/admin';
 import { connectToDatabase as sharedConnect } from '../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
+import { upsertUnifiedEvent } from '../../../../lib/eventDeduper';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
@@ -21,27 +22,17 @@ export default async function handler(req, res) {
   const day = new Date(sub.startUtc).toISOString().slice(0,10);
   const norm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
   const eventKey = sub.eventKey || `${day}|${norm(sub.venue?.name)}|${norm(sub.title)}`;
-    const existing = await db.collection('events_unified').findOne({ eventKey });
-    const mergedUrls = Array.from(new Set([...(existing?.urls||[]), sub.tickets?.ticketUrl].filter(Boolean)));
-    const mergedArtists = Array.from(new Set([...(existing?.artists||[]), ...(sub.artists||[])]));
-    const doc = {
+    await upsertUnifiedEvent(db, {
       eventKey,
       title: sub.title,
-      startUtc: new Date(sub.startUtc),
+      startUtc: sub.startUtc,
       venue: sub.venue,
       tickets: sub.tickets,
-      genres: sub.genres || existing?.genres || [],
-      urls: mergedUrls,
-      artists: mergedArtists,
+      genres: sub.genres,
+      artists: sub.artists,
       source: 'user',
-      sourceId: `user:${id}`,
-      meta: { ...(existing?.meta||{}), submittedBy: sub.submittedBy, approvedBy: session.user.email, approvedAt: new Date() }
-    };
-    await db.collection('events_unified').updateOne(
-      { eventKey },
-      { $set: doc },
-      { upsert: true }
-    );
+      sourceId: `user:${id}`
+    });
     await db.collection('user_event_submissions').updateOne(
       { _id: new ObjectId(id) },
       { $set: { status: 'approved', reviewedAt: new Date(), reviewedBy: session.user.email } }
