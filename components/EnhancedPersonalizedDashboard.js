@@ -1309,7 +1309,7 @@ export default function EnhancedPersonalizedDashboard() {
                     <div style={{
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'flex-end',
+                      justifyContent: 'flex-start',
                       gap: '0.5rem',
                       minWidth: 280,
                       flex: 1
