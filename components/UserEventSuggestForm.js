@@ -79,7 +79,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   };
 
   const fetchVenueHints = useMemo(() => debounced('venues', async (q) => {
-    if (!q?.trim()) return setVenueHints([]);
+    const t = (q || '').trim();
+    // Only show suggestions after the user has typed enough characters
+    if (t.length < 3) return setVenueHints([]);
     try {
       const query = [q, form.city].filter(Boolean).join(' ');
       const r = await fetch(`/api/location/places?q=${encodeURIComponent(query)}`);
@@ -89,8 +91,10 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   }, 200), [form.city]);
 
   const fetchAddressHints = useMemo(() => debounced('address', async (q, city) => {
-    const query = [q, city].filter(Boolean).join(' ');
-    if (!query?.trim()) return setAddressHints([]);
+    const t = (q || '').trim();
+    // Avoid showing options just because a city is known; require user typing
+    if (t.length < 3) return setAddressHints([]);
+    const query = [t, city].filter(Boolean).join(' ');
     try {
       const r = await fetch(`/api/location/places?q=${encodeURIComponent(query)}`);
       const d = await r.json();
@@ -148,10 +152,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       }
       const list = Array.from(setG).slice(0,8);
       setAutoGenres(list);
-      // Only pre-fill if user hasn't started typing genres
-      if (!form.genres && list.length) {
-        setForm(prev => ({ ...prev, genres: list.slice(0,3).join(', ') }));
-      }
+      // Do not auto-fill genres; let user click chips to add
     };
     run();
   }, [form.artists]);
@@ -361,7 +362,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       <div>
         <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
         <div className="relative">
-          <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`${inputClass('ticketUrl')} pr-10 ${linkStatus.state==='bad' ? 'input-error' : ''}`} style={inputStyle('ticketUrl')} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
+          <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`${inputClass('ticketUrl')} pr-10 ${linkStatus.state==='bad' ? 'input-error' : ''}`} style={{...inputStyle('ticketUrl'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
           {linkStatus.state==='ok' && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
         </div>
         <div className="text-xs mt-1 flex items-center gap-3">
@@ -380,7 +381,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               onFocus={()=>setActive('venueName')}
               aria-label="Venue name"
               className={`${inputClass('venueName')} pr-10`}
-              style={inputStyle('venueName')}
+              style={{...inputStyle('venueName'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
               placeholder="Venue name"
               value={form.venueName}
               onChange={e=>{ setForm({...form, venueName:e.target.value}); setErrors(prev=>({ ...prev, venueName: undefined })); }}
@@ -396,12 +397,13 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             )}
           </div>
           {venueHints.length > 0 && (
-            <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
+            <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.15)'}}>
               {venueHints.map(v => (
                 <li key={`${v.name}-${v.place_id || v.city || ''}`}>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm w-full justify-start"
+                    className="w-full text-left px-3 py-2 rounded-md"
+                    style={{ background:'#0f1420', border:'1px solid rgba(0,255,255,0.08)', color:'#DADADA' }}
                     onClick={()=>{
                       setForm({
                         ...form,
@@ -415,11 +417,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                       // If address came with the venue, consider it confirmed as well
                       if (v.formattedAddress || v.address) setAddressConfirmed(true);
                       setVenueHints([]);
-                      // Don’t force move; user can proceed naturally
                     }}
                   >
-                    <span className="text-left" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
-                    <span className="ml-auto text-xs" style={{color:'#888'}}>{v.formattedAddress || ''}</span>
+                    <div className="flex items-center gap-3">
+                      <span className="truncate" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
+                      <span className="ml-auto text-xs truncate" style={{color:'#8B93A6'}}>{v.formattedAddress || ''}</span>
+                    </div>
                   </button>
                 </li>
               ))}
@@ -435,18 +438,17 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             onFocus={()=>setActive('address')}
             aria-label="Venue address"
             className={`${inputClass('address')} pr-10`}
-            style={inputStyle('address')}
+            style={{...inputStyle('address'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
             placeholder="Search and select the correct address"
             value={form.address}
             onChange={e=>{ setForm({...form, address:e.target.value}); setErrors(prev=>({ ...prev, address: undefined })); setAddressConfirmed(false); }}
-            onBlur={()=>{ if (form.address.trim()) setAddressConfirmed(true); }}
           />
           {addressConfirmed && (<span className="absolute right-2 top-8 md:top-9" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
           {addressHints.length>0 && (
-            <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
+            <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.15)'}}>
               {addressHints.map(v => (
                 <li key={`addr-${v.place_id || v.formattedAddress || v.name}`}>
-                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ 
+                  <button type="button" className="w-full text-left px-3 py-2 rounded-md" style={{ background:'#0f1420', border:'1px solid rgba(0,255,255,0.08)', color:'#DADADA' }} onClick={()=>{ 
                     setForm({
                       ...form,
                       address: v.formattedAddress || v.name || form.address,
@@ -457,7 +459,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                     setAddressConfirmed(true);
                     setAddressHints([]);
                   }}>
-                    <span className="text-left" style={{color:'#DADADA'}}>{v.formattedAddress || v.name}</span>
+                    <span className="truncate" style={{color:'#DADADA'}}>{v.formattedAddress || v.name}</span>
                   </button>
                 </li>
               ))}
@@ -473,7 +475,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               type="button"
               ref={dateRef}
               className={`input input-bordered w-full text-left pr-10 ${errors.date||errors.startTime ? 'input-error' : ''}`}
-              style={inputStyle('date')}
+              style={{...inputStyle('date'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
               onClick={()=>{
                 // Seed temp values from form or sensible defaults
                 setTmpDate(form.date || new Date().toISOString().slice(0,10));
@@ -492,13 +494,13 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Event title stays */}
         <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event title (optional)</label>
-          <input aria-label="Event title" className={inputClass('title')} style={inputStyle('title')} placeholder="Event title (optional)" value={form.title} onFocus={()=>setActive('title')} onChange={e=>setForm({...form, title:e.target.value})} />
+          <input aria-label="Event title" className={inputClass('title')} style={{...inputStyle('title'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Event title (optional)" value={form.title} onFocus={()=>setActive('title')} onChange={e=>setForm({...form, title:e.target.value})} />
         </div>
 
         {/* Artists */}
         <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Artists</label>
-          <input ref={artistsRef} onFocus={()=>setActive('artists')} aria-label="Artists" className={inputClass('artists')} style={inputStyle('artists')} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>{ setAckUnknownArtists(false); setForm({...form, artists:e.target.value}); setErrors(prev=>({ ...prev, artists: undefined })); }} />
+          <input ref={artistsRef} onFocus={()=>setActive('artists')} aria-label="Artists" className={inputClass('artists')} style={{...inputStyle('artists'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>{ setAckUnknownArtists(false); setForm({...form, artists:e.target.value}); setErrors(prev=>({ ...prev, artists: undefined })); }} />
           {artistHints.length>0 && (
             <div className="mt-1 flex gap-2 flex-wrap">
               {artistHints.map(a => (
@@ -530,7 +532,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Genres (always editable) */}
         <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Genres</label>
-          <input ref={genresRef} onFocus={()=>setActive('genres')} aria-label="Genres" className={inputClass('genres')} style={inputStyle('genres')} placeholder="Type to search genres (e.g., house, techno, progressive)" value={form.genres} onChange={e=>{ setForm({...form, genres:e.target.value}); setErrors(prev=>({ ...prev, genres: undefined })); }} />
+          <input ref={genresRef} onFocus={()=>setActive('genres')} aria-label="Genres" className={inputClass('genres')} style={{...inputStyle('genres'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Type to search genres (e.g., house, techno, progressive)" value={form.genres} onChange={e=>{ setForm({...form, genres:e.target.value}); setErrors(prev=>({ ...prev, genres: undefined })); }} />
           {/* Auto genre chips */}
           {(!form.genres && autoGenres.length>0) && (
             <div className="mt-1 flex gap-2 flex-wrap">
@@ -564,9 +566,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
 
       {/* Extra links and submit */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <input aria-label="Spotify link" className="input input-bordered w-full" style={inputStyle('spotify')} placeholder="Spotify link (optional)" value={form.links.spotify} onFocus={()=>setActive('spotify')} onChange={e=>setForm({...form, links:{...form.links, spotify:e.target.value}})} />
-        <input aria-label="SoundCloud link" className="input input-bordered w-full" style={inputStyle('soundcloud')} placeholder="SoundCloud link (optional)" value={form.links.soundcloud} onFocus={()=>setActive('soundcloud')} onChange={e=>setForm({...form, links:{...form.links, soundcloud:e.target.value}})} />
-        <input aria-label="Other link" className="input input-bordered w-full" style={inputStyle('other')} placeholder="Other audio/link (optional)" value={form.links.other} onFocus={()=>setActive('other')} onChange={e=>setForm({...form, links:{...form.links, other:e.target.value}})} />
+  <input aria-label="Spotify link" className="input input-bordered w-full" style={{...inputStyle('spotify'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Spotify link (optional)" value={form.links.spotify} onFocus={()=>setActive('spotify')} onChange={e=>setForm({...form, links:{...form.links, spotify:e.target.value}})} />
+  <input aria-label="SoundCloud link" className="input input-bordered w-full" style={{...inputStyle('soundcloud'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="SoundCloud link (optional)" value={form.links.soundcloud} onFocus={()=>setActive('soundcloud')} onChange={e=>setForm({...form, links:{...form.links, soundcloud:e.target.value}})} />
+  <input aria-label="Other link" className="input input-bordered w-full" style={{...inputStyle('other'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Other audio/link (optional)" value={form.links.other} onFocus={()=>setActive('other')} onChange={e=>setForm({...form, links:{...form.links, other:e.target.value}})} />
       </div>
 
       <div className="flex items-center gap-3">
@@ -596,14 +598,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Date</label>
-                <input type="date" value={tmpDate} onChange={e=>setTmpDate(e.target.value)} className="input input-bordered w-full" />
+                <input type="date" value={tmpDate} onChange={e=>setTmpDate(e.target.value)} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
               </div>
               <div>
                 <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Start time</label>
                 <div className="flex gap-2">
-                  <input type="time" step={3600} value={tmpStart} onChange={e=>setTmpStart(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" />
-                  <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpStart('22:00')}>10:00 PM</button>
-                  <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpStart('23:00')}>11:00 PM</button>
+                  <input type="time" step={3600} value={tmpStart} onChange={e=>setTmpStart(e.target.value.replace(/:(\d\d)$/, ':00') || '22:00')} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
                 </div>
               </div>
 
@@ -626,9 +626,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                 <div>
                   <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>End time</label>
                   <div className="flex gap-2">
-                    <input type="time" step={3600} value={tmpEnd} onChange={e=>setTmpEnd(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" />
-                    <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpEnd(addHours(tmpStart,5))}>+5h</button>
-                    <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpEnd('02:00')}>2:00 AM</button>
+                    <input type="time" step={3600} value={tmpEnd} onChange={e=>setTmpEnd(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
                   </div>
                 </div>
               )}
