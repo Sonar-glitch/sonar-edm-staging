@@ -46,6 +46,15 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [tmpHasEnd, setTmpHasEnd] = useState(false);
   const [tmpEnd, setTmpEnd] = useState('02:00');
 
+  // Utility to add hours to HH:MM, clamping minutes to :00
+  const addHours = (hhmm, hours) => {
+    if (!hhmm) return '';
+    const [H, M] = hhmm.split(':').map(Number);
+    const total = ((H || 0) + (hours || 0)) % 24;
+    const HH = String((total + 24) % 24).padStart(2, '0');
+    return `${HH}:00`;
+  };
+
   // Refs for progressive focus
   const urlRef = useRef(null);
   const venueRef = useRef(null);
@@ -596,8 +605,20 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                   <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpStart('23:00')}>11:00 PM</button>
                 </div>
               </div>
+
+              {/* Suggest a default 5-hour duration, but require explicit confirmation */}
+              {!tmpHasEnd && tmpStart && (
+                <div className="sm:col-span-2 flex items-center justify-between rounded-md px-3 py-2" style={{background:'#0f1420', border:'1px dashed rgba(0,207,255,0.25)'}}>
+                  <div className="text-xs" style={{color:'#9CA3AF'}}>Suggest end time 5 hours after start: <span style={{color:'#DADADA'}}>{addHours(tmpStart, 5)}</span>. You can ignore this; admins will approve.</div>
+                  <div className="flex gap-2">
+                    <button type="button" className="btn btn-xs" style={ghostBtnStyle} onClick={()=>{/* dismiss suggestion by doing nothing */}}>Dismiss</button>
+                    <button type="button" className="btn btn-xs" style={primaryBtnStyle} onClick={()=>{ setTmpHasEnd(true); setTmpEnd(addHours(tmpStart,5)); }}>Apply +5h</button>
+                  </div>
+                </div>
+              )}
+
               <div className="sm:col-span-2 flex items-center gap-2">
-                <input id="addEnd" type="checkbox" checked={tmpHasEnd} onChange={e=>setTmpHasEnd(e.target.checked)} />
+                <input id="addEnd" type="checkbox" checked={tmpHasEnd} onChange={e=>{ const v = e.target.checked; setTmpHasEnd(v); if (v && (!tmpEnd || tmpEnd==='02:00')) setTmpEnd(addHours(tmpStart,5)); }} />
                 <label htmlFor="addEnd" className="text-sm" style={{color:'#9CA3AF'}}>Add end time (optional)</label>
               </div>
               {tmpHasEnd && (
@@ -605,6 +626,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                   <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>End time</label>
                   <div className="flex gap-2">
                     <input type="time" step={3600} value={tmpEnd} onChange={e=>setTmpEnd(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" />
+                    <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpEnd(addHours(tmpStart,5))}>+5h</button>
                     <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpEnd('02:00')}>2:00 AM</button>
                   </div>
                 </div>
