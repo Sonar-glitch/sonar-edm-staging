@@ -1307,10 +1307,10 @@ export default function EnhancedPersonalizedDashboard() {
 
                     {/* Right: Location search (fills right half) + Refresh */}
                     <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'flex-start',
-                      gap: '0.5rem',
+                      display: 'grid',
+                      gridTemplateColumns: '1fr auto',
+                      alignItems: 'stretch',
+                      columnGap: '0.5rem',
                       minWidth: 280,
                       flex: 1
                     }}>
@@ -1318,6 +1318,7 @@ export default function EnhancedPersonalizedDashboard() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ width: '100%' }}>
                           <EnhancedLocationSearch
+                            compact
                             selectedLocation={selectedLocation || userLocation}
                             onLocationSelect={(locationData) => {
                               setSelectedLocation(locationData);
@@ -1335,7 +1336,8 @@ export default function EnhancedPersonalizedDashboard() {
                           background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
                           border: '1px solid transparent',
                           color: '#E0E6FF',
-                          padding: '6px 10px',
+                          padding: '0 12px',
+                          height: 40,
                           borderRadius: 999,
                           cursor: 'pointer',
                           fontSize: '0.85rem',

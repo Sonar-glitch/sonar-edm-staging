@@ -13,7 +13,7 @@ import React, { useState, useEffect, useRef } from 'react';
       const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY; Preserves the original dark theme styling while adding search functionality
  * Updated to use non-deprecated Google Geocoding API
  */
-export default function EnhancedLocationSearch({ selectedLocation, onLocationSelect }) {
+export default function EnhancedLocationSearch({ selectedLocation, onLocationSelect, compact = false }) {
   const [isSearchMode, setIsSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
@@ -360,33 +360,58 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
     return parts.join(', ') || 'Unknown Location';
   };
 
+  // Container styles (support compact mode for equal-height alignment in filter row)
+  const containerStyle = compact
+    ? {
+        padding: '0 12px',
+        marginBottom: 0,
+        height: 40,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        background: 'rgba(21, 21, 31, 0.8)',
+        backdropFilter: 'blur(20px)',
+        borderRadius: 999,
+        border: '1px solid rgba(0, 255, 255, 0.1)',
+        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+        color: '#DADADA',
+        position: 'relative',
+        width: '100%'
+      }
+    : {
+        padding: '1rem',
+        marginBottom: '2rem', // Add spacing between sections
+        background: 'rgba(21, 21, 31, 0.8)', // Glassmorphic background
+        backdropFilter: 'blur(20px)',
+        borderRadius: '8px',
+        border: '1px solid rgba(0, 255, 255, 0.1)', // Subtle cyan glow
+        boxShadow:
+          '0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)', // Multi-layer depth
+        color: '#DADADA', // Primary text color
+        position: 'relative',
+        width: '100%'
+      };
+
   return (
-    <div style={{ 
-      padding: '1rem', 
-      marginBottom: '2rem', // Add spacing between sections
-      background: 'rgba(21, 21, 31, 0.8)', // Glassmorphic background
-      backdropFilter: 'blur(20px)',
-      borderRadius: '8px',
-      border: '1px solid rgba(0, 255, 255, 0.1)', // Subtle cyan glow
-      boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)', // Multi-layer depth
-      color: '#DADADA', // Primary text color
-      position: 'relative'
-    }}>
+    <div style={containerStyle}>
       {!isSearchMode ? (
         // Display Mode - Shows current location
-        <div>
+        <div style={{ width: '100%' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
               <span style={{ color: '#00CFFF' }}>📍</span> {/* Cyan interactive highlight */}
-              <span style={{ color: '#DADADA' }}>{formatLocationDisplay(currentLocation)}</span>
+              <span style={{ color: '#DADADA', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {formatLocationDisplay(currentLocation)}
+              </span>
             </div>
             <button 
               onClick={handleChangeClick}
               style={{
                 background: 'linear-gradient(90deg, #00CFFF, #FF00CC)', // TIKO gradient
                 border: 'none',
-                padding: '0.25rem 0.5rem',
-                borderRadius: '4px',
+                padding: compact ? '6px 10px' : '0.25rem 0.5rem',
+                height: compact ? 28 : undefined,
+                borderRadius: compact ? 999 : 4,
                 color: '#000000', // Black text for gradient buttons
                 fontSize: '0.8rem',
                 fontWeight: 'bold',
