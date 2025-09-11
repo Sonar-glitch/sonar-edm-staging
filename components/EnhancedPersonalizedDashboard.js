@@ -652,7 +652,7 @@ export default function EnhancedPersonalizedDashboard() {
           energy: { change: 3, direction: 'up' },
           danceability: { change: 2, direction: 'up' },
           positivity: { change: -1, direction: 'down' },
-          acoustic: { change: 11, direction: 'up' }
+          acoustic: { change: 1, direction: 'up' }
         }
       };
       
