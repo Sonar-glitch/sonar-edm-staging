@@ -91,87 +91,11 @@ export default function EnhancedPersonalizedDashboard() {
     // 🔐 SIMPLIFIED: Only check onboarding for authenticated users
     if (session) {
       console.log('🔐 User is authenticated:', session.user.email);
-  try { if (typeof window !== 'undefined') { window.tikoUserEmail = session.user.email; } } catch {}
-      checkTasteCollectionStatus();
+      try { if (typeof window !== 'undefined') { window.tikoUserEmail = session.user.email; } } catch {}
     } else {
-      console.log('🔐 User is NOT authenticated - showing sign-in prompt');
-      // For unauthenticated users, don't load any data - just show sign-in
-      setLoading(false);
-      setTasteCollectionStatus('completed'); // Skip onboarding entirely
+      // no-op
     }
   }, [session]);
-
-  // Fetch user submission count when authenticated
-  useEffect(() => {
-    (async () => {
-      try {
-        if (!session?.user?.email) return;
-        const r = await fetch('/api/events/my-submissions');
-        if (r.ok) {
-          const d = await r.json();
-          setMySubmissionsCount(d.count || 0);
-        }
-      } catch {}
-    })();
-  }, [session?.user?.email]);
-
-  // 🎵 FIXED: Check taste collection status without redirect loop
-  const checkTasteCollectionStatus = async () => {
-    try {
-      const response = await fetch('/api/user/dashboard-status');
-      if (response.ok) {
-        const data = await response.json();
-        const status = data.status;
-        
-        console.log('🎵 Dashboard status:', status);
-        
-        // 🎯 FIXED: Only redirect if user explicitly needs onboarding AND doesn't have any profile data
-        // Prevent redirect loop by checking if we're already in demo mode or have shown onboarding
-        if (status.showTasteLoader && status.isFirstLogin && !isDemoMode && !localStorage.getItem('onboarding_attempted')) {
-          console.log('🔄 Redirecting first-time user to onboarding page');
-          localStorage.setItem('onboarding_attempted', 'true');
-          window.location.href = '/onboarding';
-          return;
-        }
-        
-        // For returning users or users who have attempted onboarding, set status to completed
-        setTasteCollectionStatus('completed');
-        
-        // If no real profile data exists, enable demo mode
-        if (!status.userHasProfile || status.userType === 'guest') {
-          console.log('🎭 No real profile data found, enabling demo mode');
-          setIsDemoMode(true);
-        }
-        
-        if (status.showEventsLoader) {
-          setEventsLoadingStatus('loading');
-        } else {
-          setEventsLoadingStatus('loaded');
-        }
-        
-        // Load dashboard data for returning users and unauthenticated users
-        await loadDashboardData();
-        loadWeeklyDeltas();
-        // autoDetectLocation removed (user gesture required)
-        
-      } else {
-        // Fallback: load dashboard normally and set status to completed
-        setTasteCollectionStatus('completed');
-        setIsDemoMode(true); // Enable demo mode on API failure
-        await loadDashboardData();
-        loadWeeklyDeltas();
-        // autoDetectLocation removed
-      }
-    } catch (error) {
-      console.error('Error checking dashboard status:', error);
-      // Fallback: load dashboard normally and set status to completed
-      setTasteCollectionStatus('completed');
-      setIsDemoMode(true); // Enable demo mode on error
-      await loadDashboardData();
-      loadWeeklyDeltas();
-      // autoDetectLocation removed
-    }
-  };
 
   // User-initiated geolocation request (replaces autoDetectLocation)
   const requestBrowserLocation = async () => {
