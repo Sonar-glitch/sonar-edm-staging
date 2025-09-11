@@ -17,22 +17,25 @@ export default async function handler(req, res) {
     const db = client.db(DB_NAME);
     const sub = await db.collection('user_event_submissions').findOne({ _id: new ObjectId(id) });
     if (!sub) return res.status(404).json({ error: 'Not found' });
-    // Build canonical-ish doc for events_unified (minimal fields)
-    const day = new Date(sub.startUtc).toISOString().slice(0,10);
-    const norm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
-    const eventKey = `${day}|${norm(sub.venue?.name)}|${norm(sub.title)}`;
+  // Use eventKey from submission if present; otherwise compute
+  const day = new Date(sub.startUtc).toISOString().slice(0,10);
+  const norm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+  const eventKey = sub.eventKey || `${day}|${norm(sub.venue?.name)}|${norm(sub.title)}`;
+    const existing = await db.collection('events_unified').findOne({ eventKey });
+    const mergedUrls = Array.from(new Set([...(existing?.urls||[]), sub.tickets?.ticketUrl].filter(Boolean)));
+    const mergedArtists = Array.from(new Set([...(existing?.artists||[]), ...(sub.artists||[])]));
     const doc = {
       eventKey,
       title: sub.title,
       startUtc: new Date(sub.startUtc),
       venue: sub.venue,
-      flyerUrl: sub.flyerUrl,
       tickets: sub.tickets,
+      genres: sub.genres || existing?.genres || [],
+      urls: mergedUrls,
+      artists: mergedArtists,
       source: 'user',
       sourceId: `user:${id}`,
-      urls: [],
-      artists: [],
-      meta: { submittedBy: sub.submittedBy, approvedBy: session.user.email, approvedAt: new Date() }
+      meta: { ...(existing?.meta||{}), submittedBy: sub.submittedBy, approvedBy: session.user.email, approvedAt: new Date() }
     };
     await db.collection('events_unified').updateOne(
       { eventKey },

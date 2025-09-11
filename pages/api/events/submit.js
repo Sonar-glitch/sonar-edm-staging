@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   try {
     const session = await getServerSession(req, res, authOptions);
     if (!session?.user?.email) return res.status(401).json({ error: 'Unauthorized' });
-    const { title, date, venueName, city, flyerUrl, ticketUrl, notes, artists = [], genres = [], links = {} } = req.body || {};
+  const { title, date, venueName, city, region, country, address, ticketUrl, artists = [], genres = [], links = {} } = req.body || {};
     if (!title || !date || !venueName) return res.status(400).json({ error: 'Missing required fields' });
     if (!ticketUrl) return res.status(400).json({ error: 'Ticket/Event link required for verification' });
 
@@ -24,14 +24,23 @@ export default async function handler(req, res) {
 
     const { client } = await sharedConnect();
     const db = client.db(DB_NAME);
+    // Build a stable event key for dedup across sources (date|venue|title)
+    const day = new Date(date).toISOString().slice(0,10);
+    const norm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+    const eventKey = `${day}|${norm(venueName)}|${norm(title)}`;
+
+    // Normalize artists/genres defensively
+    const artistList = Array.isArray(artists) ? artists.map(a=>String(a).trim()).filter(Boolean).slice(0,20) : [];
+    const genreList = Array.isArray(genres) ? genres.map(g=>String(g).trim().toLowerCase()).filter(Boolean).slice(0,20) : [];
+
     const doc = {
+      eventKey,
       title: String(title).trim(),
       startUtc: new Date(date),
-      venue: { name: String(venueName).trim(), city: city ? String(city).trim() : undefined },
-      flyerUrl: flyerUrl || undefined,
+      venue: { name: String(venueName).trim(), city: city ? String(city).trim() : undefined, region: region || undefined, country: country || undefined, address: address || undefined },
       tickets: { ticketUrl, verified: true, verification: v },
-      artists: Array.isArray(artists) ? artists.slice(0,20) : [],
-      genres: Array.isArray(genres) ? genres.slice(0,20) : [],
+      artists: artistList,
+      genres: genreList,
       links: {
         spotify: links.spotify || null,
         soundcloud: links.soundcloud || null,
@@ -40,7 +49,6 @@ export default async function handler(req, res) {
       source: 'user',
       status: 'pending_review',
       submittedBy: { email: session.user.email, name: session.user.name },
-      notes: notes || '',
       createdAt: new Date()
     };
     const r = await db.collection('user_event_submissions').insertOne(doc);
