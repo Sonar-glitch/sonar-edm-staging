@@ -82,7 +82,21 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       setLinkStatus({ state: 'checking' });
       const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       const data = await resp.json();
-      if (resp.ok && data.isValid) setLinkStatus({ state: 'ok', details: data });
+      if (resp.ok && data.isValid) {
+        setLinkStatus({ state: 'ok', details: data });
+        // Auto-fill known fields from details if empty
+        const d = data.details || {};
+        if (d && (d.title || d.date || d.venueName || (Array.isArray(d.artists) && d.artists.length) || d.city)) {
+          setForm(prev => ({
+            ...prev,
+            title: prev.title || d.title || prev.title,
+            date: prev.date || (d.date ? d.date.slice(0,16) : prev.date),
+            venueName: prev.venueName || d.venueName || prev.venueName,
+            city: prev.city || d.city || prev.city,
+            artists: prev.artists || (Array.isArray(d.artists) ? d.artists.join(', ') : prev.artists)
+          }));
+        }
+      }
       else setLinkStatus({ state: 'bad', details: data });
     } catch (e) { setLinkStatus({ state: 'bad', details: { error: e.message } }); }
   };
