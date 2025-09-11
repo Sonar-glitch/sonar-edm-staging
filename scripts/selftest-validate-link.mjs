@@ -8,8 +8,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const root = path.resolve(__dirname, '..');
 
-// Dynamic import of the validator (CommonJS transpiled by Next still works under Node >=18)
-const mod = await import(path.resolve(root, 'lib', 'eventLinkValidator.js'));
+// Dynamic import of the validator as ESM via data: URL to avoid CJS .js handling on Windows
+const validatorPath = path.resolve(root, 'lib', 'eventLinkValidator.js');
+const validatorCode = fs.readFileSync(validatorPath, 'utf8');
+const dataUrl = 'data:text/javascript;base64,' + Buffer.from(validatorCode, 'utf8').toString('base64');
+const mod = await import(dataUrl);
 const { validateEventLink } = mod;
 
 const urls = process.argv.slice(2);
