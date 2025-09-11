@@ -18,8 +18,8 @@ async function getJSON(baseUrl, path, { timeout = 5000 } = {}) {
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-    const { url } = req.body || {};
-    const result = await validateEventLink(url);
+  const { url, mode } = req.body || {};
+  const result = await validateEventLink(url);
   const baseUrl = `${(req.headers['x-forwarded-proto']||'https')}://${req.headers.host}`;
 
     // Best-effort enrichment: for extracted artists, add genres and links from our collections
@@ -53,6 +53,44 @@ export default async function handler(req, res) {
         if (enrichedArtists.length) d.artists = enrichedArtists;
       }
     } catch { /* non-fatal */ }
+
+    // Optional robust mode: delegate to a headful worker if configured
+    try {
+      if (mode === 'robust' && process.env.ROBUST_FETCH_URL && url) {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 20000);
+        const robustResp = await fetch(process.env.ROBUST_FETCH_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+          signal: ctrl.signal
+        }).catch(()=>null);
+        clearTimeout(t);
+        if (robustResp && robustResp.ok) {
+          const robustData = await robustResp.json().catch(()=>null);
+          if (robustData && robustData.details) {
+            // Prefer robust details for missing fields
+            result.details = {
+              ...(result.details || {}),
+              ...robustData.details
+            };
+            // If robust succeeded, clear blocked flag
+            if (result.details && result.details.blocked && !robustData.details.blocked) {
+              delete result.details.blocked;
+              delete result.details.blockedReason;
+            }
+            result.robust = { used: true, source: 'external', ok: true };
+          } else {
+            result.robust = { used: true, source: 'external', ok: false };
+          }
+        } else {
+          result.robust = { used: true, source: 'external', ok: false };
+        }
+      } else if (mode === 'robust') {
+        // No external worker configured; surface capability to client
+        result.robust = { used: false, source: 'none', ok: false };
+      }
+    } catch { /* non-fatal robust path */ }
 
     return res.status(200).json(result);
   } catch (e) {

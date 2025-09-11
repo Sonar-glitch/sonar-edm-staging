@@ -110,13 +110,13 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     try {
       setLinkStatus({ state: 'checking' });
       lastValidatedUrlRef.current = url;
-      const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+  const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       const data = await resp.json();
       if (resp.ok && data.isValid) {
         if (lastValidatedUrlRef.current !== url) return; // ignore stale results
         setLinkStatus({ state: 'ok', details: data });
         // Auto-fill known fields from details if empty
-        const d = data.details || {};
+  const d = data.details || {};
         const isBlocked = !!d.blocked;
         // If blocked by source (e.g., RA captcha), avoid filling misleading defaults
         // and show a subtle hint via linkStatus only (UI text can leverage this state)
@@ -128,7 +128,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             city: (prev.city && prev.city.toLowerCase() === 'ashburn') ? '' : prev.city
           }));
         }
-        if (d && (d.title || d.date || d.venueName || (Array.isArray(d.artists) && d.artists.length) || d.city || d.address)) {
+  if (d && (d.title || d.date || d.venueName || (Array.isArray(d.artists) && d.artists.length) || d.city || d.address)) {
           setForm(prev => ({
             ...prev,
             title: prev.title || (!isBlocked && d.title) || prev.title,
@@ -180,7 +180,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           } catch {}
         }
       }
-      else setLinkStatus({ state: 'bad', details: data });
+  else setLinkStatus({ state: 'bad', details: data });
     } catch (e) { setLinkStatus({ state: 'bad', details: { error: e.message } }); }
   };
 
@@ -247,10 +247,53 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       <div>
         <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
         <input aria-label="Ticket URL" autoFocus className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.35)'}} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
-        <div className="text-xs mt-1">
+        <div className="text-xs mt-1 flex items-center gap-3">
           {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
           {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
           {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
+          {/* Offer robust fetch if source is blocked */}
+          {linkStatus?.details?.details?.blocked && (
+            <button type="button" onClick={async ()=>{
+              try {
+                setLinkStatus({ state: 'checking' });
+                const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: form.ticketUrl, mode: 'robust' }) });
+                const data = await resp.json();
+                if (resp.ok && data.isValid) {
+                  setLinkStatus({ state: 'ok', details: data });
+                  const d = data.details || {};
+                  const isBlocked = !!d.blocked;
+                  if (d && (d.title || d.date || d.venueName || (Array.isArray(d.artists) && d.artists.length) || d.city || d.address)) {
+                    setForm(prev => ({
+                      ...prev,
+                      title: prev.title || (!isBlocked && d.title) || prev.title,
+                      date: prev.date || (d.dateISO ? d.dateISO : (d.date ? d.date.slice(0,16) : prev.date)),
+                      venueName: prev.venueName || (!isBlocked && d.venueName) || prev.venueName,
+                      address: prev.address || (!isBlocked && (d.address || d.streetAddress)) || prev.address,
+                      city: prev.city || (!isBlocked && d.city) || prev.city,
+                      region: prev.region || d.region || prev.region,
+                      country: prev.country || d.country || prev.country,
+                      artists: prev.artists || (
+                        Array.isArray(d.artistNames) ? d.artistNames.join(', ') : (
+                          Array.isArray(d.artists) ? d.artists.map(a => typeof a === 'string' ? a : (a?.name||'')).filter(Boolean).join(', ') : prev.artists
+                        )
+                      )
+                    }));
+                  }
+                } else {
+                  setLinkStatus({ state: 'bad', details: data });
+                }
+              } catch (e) {
+                setLinkStatus({ state: 'bad', details: { error: e.message } });
+              }
+            }}
+            className="btn btn-xs"
+            style={{
+              background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+              border: '1px solid transparent',
+              color:'#E0E6FF'
+            }}
+            >Try robust fetch</button>
+          )}
         </div>
       </div>
 
