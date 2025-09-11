@@ -95,6 +95,28 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             city: prev.city || d.city || prev.city,
             artists: prev.artists || (Array.isArray(d.artists) ? d.artists.join(', ') : prev.artists)
           }));
+
+          // If we auto-filled artists and genres are empty, try fetching genres from our collections
+          try {
+            const names = Array.isArray(d.artists) ? d.artists : [];
+            if (names.length) {
+              const unique = Array.from(new Set(names.map(n => String(n).trim()).filter(Boolean)));
+              // Query up to first 3 artists for genres
+              const genreSet = new Set();
+              for (const name of unique.slice(0,3)) {
+                try {
+                  const r = await fetch(`/api/search/genres?q=${encodeURIComponent(name)}&mode=from-artist`);
+                  const g = await r.json();
+                  const arr = Array.isArray(g.items) ? g.items : [];
+                  arr.slice(0,5).forEach(x => genreSet.add(x));
+                } catch {}
+              }
+              const genreList = Array.from(genreSet).slice(0,6).join(', ');
+              if (genreList) {
+                setForm(prev => ({ ...prev, genres: prev.genres || genreList }));
+              }
+            }
+          } catch {}
         }
       }
       else setLinkStatus({ state: 'bad', details: data });
