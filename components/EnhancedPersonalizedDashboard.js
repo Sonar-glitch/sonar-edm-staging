@@ -1315,15 +1315,17 @@ export default function EnhancedPersonalizedDashboard() {
                       flex: 1
                     }}>
                       {/* Make the search occupy all available width on the right side */}
-                      <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>
-                        <EnhancedLocationSearch
-                          selectedLocation={selectedLocation || userLocation}
-                          onLocationSelect={(locationData) => {
-                            setSelectedLocation(locationData);
-                            setUserLocation(locationData);
-                            setEventFilters(prev => ({ ...prev, location: locationData }));
-                          }}
-                        />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ width: '100%' }}>
+                          <EnhancedLocationSearch
+                            selectedLocation={selectedLocation || userLocation}
+                            onLocationSelect={(locationData) => {
+                              setSelectedLocation(locationData);
+                              setUserLocation(locationData);
+                              setEventFilters(prev => ({ ...prev, location: locationData }));
+                            }}
+                          />
+                        </div>
                       </div>
                       <button
                         type="button"
