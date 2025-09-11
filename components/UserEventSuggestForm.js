@@ -1,22 +1,65 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-export default function UserEventSuggestForm({ onSuccess }) {
-  const [form, setForm] = useState({ title: '', date: '', venueName: '', city: '', flyerUrl: '', ticketUrl: '', notes: '' });
+export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }) {
+  const [form, setForm] = useState({
+    title: '',
+    date: '',
+    venueName: '',
+    city: defaultCity || '',
+    flyerUrl: '',
+    ticketUrl: '',
+    notes: '',
+    artists: '',
+    genres: '',
+    links: { spotify: '', soundcloud: '', other: '' },
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [ok, setOk] = useState(false);
   const [linkStatus, setLinkStatus] = useState({ state: 'idle' });
-  const [venueHints, setVenueHints] = useState([]);
 
-  // Basic venue auto-hints (client-side) — could be replaced by a real venues API later
-  useEffect(() => {
-    const q = form.venueName.trim().toLowerCase();
-    if (!q) { setVenueHints([]); return; }
-    const presets = [
-      'Coda Toronto', 'Coda Philly', 'Echostage', 'Stereo Montreal', 'Hï Ibiza', 'Berghain', 'Fabric London', 'Ministry of Sound', 'Exchange LA', 'Zouk Singapore'
-    ];
-    setVenueHints(presets.filter(v => v.toLowerCase().includes(q)).slice(0,5));
-  }, [form.venueName]);
+  const [venueHints, setVenueHints] = useState([]);
+  const [artistHints, setArtistHints] = useState([]);
+  const [genreHints, setGenreHints] = useState([]);
+
+  // Small debounce util
+  const debounceRef = useRef({});
+  const debounced = (key, fn, wait = 250) => {
+    return (...args) => {
+      clearTimeout(debounceRef.current[key]);
+      debounceRef.current[key] = setTimeout(() => fn(...args), wait);
+    };
+  };
+
+  const fetchVenueHints = useMemo(() => debounced('venues', async (q, city) => {
+    if (!q?.trim()) return setVenueHints([]);
+    try {
+      const r = await fetch(`/api/search/venues?q=${encodeURIComponent(q)}&city=${encodeURIComponent(city||'')}&limit=8`);
+      const d = await r.json();
+      setVenueHints(Array.isArray(d.items) ? d.items : []);
+    } catch { setVenueHints([]); }
+  }, 200), []);
+
+  const fetchArtistHints = useMemo(() => debounced('artists', async (q) => {
+    if (!q?.trim()) return setArtistHints([]);
+    try {
+      const r = await fetch(`/api/search/artists?q=${encodeURIComponent(q)}&limit=8`);
+      const d = await r.json();
+      setArtistHints(Array.isArray(d.items) ? d.items : []);
+    } catch { setArtistHints([]); }
+  }, 220), []);
+
+  const fetchGenreHints = useMemo(() => debounced('genres', async (q) => {
+    try {
+      const r = await fetch(`/api/search/genres?q=${encodeURIComponent(q||'')}`);
+      const d = await r.json();
+      setGenreHints(d.items || []);
+    } catch { setGenreHints([]); }
+  }, 120), []);
+
+  useEffect(() => { fetchVenueHints(form.venueName, form.city); }, [form.venueName, form.city, fetchVenueHints]);
+  useEffect(() => { fetchArtistHints(form.artists); }, [form.artists, fetchArtistHints]);
+  useEffect(() => { fetchGenreHints(form.genres); }, [form.genres, fetchGenreHints]);
 
   const validateLink = async (url) => {
     if (!url) { setLinkStatus({ state: 'idle' }); return; }
@@ -33,55 +76,119 @@ export default function UserEventSuggestForm({ onSuccess }) {
     e.preventDefault();
     setBusy(true); setError(null); setOk(false);
     try {
-      if (form.ticketUrl && linkStatus.state !== 'ok') {
-        // enforce valid event link before submit
+      if (form.ticketUrl) {
         await validateLink(form.ticketUrl);
         if (linkStatus.state !== 'ok') throw new Error('Please provide a valid event/ticket link');
       }
-      const resp = await fetch('/api/events/submit', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form)
-      });
+      const payload = {
+        ...form,
+        artists: form.artists.split(',').map(s=>s.trim()).filter(Boolean),
+        genres: form.genres.split(',').map(s=>s.trim()).filter(Boolean)
+      };
+      const resp = await fetch('/api/events/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data?.message || data?.error || 'Submit failed');
       setOk(true);
-      setForm({ title: '', date: '', venueName: '', city: '', flyerUrl: '', ticketUrl: '', notes: '' });
+      setForm({ title: '', date: '', venueName: '', city: defaultCity || '', flyerUrl: '', ticketUrl: '', notes: '', artists: '', genres: '', links: { spotify: '', soundcloud: '', other: '' } });
       onSuccess && onSuccess(data);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} className="space-y-4" style={{
+      background: 'rgba(21,21,31,0.85)',
+      backdropFilter: 'blur(20px)',
+      border: '1px solid rgba(0,255,255,0.12)',
+      boxShadow: '0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)',
+      borderRadius: 14,
+      padding: 16
+    }}>
+      <div className="flex items-start justify-between">
+        <h3 className="text-base font-semibold" style={{color:'#DADADA'}}>Suggest an Event</h3>
+        <button type="button" onClick={() => onClose?.()} aria-label="Close add event panel"
+          className="btn btn-xs" style={{background:'linear-gradient(135deg,#00CFFF,#FF00CC)',color:'#fff',border:'none'}}>Close</button>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <input className="input input-bordered w-full" placeholder="Event title" value={form.title} onChange={e=>setForm({...form, title:e.target.value})} required />
-        <input className="input input-bordered w-full" type="datetime-local" value={form.date} onChange={e=>setForm({...form, date:e.target.value})} required />
+        <input aria-label="Event title" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Event title" value={form.title} onChange={e=>setForm({...form, title:e.target.value})} required />
+        <input aria-label="Event date" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} type="datetime-local" value={form.date} onChange={e=>setForm({...form, date:e.target.value})} required />
+
         <div className="relative">
-          <input className="input input-bordered w-full" placeholder="Venue name" value={form.venueName} onChange={e=>setForm({...form, venueName:e.target.value})} required />
+          <input aria-label="Venue name" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Venue name" value={form.venueName} onChange={e=>setForm({...form, venueName:e.target.value})} required />
           {venueHints.length > 0 && (
-            <ul className="absolute z-10 mt-1 w-full bg-base-200 rounded-box shadow">
+            <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
               {venueHints.map(v => (
-                <li key={v}>
-                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ setForm({...form, venueName: v}); setVenueHints([]); }}>{v}</button>
+                <li key={`${v.name}-${v.city}`}>
+                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ setForm({...form, venueName: v.name, city: v.city || form.city}); setVenueHints([]); }}>
+                    <span className="text-left" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
+                    <span className="ml-auto text-xs" style={{color:'#888'}}>{v.count || ''}</span>
+                  </button>
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <input className="input input-bordered w-full" placeholder="City" value={form.city} onChange={e=>setForm({...form, city:e.target.value})} />
-        <input className="input input-bordered w-full" placeholder="Flyer URL (optional)" value={form.flyerUrl} onChange={e=>setForm({...form, flyerUrl:e.target.value})} />
+
+        <input aria-label="City" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="City" value={form.city} onChange={e=>setForm({...form, city:e.target.value})} />
+
+        <input aria-label="Artists" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>setForm({...form, artists:e.target.value})} />
+        {artistHints.length>0 && (
+          <div className="md:col-span-2 -mt-2">
+            <div className="flex gap-2 flex-wrap">
+              {artistHints.map(a => (
+                <button type="button" key={a.name} onClick={()=>{
+                  const set = new Set(form.artists.split(',').map(s=>s.trim()).filter(Boolean));
+                  set.add(a.name);
+                  setForm({...form, artists: Array.from(set).join(', '), genres: form.genres || (a.genres||[]).slice(0,2).join(', '), links: { ...form.links, spotify: form.links.spotify || a.links?.spotify, soundcloud: form.links.soundcloud || a.links?.soundcloud }});
+                }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
+                  + {a.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <input aria-label="Genres" className="input input-bordered w-full" style={{background:'#15151F',color:'#00FFFF',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Genres (comma separated)" value={form.genres} onChange={e=>setForm({...form, genres:e.target.value})} />
+        {genreHints.length>0 && (
+          <div className="md:col-span-2 -mt-2 flex gap-2 flex-wrap">
+            {genreHints.slice(0,8).map(g => (
+              <button type="button" key={g} onClick={()=>{
+                const set = new Set(form.genres.split(',').map(s=>s.trim()).filter(Boolean));
+                set.add(g);
+                setForm({...form, genres: Array.from(set).join(', ')});
+              }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
+                + {g}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <input aria-label="Flyer URL" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Flyer URL (optional)" value={form.flyerUrl} onChange={e=>setForm({...form, flyerUrl:e.target.value})} />
+
         <div>
-          <input className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} placeholder="Ticket URL (required for verification)" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
+          <input aria-label="Ticket URL" className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Ticket URL (required for verification)" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
           <div className="text-xs mt-1">
-            {linkStatus.state==='checking' && <span className="text-info">Validating link…</span>}
-            {linkStatus.state==='ok' && <span className="text-success">Looks good ✅</span>}
-            {linkStatus.state==='bad' && <span className="text-error">We couldn’t verify this as an event link</span>}
+            {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
+            {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
+            {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
           </div>
         </div>
       </div>
-      <textarea className="textarea textarea-bordered w-full" rows={3} placeholder="Notes (optional)" value={form.notes} onChange={e=>setForm({...form, notes:e.target.value})} />
-      <button className={`btn btn-primary ${busy ? 'loading' : ''}`} disabled={busy}>Submit event</button>
-      {error && <div className="text-red-500 text-sm">{error}</div>}
-      {ok && <div className="text-green-600 text-sm">Thanks! We’ll review and publish it shortly.</div>}
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <input aria-label="Spotify link" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Spotify link (optional)" value={form.links.spotify} onChange={e=>setForm({...form, links:{...form.links, spotify:e.target.value}})} />
+        <input aria-label="SoundCloud link" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="SoundCloud link (optional)" value={form.links.soundcloud} onChange={e=>setForm({...form, links:{...form.links, soundcloud:e.target.value}})} />
+        <input aria-label="Other link" className="input input-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} placeholder="Other audio/link (optional)" value={form.links.other} onChange={e=>setForm({...form, links:{...form.links, other:e.target.value}})} />
+      </div>
+
+      <textarea aria-label="Notes" className="textarea textarea-bordered w-full" style={{background:'#15151F',color:'#DADADA',borderColor:'rgba(0,255,255,0.2)'}} rows={3} placeholder="Notes (optional)" value={form.notes} onChange={e=>setForm({...form, notes:e.target.value})} />
+
+      <div className="flex items-center gap-3">
+        <button className={`btn ${busy ? 'loading' : ''}`} style={{ background: 'linear-gradient(135deg,#00CFFF,#FF00CC)', color:'#fff', border:'none' }} disabled={busy}>Submit event</button>
+        {error && <div className="text-sm" style={{color:'#ef4444'}}>{error}</div>}
+        {ok && <div className="text-sm" style={{color:'#22c55e'}}>Thanks! We’ll review and publish it shortly.</div>}
+      </div>
     </form>
   );
 }

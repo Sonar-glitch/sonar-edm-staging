@@ -69,8 +69,8 @@ export default function EnhancedPersonalizedDashboard() {
   });
   // Collect debug data from EnhancedEventList for surface QA
   const [eventsDebug, setEventsDebug] = useState(null);
-  // Compact filter bar: collapsed by default to save vertical space
-  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  // Filters are always visible now (collapse only applies to Add Event panel)
+  const [filtersExpanded, setFiltersExpanded] = useState(true);
   // Collapsible user submission panel
   const [submitOpen, setSubmitOpen] = useState(false);
 
@@ -265,7 +265,7 @@ export default function EnhancedPersonalizedDashboard() {
       setLoading(true);
 
       // CLIENT CACHE (sessionStorage) with manual bypass and version bump to surface latest changes
-      if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         const bypassCache = params.get('refresh') === '1' || params.get('nocache') === '1';
         const CACHE_KEY = 'tiko_dashboard_cache_v2';
@@ -598,7 +598,7 @@ export default function EnhancedPersonalizedDashboard() {
       // Store in sessionStorage client cache
       if (typeof window !== 'undefined') {
         try {
-          sessionStorage.setItem('tiko_dashboard_cache_v1', JSON.stringify({ _ts: Date.now(), payload: tasteData }));
+          sessionStorage.setItem('tiko_dashboard_cache_v2', JSON.stringify({ _ts: Date.now(), payload: tasteData }));
         } catch (e) {
           console.warn('Failed to cache dashboard data client-side', e.message);
         }
@@ -1302,37 +1302,11 @@ export default function EnhancedPersonalizedDashboard() {
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {/* Small toggle to expand/collapse filters */}
-                  <button
-                    type="button"
-                    onClick={() => setFiltersExpanded(v => !v)}
-                    aria-label={filtersExpanded ? 'Collapse event filters' : 'Expand event filters'}
-                    title={filtersExpanded ? 'Hide filters' : 'Show filters'}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 6,
-                      border: '1px solid rgba(255,255,255,0.15)',
-                      background: 'rgba(255,255,255,0.06)',
-                      color: '#fff',
-                      fontWeight: 700,
-                      fontSize: 16,
-                      lineHeight: '26px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {filtersExpanded ? '−' : '+'}
-                  </button>
                   {getDataIndicator('events')}
                 </div>
               </div>
               <div className={styles.cardContent}>
-                {/* Collapsible filter bar */}
-                {filtersExpanded && (
-                  <div
+                <div
                     style={{
                       display: 'grid',
                       gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
@@ -1407,9 +1381,8 @@ export default function EnhancedPersonalizedDashboard() {
                       />
                     </div>
                   </div>
-                )}
                 
-                {/* Submission CTA */}
+                
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0 0.75rem' }}>
                   <div style={{ color: '#c9c9d1', fontSize: '0.9rem' }}>
                     Can’t find what you’re looking for? Missing a cool event?
@@ -1432,11 +1405,11 @@ export default function EnhancedPersonalizedDashboard() {
                 {submitOpen && (
                   <div className="rounded-xl border border-base-300 p-4 mb-3" style={{ background: 'rgba(255,255,255,0.03)' }}>
                     <p className="text-sm mb-3 opacity-80">Help others discover what’s happening. Share an event link and details. We’ll verify the link before sending it to the admin for approval.</p>
-                    <UserEventSuggestForm onSuccess={() => { setSubmitOpen(false); setMySubmissionsCount(c=>c+1); }} defaultCity={(userLocation?.city)||''} />
+                    <UserEventSuggestForm onSuccess={() => { setSubmitOpen(false); setMySubmissionsCount(c=>c+1); }} onClose={() => setSubmitOpen(false)} defaultCity={(userLocation?.city)||''} />
                   </div>
                 )}
 
-                {/* 🎵 NEW: Show events loading or actual events */}
+                
                 {eventsLoadingStatus === 'loading' ? (
                   <EventsLoadingIndicator />
                 ) : (
@@ -1466,36 +1439,7 @@ export default function EnhancedPersonalizedDashboard() {
             </div>
           </div>
         </div>
-          {eventsDebug?.qaSummary && (
-            <div style={{marginTop:24}}>
-              <details>
-                <summary style={{cursor:'pointer',fontSize:12,color:'#bbb'}}>Events QA (dashboard aggregate)</summary>
-                <pre style={{fontSize:11,background:'rgba(255,255,255,0.05)',padding:12,borderRadius:8,overflow:'auto'}}>{JSON.stringify(eventsDebug.qaSummary, null, 2)}</pre>
-              </details>
-            </div>
-          )}
       </div>
-
-      {/* NEW: Custom Themed Tooltip */}
-      {activeTooltip && (
-        <div 
-          className={styles.customTooltip}
-          style={{
-            left: tooltipPosition.x + 10,
-            top: tooltipPosition.y - 10,
-          }}
-        >
-          <div className={styles.tooltipContent}>
-            {(activeTooltip.content || '').toString().split('\n').map((line, index) => (
-              <div key={index} className={styles.tooltipLine}>
-                {String(line)}
-              </div>
-            ))}
-          </div>
-          <div className={styles.tooltipArrow}></div>
-        </div>
-      )}
-
     </div>
   );
 }
