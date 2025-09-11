@@ -26,6 +26,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [ackUnknownArtists, setAckUnknownArtists] = useState(false);
   const [errors, setErrors] = useState({}); // fieldName -> message
 
+  // New confirmation flags and popovers
+  const [venueConfirmed, setVenueConfirmed] = useState(false);
+  const [addressConfirmed, setAddressConfirmed] = useState(false);
+  const [dateTimeConfirmed, setDateTimeConfirmed] = useState(false);
+  const [confirmVenue, setConfirmVenue] = useState({ open: false, name: '' });
+
   const [venueHints, setVenueHints] = useState([]);
   const [addressHints, setAddressHints] = useState([]);
   const [artistHints, setArtistHints] = useState([]);
@@ -33,11 +39,18 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [autoGenres, setAutoGenres] = useState([]);
   const lastValidatedUrlRef = useRef('');
 
+  // DateTime popover temp state
+  const [dateTimeOpen, setDateTimeOpen] = useState(false);
+  const [tmpDate, setTmpDate] = useState('');
+  const [tmpStart, setTmpStart] = useState('22:00');
+  const [tmpHasEnd, setTmpHasEnd] = useState(false);
+  const [tmpEnd, setTmpEnd] = useState('02:00');
+
   // Refs for progressive focus
   const urlRef = useRef(null);
   const venueRef = useRef(null);
   const addressRef = useRef(null);
-  const dateRef = useRef(null);
+  const dateRef = useRef(null); // launcher ref for date-time
   const startRef = useRef(null);
   const endRef = useRef(null);
   const artistsRef = useRef(null);
@@ -200,39 +213,15 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     return () => clearTimeout(h);
   }, [form.ticketUrl]);
 
-  // Focus advance rules
+  // Focus advance rules (no premature venue -> address auto-advance)
   useEffect(()=>{
     if (active==='ticketUrl') setTimeout(()=>urlRef.current?.focus(), 0);
     if (active==='venueName') setTimeout(()=>venueRef.current?.focus(), 0);
     if (active==='address') setTimeout(()=>addressRef.current?.focus(), 0);
     if (active==='date') setTimeout(()=>dateRef.current?.focus(), 0);
-    if (active==='startTime') setTimeout(()=>startRef.current?.focus(), 0);
     if (active==='artists') setTimeout(()=>artistsRef.current?.focus(), 0);
     if (active==='genres') setTimeout(()=>genresRef.current?.focus(), 0);
   }, [active]);
-
-  // Auto-advance sequencing
-  useEffect(()=>{
-    if (active==='venueName' && form.venueName.trim().length>=2) {
-      // After venue name, ensure address is filled first
-      if (!form.address) setActive('address');
-    }
-  }, [form.venueName, form.address, active]);
-  useEffect(()=>{
-    if (active==='address' && form.address.trim().length>3) {
-      setActive('date');
-    }
-  }, [form.address, active]);
-  useEffect(()=>{
-    if (active==='date' && (form.date||'').trim()) {
-      setActive('startTime');
-    }
-  }, [form.date, active]);
-  useEffect(()=>{
-    if (active==='startTime' && (form.startTime||'').trim()) {
-      setActive('artists');
-    }
-  }, [form.startTime, active]);
 
   // Validate requireds on submit
   const computeErrors = async () => {
@@ -329,6 +318,21 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     finally { setBusy(false); }
   };
 
+  // Helper to show formatted date-time summary
+  const dateTimeSummary = () => {
+    if (!form.date || !form.startTime) return '';
+    const to12h = (t) => {
+      if (!t) return '';
+      const [H,M] = t.split(':').map(Number);
+      const h = ((H+11)%12)+1;
+      const ampm = H>=12 ? 'PM' : 'AM';
+      return `${h}:${(M||0).toString().padStart(2,'0')} ${ampm}`;
+    };
+    const start = to12h(form.startTime);
+    const end = to12h(form.endTime);
+    return `${form.date}${start ? ', '+start : ''}${end ? ' – '+end : ''}`;
+  };
+
   return (
     <form onSubmit={submit} className="space-y-4" style={{
       background: 'rgba(21,21,31,0.85)',
@@ -361,23 +365,49 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         <div className="relative md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Venue</label>
           <div className="relative">
-            <input ref={venueRef} onFocus={()=>setActive('venueName')} aria-label="Venue name" className={`${inputClass('venueName')} pr-10`} style={inputStyle('venueName')} placeholder="Venue name" value={form.venueName} onChange={e=>{ setForm({...form, venueName:e.target.value}); setErrors(prev=>({ ...prev, venueName: undefined })); }} onBlur={()=>{ if (form.venueName.trim()) setActive(form.address ? 'date' : 'address'); }} />
-            {form.venueName.trim().length>1 && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+            <input
+              ref={venueRef}
+              onFocus={()=>setActive('venueName')}
+              aria-label="Venue name"
+              className={`${inputClass('venueName')} pr-10`}
+              style={inputStyle('venueName')}
+              placeholder="Venue name"
+              value={form.venueName}
+              onChange={e=>{ setForm({...form, venueName:e.target.value}); setErrors(prev=>({ ...prev, venueName: undefined })); }}
+              onBlur={()=>{
+                // If user typed a venue and didn’t select a suggestion, ask to confirm
+                if (form.venueName.trim() && !venueConfirmed) {
+                  setConfirmVenue({ open: true, name: form.venueName.trim() });
+                }
+              }}
+            />
+            {venueConfirmed && (
+              <span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>
+            )}
           </div>
           {venueHints.length > 0 && (
             <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
               {venueHints.map(v => (
                 <li key={`${v.name}-${v.place_id || v.city || ''}`}>
-                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ 
-                    setForm({
-                      ...form,
-                      venueName: v.name,
-                      address: v.formattedAddress || v.address || form.address,
-                      city: v.city || form.city,
-                      region: v.region || form.region,
-                      country: v.country || form.country
-                    });
-                    setVenueHints([]); setActive('address'); setTimeout(()=>addressRef.current?.focus(),0); }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm w-full justify-start"
+                    onClick={()=>{
+                      setForm({
+                        ...form,
+                        venueName: v.name,
+                        address: v.formattedAddress || v.address || form.address,
+                        city: v.city || form.city,
+                        region: v.region || form.region,
+                        country: v.country || form.country
+                      });
+                      setVenueConfirmed(true);
+                      // If address came with the venue, consider it confirmed as well
+                      if (v.formattedAddress || v.address) setAddressConfirmed(true);
+                      setVenueHints([]);
+                      // Don’t force move; user can proceed naturally
+                    }}
+                  >
                     <span className="text-left" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
                     <span className="ml-auto text-xs" style={{color:'#888'}}>{v.formattedAddress || ''}</span>
                   </button>
@@ -390,8 +420,18 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Address (single box) */}
         <div className="relative md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Venue address</label>
-          <input ref={addressRef} onFocus={()=>setActive('address')} aria-label="Venue address" className={`${inputClass('address')} pr-10`} style={inputStyle('address')} placeholder="Search and select the correct address" value={form.address} onChange={e=>{ setForm({...form, address:e.target.value}); setErrors(prev=>({ ...prev, address: undefined })); }} />
-          {form.address.trim() && (<span className="absolute right-2 top-8 md:top-9" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+          <input
+            ref={addressRef}
+            onFocus={()=>setActive('address')}
+            aria-label="Venue address"
+            className={`${inputClass('address')} pr-10`}
+            style={inputStyle('address')}
+            placeholder="Search and select the correct address"
+            value={form.address}
+            onChange={e=>{ setForm({...form, address:e.target.value}); setErrors(prev=>({ ...prev, address: undefined })); setAddressConfirmed(false); }}
+            onBlur={()=>{ if (form.address.trim()) setAddressConfirmed(true); }}
+          />
+          {addressConfirmed && (<span className="absolute right-2 top-8 md:top-9" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
           {addressHints.length>0 && (
             <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
               {addressHints.map(v => (
@@ -404,7 +444,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                       region: v.region || form.region,
                       country: v.country || form.country
                     });
-                    setAddressHints([]); setActive('date'); setTimeout(()=>dateRef.current?.focus(),0); }}>
+                    setAddressConfirmed(true);
+                    setAddressHints([]);
+                  }}>
                     <span className="text-left" style={{color:'#DADADA'}}>{v.formattedAddress || v.name}</span>
                   </button>
                 </li>
@@ -413,29 +455,32 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           )}
         </div>
 
-        {/* Date & time pickers */}
-        <div className="md:col-span-1">
-          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event date</label>
+        {/* Date & time (single launcher with popover) */}
+        <div className="md:col-span-2">
+          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event date & time</label>
           <div className="relative">
-            <input ref={dateRef} type="date" onKeyDown={(e)=>e.preventDefault()} onFocus={()=>setActive('date')} className={`${inputClass('date')} pr-10`} style={inputStyle('date')} value={form.date} onChange={e=>{ setForm({...form, date:e.target.value}); setErrors(prev=>({ ...prev, date: undefined })); }} />
-            {form.date && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+            <button
+              type="button"
+              ref={dateRef}
+              className={`input input-bordered w-full text-left pr-10 ${errors.date||errors.startTime ? 'input-error' : ''}`}
+              style={inputStyle('date')}
+              onClick={()=>{
+                // Seed temp values from form or sensible defaults
+                setTmpDate(form.date || new Date().toISOString().slice(0,10));
+                setTmpStart(form.startTime || '22:00');
+                setTmpHasEnd(!!form.endTime);
+                setTmpEnd(form.endTime || '02:00');
+                setDateTimeOpen(true);
+              }}
+            >
+              {dateTimeSummary() || 'Pick date & time'}
+            </button>
+            {dateTimeConfirmed && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
           </div>
         </div>
-        <div className="md:col-span-1">
-          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Start time</label>
-          <div className="relative">
-            <input ref={startRef} type="time" step="900" onKeyDown={(e)=>e.preventDefault()} onFocus={()=>setActive('startTime')} className={`${inputClass('startTime')} pr-10`} style={inputStyle('startTime')} value={form.startTime} onChange={e=>{ setForm({...form, startTime:e.target.value}); setErrors(prev=>({ ...prev, startTime: undefined })); }} />
-            {form.startTime && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
-          </div>
-        </div>
-        <div className="md:col-span-1">
-          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>End time (optional)</label>
-          <div className="relative">
-            <input ref={endRef} type="time" step="900" onKeyDown={(e)=>e.preventDefault()} onFocus={()=>setActive('endTime')} className={`${inputClass('endTime')} pr-10`} style={inputStyle('endTime')} value={form.endTime} onChange={e=>setForm({...form, endTime:e.target.value})} />
-            {form.endTime && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
-          </div>
-        </div>
-        <div className="md:col-span-1">
+
+        {/* Event title stays */}
+        <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event title (optional)</label>
           <input aria-label="Event title" className={inputClass('title')} style={inputStyle('title')} placeholder="Event title (optional)" value={form.title} onFocus={()=>setActive('title')} onChange={e=>setForm({...form, title:e.target.value})} />
         </div>
@@ -519,6 +564,66 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {error && <div className="text-sm" style={{color:'#ef4444'}}>{error}</div>}
         {ok && <div className="text-sm" style={{color:'#22c55e'}}>Thanks! We’ll review and publish it shortly.</div>}
       </div>
+
+      {/* Confirm Venue dialog */}
+      {confirmVenue.open && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center" style={{background:'rgba(0,0,0,0.5)'}}>
+          <div className="p-4" style={{ background:'#0c0d14', border:'1px solid rgba(0,255,255,0.2)', borderRadius:12, width:'min(520px, 92vw)'}}>
+            <div className="mb-2 text-sm" style={{color:'#DADADA'}}>We didn’t find a matching venue. Use this name?</div>
+            <div className="mb-3"><span className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#9bd3ff', border:'1px solid rgba(0,207,255,0.25)'}}>{confirmVenue.name}</span></div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={()=>setConfirmVenue({ open:false, name:'' })} className="btn btn-sm" style={ghostBtnStyle}>Go back</button>
+              <button type="button" onClick={()=>{ setVenueConfirmed(true); setConfirmVenue({ open:false, name:'' }); }} className="btn btn-sm" style={primaryBtnStyle}>Use anyway</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DateTime Popover */}
+      {dateTimeOpen && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center" style={{background:'rgba(0,0,0,0.5)'}}>
+          <div className="p-4" style={{ background:'#0c0d14', border:'1px solid rgba(0,255,255,0.2)', borderRadius:12, width:'min(560px, 96vw)'}}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Date</label>
+                <input type="date" value={tmpDate} onChange={e=>setTmpDate(e.target.value)} className="input input-bordered w-full" />
+              </div>
+              <div>
+                <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Start time</label>
+                <div className="flex gap-2">
+                  <input type="time" step={3600} value={tmpStart} onChange={e=>setTmpStart(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" />
+                  <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpStart('22:00')}>10:00 PM</button>
+                  <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpStart('23:00')}>11:00 PM</button>
+                </div>
+              </div>
+              <div className="sm:col-span-2 flex items-center gap-2">
+                <input id="addEnd" type="checkbox" checked={tmpHasEnd} onChange={e=>setTmpHasEnd(e.target.checked)} />
+                <label htmlFor="addEnd" className="text-sm" style={{color:'#9CA3AF'}}>Add end time (optional)</label>
+              </div>
+              {tmpHasEnd && (
+                <div>
+                  <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>End time</label>
+                  <div className="flex gap-2">
+                    <input type="time" step={3600} value={tmpEnd} onChange={e=>setTmpEnd(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" />
+                    <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setTmpEnd('02:00')}>2:00 AM</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button type="button" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>setDateTimeOpen(false)}>Cancel</button>
+              <button type="button" className="btn btn-sm" style={primaryBtnStyle} onClick={()=>{
+                setForm(prev=>({ ...prev, date: tmpDate, startTime: tmpStart, endTime: tmpHasEnd ? tmpEnd : '' }));
+                setErrors(prev=>({ ...prev, date: undefined, startTime: undefined }));
+                setDateTimeConfirmed(true);
+                setDateTimeOpen(false);
+                setActive('artists');
+                setTimeout(()=>artistsRef.current?.focus(), 0);
+              }}>Confirm</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Unknown artist confirmation dialog */}
       {confirmUnknown.open && (
