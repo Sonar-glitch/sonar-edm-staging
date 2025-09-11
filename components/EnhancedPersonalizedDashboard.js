@@ -86,16 +86,39 @@ export default function EnhancedPersonalizedDashboard() {
   // Refs for geolocation gating
   const locationInitializedRef = useRef(false);
   const geoInProgressRef = useRef(false);
+  // Ensure we bootstrap data loading only once per auth session
+  const bootstrappedRef = useRef(false);
 
   useEffect(() => {
-    // 🔐 SIMPLIFIED: Only check onboarding for authenticated users
-    if (session) {
-      console.log('🔐 User is authenticated:', session.user.email);
-      try { if (typeof window !== 'undefined') { window.tikoUserEmail = session.user.email; } } catch {}
-    } else {
-      // no-op
+    // Run once when user is authenticated; avoid re-runs on unrelated state changes
+    if (status !== 'authenticated' || !session?.user?.email) return;
+    if (bootstrappedRef.current) return;
+    bootstrappedRef.current = true;
+
+    console.log('🔐 User is authenticated:', session.user.email);
+    try {
+      if (typeof window !== 'undefined') {
+        window.tikoUserEmail = session.user.email;
+      }
+    } catch {}
+
+    // Kick off dashboard data fetches
+    try { loadDashboardData?.(); } catch (e) { console.error('Dashboard load init failed', e); }
+    try { loadWeeklyDeltas?.(); } catch (e) { console.error('Weekly deltas init failed', e); }
+
+    // Initialize location if not yet resolved; use IP with Toronto fallback
+    if (!locationInitializedRef.current) {
+      locationInitializedRef.current = true;
+      try {
+        // Prefer IP-based quick detection; fallback to Toronto if it fails
+        Promise.resolve(tryIPLocation?.()).catch(() => {
+          try { useTorontoFallback?.(); } catch {}
+        });
+      } catch {
+        try { useTorontoFallback?.(); } catch {}
+      }
     }
-  }, [session]);
+  }, [status, session]);
 
   // User-initiated geolocation request (replaces autoDetectLocation)
   const requestBrowserLocation = async () => {
