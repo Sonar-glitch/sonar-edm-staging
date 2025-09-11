@@ -114,14 +114,14 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       const data = await resp.json();
       if (resp.ok && data.isValid) {
         if (lastValidatedUrlRef.current !== url) return; // ignore stale results
-        setLinkStatus({ state: 'ok', details: data });
+    setLinkStatus({ state: 'ok', details: data });
         // Auto-fill known fields from details if empty
-        const d = data.details || {};
+    const d = data.details || {};
         if (d && (d.title || d.date || d.venueName || (Array.isArray(d.artists) && d.artists.length) || d.city || d.address)) {
           setForm(prev => ({
             ...prev,
             title: prev.title || d.title || prev.title,
-            date: prev.date || (d.date ? d.date.slice(0,16) : prev.date),
+      date: prev.date || (d.dateISO ? d.dateISO : (d.date ? d.date.slice(0,16) : prev.date)),
             venueName: prev.venueName || d.venueName || prev.venueName,
             address: prev.address || d.address || d.streetAddress || prev.address,
             city: prev.city || d.city || prev.city,
