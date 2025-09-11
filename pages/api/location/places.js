@@ -5,7 +5,7 @@ export default async function handler(req, res) {
   try {
     if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
     const q = (req.query.q || '').toString().trim();
-    if (!q) return res.status(200).json({ items: [] });
+    if (!q) return res.status(200).json({ items: [], provider: 'none' });
 
     const pickApiKey = () =>
       process.env.NEXT_PUBLIC_GOOGLE_PLACES_API_KEY ||
@@ -53,15 +53,26 @@ export default async function handler(req, res) {
 
     const apiKey = pickApiKey();
     let items = [];
+    let provider = 'none';
+    let biasApplied = false;
+
+    // Optional location bias for Google (PLACES_BIAS_LOCATION="lat,lng", PLACES_BIAS_RADIUS in meters)
+    const biasLoc = (process.env.PLACES_BIAS_LOCATION || '').trim();
+    const biasRadius = (process.env.PLACES_BIAS_RADIUS || '').trim();
+    const biasParams = (biasLoc && /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(biasLoc) && biasRadius)
+      ? `&location=${encodeURIComponent(biasLoc)}&radius=${encodeURIComponent(biasRadius)}`
+      : '';
 
     // Try Google first if available
     if (apiKey) {
       try {
-        const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(q)}&type=establishment&key=${apiKey}`;
+        const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(q)}&type=establishment${biasParams}&key=${apiKey}`;
         const resp = await fetch(url);
         const data = await resp.json();
         if (data?.status === 'OK' && Array.isArray(data?.results)) {
           items = mapGoogleToItems(data.results);
+          provider = 'google';
+          biasApplied = Boolean(biasParams);
         }
       } catch { /* fall through to OSM */ }
     }
@@ -74,12 +85,14 @@ export default async function handler(req, res) {
         const data = await resp.json();
         if (Array.isArray(data) && data.length) {
           items = mapOsmToItems(data);
+          provider = 'osm';
+          biasApplied = false;
         }
       } catch { /* ignore */ }
     }
 
-    return res.status(200).json({ items });
+    return res.status(200).json({ items, provider, biasApplied });
   } catch (e) {
-    return res.status(200).json({ items: [] });
+    return res.status(200).json({ items: [], provider: 'error' });
   }
 }
