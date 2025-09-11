@@ -137,6 +137,7 @@ export default function EnhancedPersonalizedDashboard() {
                 const locationData = await response.json();
                 console.log('🌍 [Dashboard] Browser location detected:', locationData);
                 setUserLocation(locationData);
+                setSelectedLocation(locationData);
                 setEventFilters(prev => ({ ...prev, location: locationData }));
                 geoInProgressRef.current = false;
                 return;
@@ -144,6 +145,7 @@ export default function EnhancedPersonalizedDashboard() {
             } catch(err) { console.error('🌍 Reverse geocoding failed:', err); }
             const fallbackLocation = { latitude: position.coords.latitude, longitude: position.coords.longitude, city: 'Your Location', country: 'Unknown', region: 'Unknown' };
             setUserLocation(fallbackLocation);
+            setSelectedLocation(fallbackLocation);
             setEventFilters(prev => ({ ...prev, location: fallbackLocation }));
             geoInProgressRef.current = false;
           },
@@ -173,7 +175,8 @@ export default function EnhancedPersonalizedDashboard() {
       if (response.ok) {
         const locationData = await response.json();
         console.log('🌍 [Dashboard] IP location detected:', locationData);
-        setUserLocation(locationData);
+  setUserLocation(locationData);
+  setSelectedLocation(locationData);
         setEventFilters(prev => ({
           ...prev,
           location: locationData
@@ -199,7 +202,8 @@ export default function EnhancedPersonalizedDashboard() {
       lon: -79.3832
     };
     console.log('🌍 [Dashboard] Using Toronto fallback location');
-    setUserLocation(torontoLocation);
+  setUserLocation(torontoLocation);
+  setSelectedLocation(torontoLocation);
     setEventFilters(prev => ({
       ...prev,
       location: torontoLocation

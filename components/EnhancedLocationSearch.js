@@ -73,6 +73,13 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
     }
   }, [isSearchMode]);
 
+  // Mirror prop changes into display when not actively searching
+  useEffect(() => {
+    if (!isSearchMode) {
+      setDisplayLocation(selectedLocation);
+    }
+  }, [selectedLocation, isSearchMode]);
+
   // Debounced search function
   useEffect(() => {
     if (searchQuery.length >= 2) {
