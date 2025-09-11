@@ -1306,17 +1306,27 @@ export default function EnhancedPersonalizedDashboard() {
                 </div>
               </div>
               <div className={styles.cardContent}>
-                <div
+                {/* Distinct filters header */}
+                <div style={{
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  borderRadius: 12,
+                  background: 'rgba(255,255,255,0.03)',
+                  padding: '12px',
+                  marginBottom: '0.9rem'
+                }}>
+                  <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                      gap: '1rem',
-                      marginBottom: '0.75rem'
+                      gridTemplateColumns: '1fr minmax(260px, 460px) minmax(280px, 520px)',
+                      alignItems: 'center',
+                      gap: '1rem'
                     }}
                   >
-                    {/* Left: Vibe slider */}
+                    {/* Left spacer to center the slider visually */}
+                    <div aria-hidden="true" />
+                    {/* Center: Vibe slider */}
                     <div>
-                      <label style={{ display: 'block', marginBottom: '0.5rem', color: '#fff', fontSize: '0.9rem' }}>
+                      <label style={{ display: 'block', marginBottom: 8, color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
                         Vibe Match: {eventFilters.vibeMatch}%
                       </label>
                       <div style={{ position: 'relative', width: '100%' }}>
@@ -1331,13 +1341,13 @@ export default function EnhancedPersonalizedDashboard() {
                           }))}
                           style={{
                             width: '100%',
-                            height: '6px',
-                            background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(255,255,255,0.1) ${eventFilters.vibeMatch}%, rgba(255,255,255,0.1) 100%)`,
-                            borderRadius: '3px',
+                            height: 8,
+                            background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(255,255,255,0.12) ${eventFilters.vibeMatch}%, rgba(255,255,255,0.12) 100%)`,
+                            borderRadius: 6,
                             outline: 'none',
                             WebkitAppearance: 'none',
                             cursor: 'pointer',
-                            transition: 'background 0.2s ease'
+                            transition: 'background 0.2s ease',
                           }}
                         />
                       </div>
@@ -1345,28 +1355,29 @@ export default function EnhancedPersonalizedDashboard() {
 
                     {/* Right: Location search + use my location */}
                     <div>
-                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
                           onClick={requestBrowserLocation}
                           style={{
                             background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
-                            border: 'none',
-                            color: '#fff',
+                            border: '1px solid rgba(255,255,255,0.16)',
+                            color: '#15151b',
                             padding: '6px 10px',
-                            borderRadius: '6px',
+                            borderRadius: 999,
                             cursor: 'pointer',
-                            fontSize: '0.8rem',
-                            fontWeight: 600,
+                            fontSize: '0.85rem',
+                            fontWeight: 700,
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '6px'
+                            gap: '6px',
+                            boxShadow: '0 6px 18px rgba(255,0,204,0.18), 0 3px 10px rgba(0,207,255,0.15)'
                           }}
                         >
                           📍 {userLocation ? 'Refresh Location' : 'Use My Location'}
                         </button>
                         {userLocation && (
-                          <span style={{ fontSize: '0.75rem', color: '#aaa' }}>
+                          <span style={{ fontSize: '0.8rem', color: '#b7c6ff' }}>
                             {userLocation.city || 'Location set'}
                           </span>
                         )}
@@ -1381,11 +1392,22 @@ export default function EnhancedPersonalizedDashboard() {
                       />
                     </div>
                   </div>
+                </div>
                 
                 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0 0.75rem' }}>
-                  <div style={{ color: '#c9c9d1', fontSize: '0.9rem' }}>
-                    Can’t find what you’re looking for? Missing a cool event?
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  margin: '0.5rem 0 0.75rem',
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  background: 'linear-gradient(90deg, rgba(0,207,255,0.08), rgba(255,0,204,0.08))'
+                }}>
+                  <div style={{ color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
+                    See something exciting we’re missing?
+                    <span style={{ opacity: 0.8, fontWeight: 400, marginLeft: 6 }}>Share a link and help the community.</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {mySubmissionsCount > 0 && (
@@ -1394,8 +1416,22 @@ export default function EnhancedPersonalizedDashboard() {
                     <button
                       type="button"
                       onClick={() => setSubmitOpen(v => !v)}
-                      className="btn btn-sm"
-                      style={{ background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)', color: '#fff', border: 'none' }}
+                      style={{
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        color: '#15151b',
+                        padding: '8px 12px',
+                        borderRadius: 999,
+                        fontWeight: 700,
+                        fontSize: '0.9rem',
+                        letterSpacing: 0.2,
+                        background: submitOpen
+                          ? 'linear-gradient(135deg,#2E2E3A,#3A3A48)'
+                          : 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
+                        boxShadow: submitOpen
+                          ? 'inset 0 0 0 1px rgba(255,255,255,0.06)'
+                          : '0 6px 18px rgba(255,0,204,0.18), 0 3px 10px rgba(0,207,255,0.15)',
+                        colorScheme: 'light'
+                      }}
                     >
                       {submitOpen ? 'Close' : 'Add an event'}
                     </button>

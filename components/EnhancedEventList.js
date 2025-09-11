@@ -293,6 +293,10 @@ export default function EnhancedEventList({
   const [toasts, setToasts] = useState([]);
   // NEW: Toggle to show only EDM/music events (default true)
   const [showEdmOnly, setShowEdmOnly] = useState(true);
+  // Hide client QA summary by default; allow opt-in via ?qa=1
+  const showClientQA = (typeof window !== 'undefined')
+    ? (new URLSearchParams(window.location.search).get('qa') === '1')
+    : false;
 
   // Sync when userProfile changes
   useEffect(() => { setSavedIds(new Set(userProfile?.savedEventIds || [])); }, [userProfile?.savedEventIds]);
@@ -787,8 +791,8 @@ export default function EnhancedEventList({
           fontSize: 12
         }}>{notice}</div>
       )}
-      {/* Inline QA summary (toggle) */}
-      {debugInfo?.qaSummary && (
+      {/* Inline QA summary (toggle) - hidden unless ?qa=1 */}
+      {showClientQA && debugInfo?.qaSummary && (
         <details style={{marginBottom:12}}>
           <summary style={{cursor:'pointer',fontSize:12,color:'#ccc'}}>QA Summary (client) ▸</summary>
           <div style={{fontSize:11,lineHeight:1.4,marginTop:6,display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:8}}>
@@ -805,13 +809,14 @@ export default function EnhancedEventList({
           )}
         </details>
       )}
-      <div style={{display:'flex',alignItems:'center',gap:12,margin:'0 0 12px 0',fontSize:12}}>
-        <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none'}}>
-          <input type="checkbox" checked={showEdmOnly} onChange={e=>setShowEdmOnly(e.target.checked)} />
-          <span>Show EDM / music events only</span>
+      {/* Compact EDM-only toggle aligned to the right */}
+      <div style={{display:'flex',alignItems:'center',justifyContent:'flex-end',margin:'-4px 0 8px 0'}}>
+        <label style={{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none',padding:'4px 8px',borderRadius:999,background:'rgba(255,255,255,0.06)',border:'1px solid rgba(255,255,255,0.12)',fontSize:12,color:'#e6e6ff'}} title="Toggle to include non-EDM events too">
+          <input type="checkbox" checked={showEdmOnly} onChange={e=>setShowEdmOnly(e.target.checked)} style={{width:14,height:14,accentColor:'#FF00CC'}} />
+          <span style={{opacity:0.9}}>EDM only</span>
         </label>
-        {showEdmOnly && (
-          <span style={{opacity:0.7}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
+        {showClientQA && showEdmOnly && (
+          <span style={{marginLeft:8,opacity:0.6,fontSize:11}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
         )}
       </div>
       <div className={styles.eventsList}>
