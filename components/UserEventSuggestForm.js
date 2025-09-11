@@ -312,7 +312,8 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         ...form,
         artists: artistArr,
         genres: genreArr,
-        dateISO: startISO,
+        // preserve backward compatibility: send combined ISO in `date`
+        date: startISO || form.date,
         endDateISO: endISO,
       };
 
