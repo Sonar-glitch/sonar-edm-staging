@@ -37,6 +37,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [artistHints, setArtistHints] = useState([]);
   const [genreHints, setGenreHints] = useState([]);
   const [autoGenres, setAutoGenres] = useState([]);
+  // Genres selection model (chips, max 3) and search query
+  const [selectedGenres, setSelectedGenres] = useState([]);
+  const [genreQuery, setGenreQuery] = useState('');
   const lastValidatedUrlRef = useRef('');
 
   // DateTime popover temp state
@@ -60,6 +63,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const venueRef = useRef(null);
   const addressRef = useRef(null);
   const dateRef = useRef(null); // launcher ref for date-time
+  const dateInputRef = useRef(null); // input inside date/time popover
   const startRef = useRef(null);
   const endRef = useRef(null);
   const artistsRef = useRef(null);
@@ -133,9 +137,27 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   }, 120), []);
 
   useEffect(() => { fetchVenueHints(form.venueName); }, [form.venueName, fetchVenueHints]);
-  useEffect(() => { fetchAddressHints(form.address, form.city); }, [form.address, form.city, fetchAddressHints]);
+  useEffect(() => {
+    if (addressConfirmed) { setAddressHints([]); return; }
+    fetchAddressHints(form.address, form.city);
+  }, [form.address, form.city, addressConfirmed, fetchAddressHints]);
   useEffect(() => { fetchArtistHints(form.artists); }, [form.artists, fetchArtistHints]);
-  useEffect(() => { fetchGenreHints(form.genres); }, [form.genres, fetchGenreHints]);
+  useEffect(() => { fetchGenreHints(genreQuery); }, [genreQuery, fetchGenreHints]);
+
+  // Sync selectedGenres from form.genres when prefilled
+  useEffect(() => {
+    const tokens = (form.genres || '').split(',').map(s=>s.trim()).filter(Boolean);
+    if (!tokens.length) return;
+    const equal = tokens.length === selectedGenres.length && tokens.every((t,i)=>t===selectedGenres[i]);
+    if (!equal) setSelectedGenres(tokens.slice(0,3));
+  }, [form.genres]);
+
+  // When date popover opens, focus and try to show native picker
+  useEffect(() => {
+    if (dateTimeOpen) {
+      setTimeout(() => { try { dateInputRef.current?.focus(); dateInputRef.current?.showPicker?.(); } catch {} }, 0);
+    }
+  }, [dateTimeOpen]);
 
   // Derive genres from typed artists automatically (best-effort)
   useEffect(() => {
@@ -386,8 +408,8 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               value={form.venueName}
               onChange={e=>{ setForm({...form, venueName:e.target.value}); setErrors(prev=>({ ...prev, venueName: undefined })); }}
               onBlur={()=>{
-                // If user typed a venue and didn’t select a suggestion, ask to confirm
-                if (form.venueName.trim() && !venueConfirmed) {
+                // Only ask to confirm when no suggestions exist and venue remains unknown
+                if (form.venueName.trim() && !venueConfirmed && venueHints.length === 0) {
                   setConfirmVenue({ open: true, name: form.venueName.trim() });
                 }
               }}
@@ -435,7 +457,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Venue address</label>
           <input
             ref={addressRef}
-            onFocus={()=>setActive('address')}
+            onFocus={()=>{ setActive('address'); if (addressConfirmed) setAddressHints([]); }}
             aria-label="Venue address"
             className={`${inputClass('address')} pr-10`}
             style={{...inputStyle('address'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
@@ -457,6 +479,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                       country: v.country || form.country
                     });
                     setAddressConfirmed(true);
+                    // If chosen address/name includes typed venue, mark venue as confirmed
+                    try {
+                      const typed = (form.venueName || '').trim().toLowerCase();
+                      const candidate = `${v.name || ''} ${v.formattedAddress || ''}`.toLowerCase();
+                      if (typed && candidate.includes(typed)) setVenueConfirmed(true);
+                    } catch {}
                     setAddressHints([]);
                   }}>
                     <span className="truncate" style={{color:'#DADADA'}}>{v.formattedAddress || v.name}</span>
@@ -529,18 +557,47 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           )}
         </div>
 
-        {/* Genres (always editable) */}
+        {/* Genres (chips, max 3; typing is search-only) */}
         <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Genres</label>
-          <input ref={genresRef} onFocus={()=>setActive('genres')} aria-label="Genres" className={inputClass('genres')} style={{...inputStyle('genres'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Type to search genres (e.g., house, techno, progressive)" value={form.genres} onChange={e=>{ setForm({...form, genres:e.target.value}); setErrors(prev=>({ ...prev, genres: undefined })); }} />
+          {/* Selected genre chips */}
+          {selectedGenres.length>0 && (
+            <div className="mb-2 flex gap-2 flex-wrap">
+              {selectedGenres.map(g => (
+                <span key={g} className="inline-flex items-center gap-2 px-2 py-1 rounded-full" style={{background:'#0b1220', color:'#9bd3ff', border:'1px solid rgba(0,207,255,0.25)'}}>
+                  <span style={{color:'#22c55e'}}>✓</span> {g}
+                  <button type="button" aria-label={`Remove ${g}`} onClick={()=>{
+                    const next = selectedGenres.filter(x=>x!==g);
+                    setSelectedGenres(next);
+                    setForm({...form, genres: next.join(', ')});
+                  }} style={{color:'#9bd3ff'}}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
+          {/* Search input (does not commit text) */}
+          <input
+            ref={genresRef}
+            onFocus={()=>setActive('genres')}
+            aria-label="Genres search"
+            className={inputClass('genres')}
+            style={{...inputStyle('genres'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
+            placeholder={selectedGenres.length>=3 ? 'Maximum 3 genres selected' : 'Type to search genres (e.g., house, techno, progressive)'}
+            value={genreQuery}
+            onChange={e=>{ setGenreQuery(e.target.value); setErrors(prev=>({ ...prev, genres: undefined })); }}
+            disabled={selectedGenres.length>=3}
+          />
           {/* Auto genre chips */}
-          {(!form.genres && autoGenres.length>0) && (
+          {(selectedGenres.length<3 && !genreQuery && autoGenres.length>0) && (
             <div className="mt-1 flex gap-2 flex-wrap">
               {autoGenres.slice(0,8).map(g => (
                 <button type="button" key={g} onClick={()=>{
-                  const setG = new Set(form.genres.split(',').map(s=>s.trim()).filter(Boolean));
+                  if (selectedGenres.length>=3) return;
+                  const setG = new Set(selectedGenres);
                   setG.add(g);
-                  setForm({...form, genres: Array.from(setG).join(', ')});
+                  const next = Array.from(setG).slice(0,3);
+                  setSelectedGenres(next);
+                  setForm({...form, genres: next.join(', ')});
                 }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
                   + {g}
                 </button>
@@ -548,18 +605,26 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             </div>
           )}
           {/* Genre suggestions while typing */}
-          {genreHints.length>0 && (
+          {(selectedGenres.length<3 && genreHints.length>0) && (
             <div className="mt-1 flex gap-2 flex-wrap">
               {genreHints.slice(0,8).map(g => (
                 <button type="button" key={g} onClick={()=>{
-                  const setG = new Set(form.genres.split(',').map(s=>s.trim()).filter(Boolean));
+                  if (selectedGenres.length>=3) return;
+                  const setG = new Set(selectedGenres);
                   setG.add(g);
-                  setForm({...form, genres: Array.from(setG).join(', ')});
+                  const next = Array.from(setG).slice(0,3);
+                  setSelectedGenres(next);
+                  setForm({...form, genres: next.join(', ')});
+                  setGenreQuery('');
+                  setGenreHints([]);
                 }} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>
                   + {g}
                 </button>
               ))}
             </div>
+          )}
+          {selectedGenres.length>0 && (
+            <div className="mt-1 text-xs" aria-hidden="true" style={{color:'#22c55e'}}>Genres selected ✓</div>
           )}
         </div>
       </div>
