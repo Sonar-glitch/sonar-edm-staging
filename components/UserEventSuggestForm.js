@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { primaryBtnStyle, ghostBtnStyle, inputStyle as themedInputStyle } from './ui/theme';
 
 export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }) {
   const [form, setForm] = useState({
@@ -35,26 +36,8 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const artistsRef = useRef(null);
   const genresRef = useRef(null);
 
-  // Button styles (standardized)
-  const primaryBtnStyle = {
-    background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#FF2A7F,#00CFFF) border-box',
-    border: '1px solid transparent',
-    color:'#E0E6FF',
-    borderRadius: 9999
-  };
-  const ghostBtnStyle = {
-    background:'#15151F',
-    border:'1px solid rgba(255,255,255,0.1)',
-    color:'#DADADA',
-    borderRadius: 9999
-  };
-
-  const inputStyle = (name) => ({
-    background:'#15151F',
-    color:'#DADADA',
-    borderColor: active===name ? 'rgba(0,255,255,0.6)' : 'rgba(0,255,255,0.2)',
-    boxShadow: active===name ? '0 0 0 3px rgba(0,255,255,0.15)' : 'none'
-  });
+  // Use shared theme helpers
+  const inputStyle = (name) => themedInputStyle(active, name);
 
   // Small debounce util
   const debounceRef = useRef({});
