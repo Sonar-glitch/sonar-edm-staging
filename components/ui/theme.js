@@ -8,6 +8,9 @@ export const primaryBtnStyle = {
   border: "1px solid transparent",
   color: "#E0E6FF",
   borderRadius: 9999,
+  padding: '0.45rem 0.9rem',
+  lineHeight: 1.1,
+  minHeight: '2rem'
 };
 
 // Ghost button: subtle border and dark background
@@ -16,6 +19,9 @@ export const ghostBtnStyle = {
   border: "1px solid rgba(255,255,255,0.1)",
   color: "#DADADA",
   borderRadius: 9999,
+  padding: '0.45rem 0.9rem',
+  lineHeight: 1.1,
+  minHeight: '2rem'
 };
 
 // Input highlight: cyan glow when active; low-key otherwise

@@ -21,6 +21,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [error, setError] = useState(null);
   const [ok, setOk] = useState(false);
   const [linkStatus, setLinkStatus] = useState({ state: 'idle' });
+  const [ackUnknownArtists, setAckUnknownArtists] = useState(false);
 
   const [venueHints, setVenueHints] = useState([]);
   const [artistHints, setArtistHints] = useState([]);
@@ -304,53 +305,26 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       {/* Event / ticket link */}
       <div>
         <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
-        <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`input input-bordered w-full ${linkStatus.state==='ok' ? 'input-success' : linkStatus.state==='bad' ? 'input-error' : ''}`} style={inputStyle('ticketUrl')} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
-        <div className="text-xs mt-1 flex items-center gap-3">
-          {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating link…</span>}
-          {linkStatus.state==='ok' && <span style={{color:'#22c55e'}}>Looks good ✅</span>}
-          {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>We couldn’t verify this as an event link</span>}
-          {/* Offer robust fetch if source is blocked */}
-          {linkStatus?.details?.details?.blocked && (
-            <button type="button" onClick={async ()=>{
-              try {
-                setLinkStatus({ state: 'checking' });
-                const resp = await fetch('/api/events/validate-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: form.ticketUrl, mode: 'robust' }) });
-                const data = await resp.json();
-                if (resp.ok && data.isValid) {
-                  setLinkStatus({ state: 'ok', details: data });
-                  const d = data.details || {};
-                  const isBlocked = !!d.blocked;
-                  if (d && (d.title || d.date || d.venueName || (Array.isArray(d.artists) && d.artists.length) || d.city || d.address)) {
-                    setForm(prev => ({
-                      ...prev,
-                      title: prev.title || (!isBlocked && d.title) || prev.title,
-                      date: prev.date || (d.dateISO ? d.dateISO : (d.date ? d.date.slice(0,16) : prev.date)),
-                      venueName: prev.venueName || (!isBlocked && d.venueName) || prev.venueName,
-                      address: prev.address || (!isBlocked && (d.address || d.streetAddress)) || prev.address,
-                      city: prev.city || (!isBlocked && d.city) || prev.city,
-                      region: prev.region || d.region || prev.region,
-                      country: prev.country || d.country || prev.country,
-                      artists: prev.artists || (
-                        Array.isArray(d.artistNames) ? d.artistNames.join(', ') : (
-                          Array.isArray(d.artists) ? d.artists.map(a => typeof a === 'string' ? a : (a?.name||'')).filter(Boolean).join(', ') : prev.artists
-                        )
-                      )
-                    }));
-                  }
-                } else {
-                  setLinkStatus({ state: 'bad', details: data });
-                }
-              } catch (e) {
-                setLinkStatus({ state: 'bad', details: { error: e.message } });
-              }
-            }} className="btn btn-xs" style={primaryBtnStyle}>Try robust fetch</button>
+        <div className="relative">
+          <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`input input-bordered w-full pr-10 ${linkStatus.state==='bad' ? 'input-error' : ''}`} style={inputStyle('ticketUrl')} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
+          {linkStatus.state==='ok' && (
+            <span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>
           )}
+        </div>
+        <div className="text-xs mt-1 flex items-center gap-3">
+          {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating…</span>}
+          {linkStatus.state==='bad' && <span style={{color:'#ef4444'}}>Can’t verify this link</span>}
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="relative md:col-span-2">
-          <input ref={venueRef} onFocus={()=>setActive('venueName')} aria-label="Venue name" className="input input-bordered w-full" style={inputStyle('venueName')} placeholder="Venue name" value={form.venueName} onChange={e=>setForm({...form, venueName:e.target.value})} onBlur={()=>{ if (form.venueName.trim()) setActive('date'); }} />
+          <div className="relative">
+            <input ref={venueRef} onFocus={()=>setActive('venueName')} aria-label="Venue name" className="input input-bordered w-full pr-10" style={inputStyle('venueName')} placeholder="Venue name" value={form.venueName} onChange={e=>setForm({...form, venueName:e.target.value})} onBlur={()=>{ if (form.venueName.trim()) setActive('date'); }} />
+            {form.venueName.trim().length>1 && (
+              <span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>
+            )}
+          </div>
           {venueHints.length > 0 && (
             <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
               {venueHints.map(v => (
@@ -370,10 +344,29 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         <input aria-label="Region" className="input input-bordered w-full" style={inputStyle('region')} placeholder="State/Region (optional)" value={form.region} onFocus={()=>setActive('region')} onChange={e=>setForm({...form, region:e.target.value})} />
         <input aria-label="Country" className="input input-bordered w-full" style={inputStyle('country')} placeholder="Country (optional)" value={form.country} onFocus={()=>setActive('country')} onChange={e=>setForm({...form, country:e.target.value})} />
 
-        <input ref={dateRef} onFocus={()=>setActive('date')} aria-label="Event date" className="input input-bordered w-full" style={inputStyle('date')} type="datetime-local" value={form.date} onChange={e=>setForm({...form, date:e.target.value})} />
+        <div className="relative">
+          <input
+            ref={dateRef}
+            onFocus={()=>setActive('date')}
+            aria-label="Event date"
+            className="input input-bordered w-full pr-10"
+            style={inputStyle('date')}
+            placeholder="e.g., Sep 23 11:00 PM or 2025-09-23 23:00"
+            value={form.date}
+            onChange={e=>setForm({...form, date:e.target.value})}
+            onBlur={e=>{
+              const raw=e.target.value.trim();
+              if(!raw) return;
+              const tryParse=(s)=>{ const d=new Date(s); return isNaN(d.getTime())?null:d; };
+              const candidate = tryParse(raw) || tryParse(raw.replace(/(\d{1,2})(am|pm)\b/i,' $1 $2')) || null;
+              if(candidate){ const iso=candidate.toISOString().slice(0,16); setForm(prev=>({...prev, date: iso})); }
+            }}
+          />
+          {form.date && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+        </div>
         <input aria-label="Event title" className="input input-bordered w-full" style={inputStyle('title')} placeholder="Event title (optional)" value={form.title} onFocus={()=>setActive('title')} onChange={e=>setForm({...form, title:e.target.value})} />
 
-        <input ref={artistsRef} onFocus={()=>setActive('artists')} onBlur={confirmArtistsThenAdvance} aria-label="Artists" className="input input-bordered w-full md:col-span-2" style={inputStyle('artists')} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>setForm({...form, artists:e.target.value})} />
+  <input ref={artistsRef} onFocus={()=>setActive('artists')} onBlur={confirmArtistsThenAdvance} aria-label="Artists" className="input input-bordered w-full md:col-span-2" style={inputStyle('artists')} placeholder="Artists (comma separated)" value={form.artists} onChange={e=>{ setAckUnknownArtists(false); setForm({...form, artists:e.target.value}); }} />
         {artistHints.length>0 && (
           <div className="md:col-span-2 -mt-2">
             <div className="flex gap-2 flex-wrap">
@@ -421,10 +414,10 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           </div>
           {!manualGenreMode && (
             <div className="flex gap-2 flex-wrap">
-              {(autoGenres.length ? autoGenres : (form.genres? form.genres.split(',').map(s=>s.trim()).filter(Boolean):[])).slice(0,8).map(g => (
+              {(ackUnknownArtists ? [] : autoGenres).slice(0,8).map(g => (
                 <span key={g} className="px-2 py-1 rounded-full" style={{background:'#111827', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>{g}</span>
               ))}
-              {autoGenres.length===0 && <span className="text-xs" style={{color:'#666'}}>Add artists to auto-detect genres</span>}
+              {(!autoGenres.length || ackUnknownArtists) && <span className="text-xs" style={{color:'#666'}}>Type genres or use Add genres manually</span>}
             </div>
           )}
           {manualGenreMode && (
@@ -477,7 +470,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={()=>setConfirmUnknown({ open:false, names:[] })} className="btn btn-sm" style={ghostBtnStyle}>Go back</button>
-              <button type="button" onClick={()=>{ setConfirmUnknown({ open:false, names:[] }); setActive('genres'); setTimeout(()=>genresRef.current?.focus(),0); }} className="btn btn-sm" style={primaryBtnStyle}>Use anyway</button>
+              <button type="button" onClick={()=>{ setAckUnknownArtists(true); setConfirmUnknown({ open:false, names:[] }); setActive('genres'); setTimeout(()=>genresRef.current?.focus(),0); }} className="btn btn-sm" style={primaryBtnStyle}>Use anyway</button>
             </div>
           </div>
         </div>
