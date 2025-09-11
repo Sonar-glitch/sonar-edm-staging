@@ -52,7 +52,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const fetchVenueHints = useMemo(() => debounced('venues', async (q, city) => {
     if (!q?.trim()) return setVenueHints([]);
     try {
-      const r = await fetch(`/api/search/venues?q=${encodeURIComponent(q)}&city=${encodeURIComponent(city||'')}&limit=8`);
+      const r = await fetch(`/api/location/places?q=${encodeURIComponent(q)}`);
       const d = await r.json();
       setVenueHints(Array.isArray(d.items) ? d.items : []);
     } catch { setVenueHints([]); }
@@ -283,7 +283,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           if (!match) unknown.push(n);
         } catch { unknown.push(n); }
       }
-      if (unknown.length) { setConfirmUnknown({ open:true, names: unknown }); return; }
+      if (unknown.length && !ackUnknownArtists) { setConfirmUnknown({ open:true, names: unknown }); return; }
       setActive('genres');
     } catch { setActive('genres'); }
   }
@@ -328,10 +328,19 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           {venueHints.length > 0 && (
             <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.2)'}}>
               {venueHints.map(v => (
-                <li key={`${v.name}-${v.city}`}>
-                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ setForm({...form, venueName: v.name, city: v.city || form.city}); setVenueHints([]); setActive('date'); setTimeout(()=>dateRef.current?.focus(),0); }}>
+                <li key={`${v.name}-${v.place_id || v.city || ''}`}>
+                  <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={()=>{ 
+                    setForm({
+                      ...form,
+                      venueName: v.name,
+                      address: v.formattedAddress || v.address || form.address,
+                      city: v.city || form.city,
+                      region: v.region || form.region,
+                      country: v.country || form.country
+                    });
+                    setVenueHints([]); setActive('date'); setTimeout(()=>dateRef.current?.focus(),0); }}>
                     <span className="text-left" style={{color:'#DADADA'}}>{v.name}{v.city?`, ${v.city}`:''}</span>
-                    <span className="ml-auto text-xs" style={{color:'#888'}}>{v.count || ''}</span>
+                    <span className="ml-auto text-xs" style={{color:'#888'}}>{v.formattedAddress || ''}</span>
                   </button>
                 </li>
               ))}
