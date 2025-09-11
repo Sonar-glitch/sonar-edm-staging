@@ -1305,7 +1305,7 @@ export default function EnhancedPersonalizedDashboard() {
                       </div>
                     </div>
 
-                    {/* Right: Location search + Refresh */}
+                    {/* Right: Location search (fills right half) + Refresh */}
                     <div style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1314,14 +1314,17 @@ export default function EnhancedPersonalizedDashboard() {
                       minWidth: 280,
                       flex: 1
                     }}>
-                      <EnhancedLocationSearch
-                        selectedLocation={selectedLocation || userLocation}
-                        onLocationSelect={(locationData) => {
-                          setSelectedLocation(locationData);
-                          setUserLocation(locationData);
-                          setEventFilters(prev => ({ ...prev, location: locationData }));
-                        }}
-                      />
+                      {/* Make the search occupy all available width on the right side */}
+                      <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>
+                        <EnhancedLocationSearch
+                          selectedLocation={selectedLocation || userLocation}
+                          onLocationSelect={(locationData) => {
+                            setSelectedLocation(locationData);
+                            setUserLocation(locationData);
+                            setEventFilters(prev => ({ ...prev, location: locationData }));
+                          }}
+                        />
+                      </div>
                       <button
                         type="button"
                         onClick={requestBrowserLocation}
