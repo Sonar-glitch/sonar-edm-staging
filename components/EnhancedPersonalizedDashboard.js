@@ -97,6 +97,26 @@ export default function EnhancedPersonalizedDashboard() {
     }
   }, [session]);
 
+  // 🚀 BOOTSTRAP: On auth ready, load dashboard + weekly deltas and ensure a location
+  useEffect(() => {
+    if (status === 'authenticated' && session) {
+      console.log('🚀 Bootstrapping dashboard initial load');
+      // If status was never explicitly set by a collector flow, mark as completed
+      setTasteCollectionStatus(prev => (prev === 'checking' ? 'completed' : prev));
+      // Kick off data loads
+      loadDashboardData();
+      loadWeeklyDeltas();
+      // Ensure we have at least a fallback location for events
+      if (!eventFilters.location && !userLocation) {
+        tryIPLocation();
+      }
+    }
+    // If explicitly unauthenticated, stop any spinners (render shows auth prompt)
+    if (status === 'unauthenticated') {
+      setLoading(false);
+    }
+  }, [status, session]);
+
   // User-initiated geolocation request (replaces autoDetectLocation)
   const requestBrowserLocation = async () => {
     if (geoInProgressRef.current) return;
