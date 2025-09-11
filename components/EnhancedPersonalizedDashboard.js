@@ -97,26 +97,6 @@ export default function EnhancedPersonalizedDashboard() {
     }
   }, [session]);
 
-  // 🚀 BOOTSTRAP: On auth ready, load dashboard + weekly deltas and ensure a location
-  useEffect(() => {
-    if (status === 'authenticated' && session) {
-      console.log('🚀 Bootstrapping dashboard initial load');
-      // If status was never explicitly set by a collector flow, mark as completed
-      setTasteCollectionStatus(prev => (prev === 'checking' ? 'completed' : prev));
-      // Kick off data loads
-      loadDashboardData();
-      loadWeeklyDeltas();
-      // Ensure we have at least a fallback location for events
-      if (!eventFilters.location && !userLocation) {
-        tryIPLocation();
-      }
-    }
-    // If explicitly unauthenticated, stop any spinners (render shows auth prompt)
-    if (status === 'unauthenticated') {
-      setLoading(false);
-    }
-  }, [status, session]);
-
   // User-initiated geolocation request (replaces autoDetectLocation)
   const requestBrowserLocation = async () => {
     if (geoInProgressRef.current) return;
@@ -1255,16 +1235,26 @@ export default function EnhancedPersonalizedDashboard() {
                   padding: '16px',
                   marginBottom: 0
                 }}>
+                  {/* Horizontal layout: slider left, location + refresh right */}
                   <div
                     style={{
                       display: 'flex',
-                      flexDirection: 'column',
+                      flexDirection: 'row',
                       alignItems: 'center',
-                      gap: '1rem'
+                      justifyContent: 'space-between',
+                      gap: '1rem',
+                      flexWrap: 'wrap'
                     }}
                   >
-                    {/* Vibe slider on top, centered */}
-                    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', width:'100%', maxWidth: 720 }}>
+                    {/* Left: Vibe slider */}
+                    <div style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      minWidth: 260,
+                      flex: 1,
+                      maxWidth: 720
+                    }}>
                       <label style={{ display: 'block', marginBottom: 8, color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
                         Vibe Match: {eventFilters.vibeMatch}%
                       </label>
@@ -1292,8 +1282,15 @@ export default function EnhancedPersonalizedDashboard() {
                       </div>
                     </div>
 
-                    {/* City search below, centered with Refresh */}
-                    <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', justifyContent:'center', width:'100%', maxWidth: 720 }}>
+                    {/* Right: Location search + Refresh */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'flex-end',
+                      gap: '0.5rem',
+                      minWidth: 280,
+                      flex: 1
+                    }}>
                       <EnhancedLocationSearch
                         selectedLocation={selectedLocation || userLocation}
                         onLocationSelect={(locationData) => {
@@ -1305,6 +1302,7 @@ export default function EnhancedPersonalizedDashboard() {
                       <button
                         type="button"
                         onClick={requestBrowserLocation}
+                        title="Use your current location"
                         style={{
                           background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
                           border: '1px solid transparent',
@@ -1319,7 +1317,7 @@ export default function EnhancedPersonalizedDashboard() {
                           gap: '6px'
                         }}
                       >
-                        � Refresh
+                        ⟳ Refresh
                       </button>
                     </div>
                   </div>
