@@ -73,6 +73,15 @@ export default function EnhancedPersonalizedDashboard() {
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   // Collapsible user submission panel
   const [submitOpen, setSubmitOpen] = useState(false);
+
+  // URL flags: allow forcing UI states without code changes
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('showSubmission') === '1') setSubmitOpen(true);
+    } catch {}
+  }, []);
   const [mySubmissionsCount, setMySubmissionsCount] = useState(0);
   // Refs for geolocation gating
   const locationInitializedRef = useRef(false);
@@ -255,11 +264,13 @@ export default function EnhancedPersonalizedDashboard() {
     try {
       setLoading(true);
 
-      // � CLIENT CACHE (sessionStorage) to prevent refetch on tab switch within same session
+      // CLIENT CACHE (sessionStorage) with manual bypass and version bump to surface latest changes
       if (typeof window !== 'undefined') {
-        const CACHE_KEY = 'tiko_dashboard_cache_v1';
+        const params = new URLSearchParams(window.location.search);
+        const bypassCache = params.get('refresh') === '1' || params.get('nocache') === '1';
+        const CACHE_KEY = 'tiko_dashboard_cache_v2';
         const raw = sessionStorage.getItem(CACHE_KEY);
-        if (raw) {
+        if (!bypassCache && raw) {
             try {
               const cachedObj = JSON.parse(raw);
               // 5 min TTL client-side
@@ -328,6 +339,9 @@ export default function EnhancedPersonalizedDashboard() {
             } catch (e) {
               console.warn('Client cache parse failed', e.message);
             }
+        }
+        if (bypassCache) {
+          console.log('⏭️ Bypassing client cache due to URL flag (?refresh=1)');
         }
       }
 
@@ -1418,7 +1432,7 @@ export default function EnhancedPersonalizedDashboard() {
                 {submitOpen && (
                   <div className="rounded-xl border border-base-300 p-4 mb-3" style={{ background: 'rgba(255,255,255,0.03)' }}>
                     <p className="text-sm mb-3 opacity-80">Help others discover what’s happening. Share an event link and details. We’ll verify the link before sending it to the admin for approval.</p>
-                    <UserEventSuggestForm onSuccess={() => { setSubmitOpen(false); setMySubmissionsCount(c=>c+1); }} />
+                    <UserEventSuggestForm onSuccess={() => { setSubmitOpen(false); setMySubmissionsCount(c=>c+1); }} defaultCity={(userLocation?.city)||''} />
                   </div>
                 )}
 
