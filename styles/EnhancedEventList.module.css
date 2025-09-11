@@ -37,7 +37,7 @@
 
 /* EVENT GROUPING STYLES - ENHANCED */
 .eventGroup {
-  margin-bottom: 2rem;
+  margin-bottom: 1.2rem; /* tighter: reduce vertical gap between bundles */
 }
 
 .groupHeader {
@@ -45,7 +45,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.5rem;
-  margin-bottom: 1.5rem; /* INCREASED: More space to prevent touching events */
+  margin-bottom: 0.75rem; /* tighter spacing under group header */
   background: rgba(21, 21, 31, 0.8);
   backdrop-filter: blur(10px);
   border-radius: 12px;
@@ -95,8 +95,8 @@
 .groupEvents {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding-left: 1rem;
+  gap: 0.75rem; /* tighter card-to-card spacing */
+  padding-left: 0.5rem; /* slightly reduced indent */
 }
 
 /* Urgency-based group styling */

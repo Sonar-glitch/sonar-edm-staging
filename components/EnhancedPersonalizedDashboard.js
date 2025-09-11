@@ -1295,41 +1295,36 @@ export default function EnhancedPersonalizedDashboard() {
           </div>
         </div>
 
-        {/* ROW 3: EVENTS MATCHING YOUR VIBE */}
+        {/* ROW 3: FILTERS + EVENTS */}
         <div className={styles.row3}>
+          {/* Filters section: Separate card above events */}
           <div className={styles.fullWidth}>
             <div className={styles.card}>
               <div className={styles.cardHeader}>
-                <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {getDataIndicator('events')}
-                </div>
+                <h2 className={styles.cardTitle}>Your Vibe & City</h2>
               </div>
               <div className={styles.cardContent}>
-                {/* Distinct filters header */}
                 <div style={{
                   border: '1px solid rgba(255,255,255,0.12)',
                   borderRadius: 12,
                   background: 'rgba(255,255,255,0.03)',
                   padding: '12px',
-                  marginBottom: '0.9rem'
+                  marginBottom: 0
                 }}>
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '1fr minmax(260px, 460px) minmax(280px, 520px)',
+                      gridTemplateColumns: 'minmax(320px,1fr) minmax(320px,1fr)',
                       alignItems: 'center',
                       gap: '1rem'
                     }}
                   >
-                    {/* Left spacer to center the slider visually */}
-                    <div aria-hidden="true" />
-                    {/* Center: Vibe slider */}
-                    <div>
+                    {/* Left: Vibe slider (centered within its column) */}
+                    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center' }}>
                       <label style={{ display: 'block', marginBottom: 8, color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
                         Vibe Match: {eventFilters.vibeMatch}%
                       </label>
-                      <div style={{ position: 'relative', width: '100%' }}>
+                      <div style={{ position: 'relative', width: '100%', maxWidth: 520 }}>
                         <input
                           type="range"
                           min="0"
@@ -1353,46 +1348,54 @@ export default function EnhancedPersonalizedDashboard() {
                       </div>
                     </div>
 
-                    {/* Right: Location search + use my location */}
-                    <div>
-                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          onClick={requestBrowserLocation}
-                          style={{
-                            background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
-                            border: '1px solid rgba(255,255,255,0.16)',
-                            color: '#15151b',
-                            padding: '6px 10px',
-                            borderRadius: 999,
-                            cursor: 'pointer',
-                            fontSize: '0.85rem',
-                            fontWeight: 700,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            boxShadow: '0 6px 18px rgba(255,0,204,0.18), 0 3px 10px rgba(0,207,255,0.15)'
+                    {/* Right: City search + Use My Location (inline, vertically centered) */}
+                    <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', justifyContent:'flex-end' }}>
+                      <div style={{ flex: 1, minWidth: 260 }}>
+                        <EnhancedLocationSearch
+                          selectedLocation={selectedLocation || userLocation}
+                          onLocationSelect={(locationData) => {
+                            setSelectedLocation(locationData);
+                            setUserLocation(locationData);
+                            setEventFilters(prev => ({ ...prev, location: locationData }));
                           }}
-                        >
-                          📍 {userLocation ? 'Refresh Location' : 'Use My Location'}
-                        </button>
-                        {userLocation && (
-                          <span style={{ fontSize: '0.8rem', color: '#b7c6ff' }}>
-                            {userLocation.city || 'Location set'}
-                          </span>
-                        )}
+                        />
                       </div>
-                      <EnhancedLocationSearch
-                        selectedLocation={selectedLocation || userLocation}
-                        onLocationSelect={(locationData) => {
-                          setSelectedLocation(locationData);
-                          setUserLocation(locationData);
-                          setEventFilters(prev => ({ ...prev, location: locationData }));
+                      <button
+                        type="button"
+                        onClick={requestBrowserLocation}
+                        style={{
+                          background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+                          border: '1px solid transparent',
+                          color: '#E0E6FF',
+                          padding: '6px 10px',
+                          borderRadius: 999,
+                          cursor: 'pointer',
+                          fontSize: '0.85rem',
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px'
                         }}
-                      />
+                      >
+                        📍 {userLocation ? 'Refresh' : 'Use Location'}
+                      </button>
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Events section: with Real Data tag in header */}
+          <div className={styles.fullWidth}>
+            <div className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {getDataIndicator('events')}
+                </div>
+              </div>
+              <div className={styles.cardContent}>
                 
                 
                 <div style={{
@@ -1403,7 +1406,7 @@ export default function EnhancedPersonalizedDashboard() {
                   padding: '10px 12px',
                   borderRadius: 12,
                   border: '1px solid rgba(255,255,255,0.12)',
-                  background: 'linear-gradient(90deg, rgba(0,207,255,0.08), rgba(255,0,204,0.08))'
+                  background: 'linear-gradient(90deg, rgba(0,207,255,0.05), rgba(255,0,204,0.05))'
                 }}>
                   <div style={{ color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
                     See something exciting we’re missing?
@@ -1417,20 +1420,16 @@ export default function EnhancedPersonalizedDashboard() {
                       type="button"
                       onClick={() => setSubmitOpen(v => !v)}
                       style={{
-                        border: '1px solid rgba(255,255,255,0.16)',
-                        color: '#15151b',
+                        background: submitOpen
+                          ? 'linear-gradient(#1d1d26,#1d1d26) padding-box, linear-gradient(135deg,#555a6e,#6a6f85) border-box'
+                          : 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+                        border: '1px solid transparent',
+                        color: submitOpen ? '#C8CCE8' : '#E0E6FF',
                         padding: '8px 12px',
                         borderRadius: 999,
                         fontWeight: 700,
                         fontSize: '0.9rem',
-                        letterSpacing: 0.2,
-                        background: submitOpen
-                          ? 'linear-gradient(135deg,#2E2E3A,#3A3A48)'
-                          : 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
-                        boxShadow: submitOpen
-                          ? 'inset 0 0 0 1px rgba(255,255,255,0.06)'
-                          : '0 6px 18px rgba(255,0,204,0.18), 0 3px 10px rgba(0,207,255,0.15)',
-                        colorScheme: 'light'
+                        letterSpacing: 0.2
                       }}
                     >
                       {submitOpen ? 'Close' : 'Add an event'}
