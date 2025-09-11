@@ -81,11 +81,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const fetchVenueHints = useMemo(() => debounced('venues', async (q) => {
     if (!q?.trim()) return setVenueHints([]);
     try {
-      const r = await fetch(`/api/location/places?q=${encodeURIComponent(q)}`);
+      const query = [q, form.city].filter(Boolean).join(' ');
+      const r = await fetch(`/api/location/places?q=${encodeURIComponent(query)}`);
       const d = await r.json();
       setVenueHints(Array.isArray(d.items) ? d.items : []);
     } catch { setVenueHints([]); }
-  }, 200), []);
+  }, 200), [form.city]);
 
   const fetchAddressHints = useMemo(() => debounced('address', async (q, city) => {
     const query = [q, city].filter(Boolean).join(' ');
