@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../api/auth/[...nextauth]';
 import { isAdmin } from '../../lib/admin';
 import { connectToDatabase as sharedConnect } from '../../lib/mongodb';
+import BackLink from '../../components/BackLink';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
@@ -38,7 +39,10 @@ export default function SubmissionsAdmin({ pending }) {
   return (
     <div className="max-w-6xl mx-auto p-4">
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-semibold">Pending event submissions</h1>
+        <div className="flex items-center gap-3">
+          <BackLink />
+          <h1 className="text-2xl font-semibold">Pending event submissions</h1>
+        </div>
         <div className="flex gap-2">
           <button className="btn btn-sm" onClick={selectAll}>Select all</button>
           <button className="btn btn-sm" onClick={clearAll}>Clear</button>
