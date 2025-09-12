@@ -303,7 +303,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       }
 
       const { errs, unknown } = await computeErrors();
-      if (unknown.length && !ackUnknownArtists) {
+      // If there are unknown artists but user selected at least one genre, do not block submit.
+      const selectedGenreCount = (form.genres || '').split(',').map(s=>s.trim()).filter(Boolean).length;
+      if (unknown.length && !ackUnknownArtists && selectedGenreCount === 0) {
         setConfirmUnknown({ open:true, names: unknown });
         setErrors(prev=>({ ...prev, artists: 'Unrecognized artist(s)' }));
         setBusy(false);
