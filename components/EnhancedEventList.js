@@ -196,7 +196,8 @@ const groupEventsByTime = (events, userLocation) => {
     thisWeekend: [],
     nextWeekend: [],
     national: [],
-    international: []
+    international: [],
+    later: []
   };
 
   // Get user's country (default to Canada for Toronto)
@@ -204,7 +205,11 @@ const groupEventsByTime = (events, userLocation) => {
   const userCity = userLocation?.city?.toLowerCase() || 'toronto';
 
   events.forEach((event) => {
-    const eventDate = event.date ? new Date(event.date) : null;
+    const eventDate = event?.date
+      ? new Date(event.date)
+      : (event?.startUtc
+        ? new Date(event.startUtc)
+        : (event?.startLocal ? new Date(event.startLocal) : null));
     const daysUntilEvent = eventDate ? Math.ceil((eventDate - now) / (1000 * 60 * 60 * 24)) : null;
     const score = event.personalizedScore || 0;
     
@@ -247,12 +252,12 @@ const groupEventsByTime = (events, userLocation) => {
     // Local = Same city (Toronto area)
     const isLocal = !isInternational && !isNational;
 
-    // Categorize events by priority
+    // Categorize events by priority and timing
     if (score >= 90) {
       groups.mustSee.push(event);
-    } else if (isInternational && score >= 70) {
+    } else if (isInternational) {
       groups.international.push(event);
-    } else if (isNational && score >= 65) {
+    } else if (isNational) {
       groups.national.push(event);
     } else if (daysUntilEvent === 0) {
       groups.tonight.push(event);
@@ -262,6 +267,8 @@ const groupEventsByTime = (events, userLocation) => {
       groups.thisWeekend.push(event);
     } else if (daysUntilEvent > 7 && daysUntilEvent <= 14) {
       groups.nextWeekend.push(event);
+    } else if (daysUntilEvent > 14) {
+      groups.later.push(event);
     }
   });
 
@@ -319,7 +326,9 @@ export default function EnhancedEventList({
       location?.city || 'unknown',
       location?.latitude || 'lat',
       location?.longitude || 'lon',
-      vibeMatch
+      vibeMatch,
+      showEdmOnly ? 'edm' : 'all',
+      groupFilter
     ];
     const scopedKey = `${CACHE_KEY}:${keyParts.join('|')}`;
 
@@ -353,7 +362,7 @@ export default function EnhancedEventList({
     } catch {}
 
     loadEvents(scopedKey);
-  }, [userProfile, location, vibeMatch]);
+  }, [userProfile, location, vibeMatch, showEdmOnly, groupFilter]);
 
   // Helper: Try browser geolocation with timeout and reverse geocode to a city string
   const tryBrowserGeo = async () => {
@@ -475,7 +484,7 @@ export default function EnhancedEventList({
           radius: '50',
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || ''),
-          edmFocus: 'true',
+          edmFocus: showEdmOnly ? 'true' : 'false',
           enhance: 'false',
           background: 'true',
           ver: 'ui-venue-recency-v1'
@@ -504,7 +513,7 @@ export default function EnhancedEventList({
           radius: '50',
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || ''),
-          edmFocus: 'true',
+          edmFocus: showEdmOnly ? 'true' : 'false',
           enhance: 'false',
           background: 'true',
           ver: 'ui-venue-recency-v1'
@@ -805,7 +814,8 @@ export default function EnhancedEventList({
     thisWeekend: 'This Weekend',
     nextWeekend: 'Next Weekend',
     national: 'National',
-    international: 'International'
+    international: 'International',
+    later: 'Later'
   };
 
   // Toggle group collapse state
