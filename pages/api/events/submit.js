@@ -39,7 +39,12 @@ export default async function handler(req, res) {
     // Try to read submissionKey cookie (for anonymous viewer page)
     const cookie = req.headers.cookie || '';
     const m = cookie.match(/(?:^|;\s*)submissionKey=([^;]+)/);
-    const submissionKey = m ? decodeURIComponent(m[1]) : null;
+    let submissionKey = m ? decodeURIComponent(m[1]) : null;
+    if (!submissionKey) {
+      submissionKey = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const cookieStr = `submissionKey=${encodeURIComponent(submissionKey)}; Path=/; Max-Age=${60*60*24*30}; HttpOnly; SameSite=Lax`;
+      res.setHeader('Set-Cookie', cookieStr);
+    }
 
     const doc = {
       eventKey,
@@ -72,8 +77,8 @@ export default async function handler(req, res) {
       submittedBy,
       createdAt: new Date()
     };
-    const r = await db.collection('user_event_submissions').insertOne(doc);
-    return res.status(200).json({ success: true, id: r.insertedId });
+  const r = await db.collection('user_event_submissions').insertOne(doc);
+  return res.status(200).json({ success: true, id: r.insertedId, submissionKey });
   } catch (e) {
     return res.status(500).json({ error: 'INTERNAL', message: e.message });
   }

@@ -31,6 +31,10 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [addressConfirmed, setAddressConfirmed] = useState(false);
   const [dateTimeConfirmed, setDateTimeConfirmed] = useState(false);
   const [confirmVenue, setConfirmVenue] = useState({ open: false, name: '' });
+  const venueConfirmedRef = useRef(false);
+  const addressConfirmedRef = useRef(false);
+  useEffect(()=>{ venueConfirmedRef.current = venueConfirmed; }, [venueConfirmed]);
+  useEffect(()=>{ addressConfirmedRef.current = addressConfirmed; }, [addressConfirmed]);
 
   const [venueHints, setVenueHints] = useState([]);
   const [addressHints, setAddressHints] = useState([]);
@@ -89,6 +93,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   };
 
   const fetchVenueHints = useMemo(() => debounced('venues', async (q) => {
+    if (venueConfirmedRef.current) { setVenueHints([]); return; }
     const t = (q || '').trim();
     // Only show suggestions after the user has typed enough characters
     if (t.length < 3) return setVenueHints([]);
@@ -96,11 +101,13 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       const query = [q, form.city].filter(Boolean).join(' ');
       const r = await fetch(`/api/location/places?q=${encodeURIComponent(query)}`);
       const d = await r.json();
+      if (venueConfirmedRef.current) { setVenueHints([]); return; }
       setVenueHints(Array.isArray(d.items) ? d.items : []);
     } catch { setVenueHints([]); }
   }, 200), [form.city]);
 
   const fetchAddressHints = useMemo(() => debounced('address', async (q, city) => {
+    if (addressConfirmedRef.current) { setAddressHints([]); return; }
     const t = (q || '').trim();
     // Avoid showing options just because a city is known; require user typing
     if (t.length < 3) return setAddressHints([]);
@@ -108,6 +115,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     try {
       const r = await fetch(`/api/location/places?q=${encodeURIComponent(query)}`);
       const d = await r.json();
+      if (addressConfirmedRef.current) { setAddressHints([]); return; }
       setAddressHints(Array.isArray(d.items) ? d.items : []);
     } catch { setAddressHints([]); }
   }, 220), []);
@@ -427,7 +435,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               style={{...inputStyle('venueName'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
               placeholder="Venue name"
               value={form.venueName}
-              onChange={e=>{ setForm({...form, venueName:e.target.value}); setErrors(prev=>({ ...prev, venueName: undefined })); }}
+              onChange={e=>{ setForm({...form, venueName:e.target.value}); setVenueConfirmed(false); setErrors(prev=>({ ...prev, venueName: undefined })); }}
               onBlur={()=>{
                 // Only ask to confirm when no suggestions exist and venue remains unknown
                 if (form.venueName.trim() && !venueConfirmed && venueHints.length === 0) {
@@ -446,6 +454,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                     className="w-full text-left px-3 py-2 rounded-md"
                     style={{ background:'#0f1420', border:'1px solid rgba(0,255,255,0.08)', color:'#DADADA' }}
                     onClick={()=>{
+                      try { clearTimeout(debounceRef.current['venues']); } catch {}
                       setForm({
                         ...form,
                         venueName: v.name,
@@ -492,6 +501,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               {addressHints.map(v => (
                 <li key={`addr-${v.place_id || v.formattedAddress || v.name}`}>
                   <button type="button" className="w-full text-left px-3 py-2 rounded-md" style={{ background:'#0f1420', border:'1px solid rgba(0,255,255,0.08)', color:'#DADADA' }} onClick={()=>{ 
+                    try { clearTimeout(debounceRef.current['address']); } catch {}
                     setForm({
                       ...form,
                       address: v.formattedAddress || v.name || form.address,
