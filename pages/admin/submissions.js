@@ -21,35 +21,77 @@ export async function getServerSideProps(ctx) {
 }
 
 export default function SubmissionsAdmin({ pending }) {
+  const [selected, setSelected] = React.useState(()=>new Set());
+  const toggle = (id) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const selectAll = () => setSelected(new Set(pending.map(p=>p._id)));
+  const clearAll = () => setSelected(new Set());
   const approve = async (id) => {
     await fetch('/api/admin/submissions/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-    location.reload();
   };
   const reject = async (id) => {
     await fetch('/api/admin/submissions/reject', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-    location.reload();
   };
+  const approveBatch = async () => { for (const id of selected) await approve(id); location.reload(); };
+  const rejectBatch = async () => { for (const id of selected) await reject(id); location.reload(); };
+
   return (
-    <div className="max-w-5xl mx-auto p-4">
-      <h1 className="text-2xl font-semibold mb-4">Pending event submissions</h1>
+    <div className="max-w-6xl mx-auto p-4">
+      <div className="flex items-center justify-between mb-4">
+        <h1 className="text-2xl font-semibold">Pending event submissions</h1>
+        <div className="flex gap-2">
+          <button className="btn btn-sm" onClick={selectAll}>Select all</button>
+          <button className="btn btn-sm" onClick={clearAll}>Clear</button>
+          <button className="btn btn-success btn-sm" disabled={selected.size===0} onClick={approveBatch}>Approve selected</button>
+          <button className="btn btn-ghost btn-sm" disabled={selected.size===0} onClick={rejectBatch}>Reject selected</button>
+        </div>
+      </div>
       {pending.length === 0 && <div className="alert alert-info">No pending items.</div>}
-      <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3">
         {pending.map(item => (
-          <div key={item._id} className="card bg-base-100 shadow">
-            <div className="card-body">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="card-title">{item.title}</h2>
-                  <p className="text-sm text-gray-500">{new Date(item.startUtc).toLocaleString()} — {item.venue?.name}{item.venue?.city ? `, ${item.venue.city}` : ''}</p>
-                  {item.flyerUrl && <img src={item.flyerUrl} alt="flyer" className="mt-2 max-h-40 rounded" />}
-                  {item.tickets?.ticketUrl && <p className="text-sm mt-2"><a className="link" href={item.tickets.ticketUrl} target="_blank" rel="noreferrer">Ticket link</a></p>}
-                  {item.notes && <p className="text-sm mt-2">Notes: {item.notes}</p>}
-                  <p className="text-xs text-gray-500 mt-2">Submitted by: {item.submittedBy?.email}</p>
+          <div key={item._id} className="rounded-md p-3" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <div className="flex items-start gap-3">
+              <input type="checkbox" checked={selected.has(item._id)} onChange={()=>toggle(item._id)} className="mt-1" />
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div className="text-sm" style={{color:'#9CA3AF'}}>{new Date(item.startUtc).toLocaleString()}</div>
+                    <div className="text-sm" style={{color:'#DADADA'}}>{item.venue?.name}{item.venue?.city ? `, ${item.venue.city}` : ''}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button className="btn btn-success btn-xs" onClick={() => approve(item._id)}>Approve</button>
+                    <button className="btn btn-ghost btn-xs" onClick={() => reject(item._id)}>Reject</button>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <button className="btn btn-success" onClick={() => approve(item._id)}>Approve</button>
-                  <button className="btn btn-ghost" onClick={() => reject(item._id)}>Reject</button>
+                {item.title && <div className="text-base font-semibold" style={{color:'#DADADA'}}>{item.title}</div>}
+                {item.venue?.address && <div className="text-xs" style={{color:'#8B93A6'}}>{item.venue.address}</div>}
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {Array.isArray(item.artists) && item.artists.map(a => (
+                    <span key={a} className="px-2 py-1 rounded-full text-xs" style={{background:'#111827', color:'#9bd3ff', border:'1px solid rgba(0,207,255,0.25)'}}>{a}</span>
+                  ))}
+                  {Array.isArray(item.genres) && item.genres.map(g => (
+                    <span key={g} className="px-2 py-1 rounded-full text-xs" style={{background:'#0b1220', color:'#00FFFF', border:'1px solid rgba(0,255,255,0.2)'}}>{g}</span>
+                  ))}
                 </div>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                  {item.tickets?.ticketUrl && <a className="link" href={item.tickets.ticketUrl} target="_blank" rel="noreferrer">Ticket</a>}
+                  {item.links?.spotify && <a className="link" href={item.links.spotify} target="_blank" rel="noreferrer">Spotify</a>}
+                  {item.links?.soundcloud && <a className="link" href={item.links.soundcloud} target="_blank" rel="noreferrer">SoundCloud</a>}
+                  {item.links?.other && <a className="link" href={item.links.other} target="_blank" rel="noreferrer">Other</a>}
+                </div>
+                {item.autoFilled && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" style={{color:'#9CA3AF'}}>
+                    {/* Show a checkbox only for fields that were auto-filled */}
+                    {item.autoFilled.title && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Title</label>}
+                    {item.autoFilled.venueName && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Venue</label>}
+                    {item.autoFilled.address && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Address</label>}
+                    {item.autoFilled.date && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Date</label>}
+                    {item.autoFilled.startTime && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Start</label>}
+                    {item.autoFilled.endTime && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> End</label>}
+                    {item.autoFilled.artists && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Artists</label>}
+                    {item.autoFilled.genres && <label className="flex items-center gap-1"><input type="checkbox" checked readOnly /> Genres</label>}
+                  </div>
+                )}
+                <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>Submitted by: {item.submittedBy?.email || 'anonymous'}</div>
               </div>
             </div>
           </div>

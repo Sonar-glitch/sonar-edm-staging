@@ -325,14 +325,14 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       // Build ISO strings
       const startISO = (()=>{
         try {
-          const d = new Date(`${form.date}T${form.startTime}:00Z`);
+          const d = new Date(`${form.date}T${form.startTime}:00`);
           if (isNaN(d.getTime())) return '';
           return d.toISOString();
         } catch { return ''; }
       })();
       const endISO = form.endTime ? (()=>{
         try {
-          const d = new Date(`${form.date}T${form.endTime}:00Z`);
+          const d = new Date(`${form.date}T${form.endTime}:00`);
           if (isNaN(d.getTime())) return '';
           return d.toISOString();
         } catch { return ''; }

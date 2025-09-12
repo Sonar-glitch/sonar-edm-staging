@@ -11,8 +11,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
     const session = await getServerSession(req, res, authOptions);
-    if (!session?.user?.email) return res.status(401).json({ error: 'Unauthorized' });
-  const { title, date, venueName, city, region, country, address, ticketUrl, artists = [], genres = [], links = {} } = req.body || {};
+  const { title, date, venueName, city, region, country, address, ticketUrl, artists = [], genres = [], links = {}, autoFilled = {} } = req.body || {};
     if (!date || !venueName) return res.status(400).json({ error: 'Missing required fields' });
     if (!ticketUrl) return res.status(400).json({ error: 'Ticket/Event link required for verification' });
 
@@ -34,14 +33,28 @@ export default async function handler(req, res) {
     const artistList = Array.isArray(artists) ? artists.map(a=>String(a).trim()).filter(Boolean).slice(0,20) : [];
     const genreList = Array.isArray(genres) ? genres.map(g=>String(g).trim().toLowerCase()).filter(Boolean).slice(0,20) : [];
 
+    const submittedBy = session?.user?.email ?
+      { email: session.user.email, name: session.user.name, authenticated: true } :
+      { authenticated: false, ip: (req.headers['x-forwarded-for']||'').split(',')[0].trim() || req.socket?.remoteAddress || null, ua: req.headers['user-agent'] || null };
+
     const doc = {
       eventKey,
-  title: derivedTitle ? String(derivedTitle).trim() : undefined,
+      title: derivedTitle ? String(derivedTitle).trim() : undefined,
       startUtc: new Date(date),
       venue: { name: String(venueName).trim(), city: city ? String(city).trim() : undefined, region: region || undefined, country: country || undefined, address: address || undefined },
       tickets: { ticketUrl, verified: true, verification: v },
       artists: artistList,
       genres: genreList,
+      autoFilled: {
+        title: !!autoFilled.title,
+        venueName: !!autoFilled.venueName,
+        address: !!autoFilled.address,
+        date: !!autoFilled.date,
+        startTime: !!autoFilled.startTime,
+        endTime: !!autoFilled.endTime,
+        artists: !!autoFilled.artists,
+        genres: !!autoFilled.genres
+      },
       links: {
         spotify: links.spotify || null,
         soundcloud: links.soundcloud || null,
@@ -49,7 +62,7 @@ export default async function handler(req, res) {
       },
       source: 'user',
       status: 'pending_review',
-      submittedBy: { email: session.user.email, name: session.user.name },
+      submittedBy,
       createdAt: new Date()
     };
     const r = await db.collection('user_event_submissions').insertOne(doc);
