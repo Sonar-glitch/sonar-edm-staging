@@ -164,7 +164,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const nonMusicHints = ['museum','exhibition','tour','historic','theatre tour','castle'];
   const hasMusicHint = musicHints.some(k => full.includes(k) || venueName.includes(k));
   const hasNonMusic = nonMusicHints.some(k => full.includes(k));
-  const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','residentadvisor','ra.co'].some(p => provider.includes(p));
+  const knownMusicProvider = ['edmtrain','songkick','bandsintown','ticketmaster','ticketweb','residentadvisor','ra.co'].some(p => provider.includes(p));
 
   // EDM vs non-EDM classification using genres and common labels
   // Use specific EDM subgenres; avoid generic 'electronic'/'dance' which cause false positives when co-tagged
@@ -397,23 +397,27 @@ export default async function handler(req, res) {
     const { db } = await connectToDatabase();
   const eventsCollection = db.collection('events_unified');
     
-    // Build query for events near the location
+    // Build query for events near the location OR with matching city, and upcoming by date
     const numLat = parseFloat(lat);
     const numLon = parseFloat(lon);
     const numRadius = parseInt(radius);
+    const now = new Date();
 
-    // Prefer event.location as GeoJSON; also require upcoming dates
-    const nearQuery = {
+    const upcomingFilter = {
       $or: [
-        { date: { $gte: new Date() } },
-        { startUtc: { $gte: new Date() } }
-      ],
+        { date: { $gte: now } },
+        { startUtc: { $gte: now } },
+        { startLocal: { $gte: now } }
+      ]
+    };
+
+    const locationFilter = {
       $or: [
         {
-          'location': {
+          location: {
             $near: {
               $geometry: { type: 'Point', coordinates: [numLon, numLat] },
-              $maxDistance: numRadius * 1609.34 // miles -> meters
+              $maxDistance: numRadius * 1609.34
             }
           }
         },
@@ -424,26 +428,24 @@ export default async function handler(req, res) {
               $maxDistance: numRadius * 1609.34
             }
           }
-        }
+        },
+        { 'venue.city': city },
+        { city: city }
       ]
     };
 
+    const combinedQuery = { $and: [upcomingFilter, locationFilter] };
+
     let baseEvents = [];
     try {
-      console.log('🔍 Enhanced API MongoDB Query (near):', JSON.stringify(nearQuery, null, 2));
+      console.log('🔍 Enhanced API MongoDB Query (combined):', JSON.stringify(combinedQuery, null, 2));
       baseEvents = await eventsCollection
-        .find(nearQuery)
+        .find(combinedQuery)
         .limit(parseInt(limit) || 100)
         .toArray();
       // NEW: If near query returns zero, attempt city/date fallback before giving up
       if (!baseEvents || baseEvents.length === 0) {
-        const cityFallbackQuery = {
-          $or: [ { date: { $gte: new Date() } }, { startUtc: { $gte: new Date() } } ],
-          $or: [
-            { 'venue.city': city },
-            { 'city': city }
-          ]
-        };
+        const cityFallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': city }, { city: city } ] } ] };
         console.log('ℹ️ Near returned 0; trying city/date fallback:', JSON.stringify(cityFallbackQuery, null, 2));
         baseEvents = await eventsCollection
           .find(cityFallbackQuery)
@@ -453,13 +455,7 @@ export default async function handler(req, res) {
     } catch (geoErr) {
       // Fallback if there is no 2dsphere index or $near not supported on fields
       console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
-      const fallbackQuery = {
-        $or: [ { date: { $gte: new Date() } }, { startUtc: { $gte: new Date() } } ],
-        $or: [
-          { 'venue.city': city },
-          { 'city': city }
-        ]
-      };
+      const fallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': city }, { city: city } ] } ] };
       console.log('🔍 Enhanced API MongoDB Query (fallback):', JSON.stringify(fallbackQuery, null, 2));
       baseEvents = await eventsCollection
         .find(fallbackQuery)
@@ -656,6 +652,19 @@ export default async function handler(req, res) {
           edmFocusApplied = true;
         }
       }
+      // Always include recent user-approved submissions (source: 'user') so they appear in main feed
+      try {
+        const userEvents = withScores
+          .filter(e => String(e?.source || e?.provider || '').toLowerCase() === 'user')
+          .sort((a,b) => (b.personalizedScore||0) - (a.personalizedScore||0))
+          .slice(0, 5);
+        if (userEvents.length) {
+          const byId = new Set();
+          const keyOf = (e) => String(e?._id || e.id || e.eventKey || `${e.source||''}|${e.name||''}|${(e.date||'').slice(0,10)}`);
+          filtered.forEach(e => byId.add(keyOf(e)));
+          userEvents.forEach(e => { const k = keyOf(e); if (!byId.has(k)) { filtered.push(e); byId.add(k); } });
+        }
+      } catch {}
       if (minVibe > 0) {
         filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
       }
@@ -952,6 +961,19 @@ export default async function handler(req, res) {
         edmFocusApplied = true;
       }
     }
+    // Always include recent user-approved submissions (source: 'user') so they appear in main feed
+    try {
+      const userEvents = allEvents
+        .filter(e => String(e?.source || e?.provider || '').toLowerCase() === 'user')
+        .sort((a,b) => (b.personalizedScore||0) - (a.personalizedScore||0))
+        .slice(0, 5);
+      if (userEvents.length) {
+        const byId = new Set();
+        const keyOf = (e) => String(e?._id || e.id || e.eventKey || `${e.source||''}|${e.name||''}|${(e.date||'').slice(0,10)}`);
+        filtered.forEach(e => byId.add(keyOf(e)));
+        userEvents.forEach(e => { const k = keyOf(e); if (!byId.has(k)) { filtered.push(e); byId.add(k); } });
+      }
+    } catch {}
     if (minVibe > 0) {
       filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
     }
