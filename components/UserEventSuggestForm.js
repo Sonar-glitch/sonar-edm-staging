@@ -49,6 +49,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
   const [tmpHasEnd, setTmpHasEnd] = useState(false);
   const [tmpEnd, setTmpEnd] = useState('02:00');
 
+  // Helpers for slider <-> HH:MM conversions (minutes fixed to :00)
+  const hourToHH = (val) => `${String(Number(val) % 24).padStart(2,'0')}:00`;
+  const hhToHour = (hhmm) => {
+    try { return Math.max(0, Math.min(23, parseInt(String(hhmm).split(':')[0] || '0', 10))); } catch { return 22; }
+  };
+
   // Utility to add hours to HH:MM, clamping minutes to :00
   const addHours = (hhmm, hours) => {
     if (!hhmm) return '';
@@ -383,9 +389,9 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       {/* Event / ticket link */}
       <div>
         <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event / ticket link</label>
-        <div className="relative">
-          <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`${inputClass('ticketUrl')} pr-10 ${linkStatus.state==='bad' ? 'input-error' : ''}`} style={{...inputStyle('ticketUrl'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
-          {linkStatus.state==='ok' && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+        <div className="flex items-center gap-2">
+          <input ref={urlRef} onFocus={()=>setActive('ticketUrl')} aria-label="Ticket URL" autoFocus className={`${inputClass('ticketUrl')} ${linkStatus.state==='bad' ? 'input-error' : ''}`} style={{...inputStyle('ticketUrl'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="https://ra.co/events/123456 or Eventbrite/DICE/etc" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} onBlur={e=>validateLink(e.target.value)} />
+          <span aria-hidden="true" title={linkStatus.state==='ok' ? 'Confirmed' : ''} style={{width:24, textAlign:'center', color:'#22c55e'}}>{linkStatus.state==='ok' ? '✓' : ''}</span>
         </div>
         <div className="text-xs mt-1 flex items-center gap-3">
           {linkStatus.state==='checking' && <span style={{color:'#00CFFF'}}>Validating…</span>}
@@ -397,12 +403,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Venue name */}
         <div className="relative md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Venue</label>
-          <div className="relative">
+          <div className="flex items-center gap-2">
             <input
               ref={venueRef}
               onFocus={()=>setActive('venueName')}
               aria-label="Venue name"
-              className={`${inputClass('venueName')} pr-10`}
+              className={`${inputClass('venueName')}`}
               style={{...inputStyle('venueName'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
               placeholder="Venue name"
               value={form.venueName}
@@ -414,9 +420,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
                 }
               }}
             />
-            {venueConfirmed && (
-              <span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>
-            )}
+            <span aria-hidden="true" title={venueConfirmed ? 'Confirmed' : ''} style={{width:24, textAlign:'center', color:'#22c55e'}}>{venueConfirmed ? '✓' : ''}</span>
           </div>
           {venueHints.length > 0 && (
             <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.15)'}}>
@@ -455,17 +459,19 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Address (single box) */}
         <div className="relative md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Venue address</label>
-          <input
-            ref={addressRef}
-            onFocus={()=>{ setActive('address'); if (addressConfirmed) setAddressHints([]); }}
-            aria-label="Venue address"
-            className={`${inputClass('address')} pr-10`}
-            style={{...inputStyle('address'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
-            placeholder="Search and select the correct address"
-            value={form.address}
-            onChange={e=>{ setForm({...form, address:e.target.value}); setErrors(prev=>({ ...prev, address: undefined })); setAddressConfirmed(false); }}
-          />
-          {addressConfirmed && (<span className="absolute right-2 top-8 md:top-9" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+          <div className="flex items-center gap-2">
+            <input
+              ref={addressRef}
+              onFocus={()=>{ setActive('address'); if (addressConfirmed) setAddressHints([]); }}
+              aria-label="Venue address"
+              className={`${inputClass('address')}`}
+              style={{...inputStyle('address'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
+              placeholder="Search and select the correct address"
+              value={form.address}
+              onChange={e=>{ setForm({...form, address:e.target.value}); setErrors(prev=>({ ...prev, address: undefined })); setAddressConfirmed(false); }}
+            />
+            <span aria-hidden="true" title={addressConfirmed ? 'Confirmed' : ''} style={{width:24, textAlign:'center', color:'#22c55e'}}>{addressConfirmed ? '✓' : ''}</span>
+          </div>
           {addressHints.length>0 && (
             <ul className="absolute z-10 mt-1 w-full rounded-lg shadow max-h-48 overflow-auto" style={{background:'#15151F', border:'1px solid rgba(0,255,255,0.15)'}}>
               {addressHints.map(v => (
@@ -498,11 +504,11 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         {/* Date & time (single launcher with popover) */}
         <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event date & time</label>
-          <div className="relative">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               ref={dateRef}
-              className={`input input-bordered w-full text-left pr-10 ${errors.date||errors.startTime ? 'input-error' : ''}`}
+              className={`input input-bordered w-full text-left ${errors.date||errors.startTime ? 'input-error' : ''}`}
               style={{...inputStyle('date'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}
               onClick={()=>{
                 // Seed temp values from form or sensible defaults
@@ -515,7 +521,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             >
               {dateTimeSummary() || 'Pick date & time'}
             </button>
-            {dateTimeConfirmed && (<span className="absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" title="Confirmed" style={{color:'#22c55e'}}>✓</span>)}
+            <span aria-hidden="true" title={dateTimeConfirmed ? 'Confirmed' : ''} style={{width:24, textAlign:'center', color:'#22c55e'}}>{dateTimeConfirmed ? '✓' : ''}</span>
           </div>
         </div>
 
@@ -667,7 +673,15 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               </div>
               <div>
                 <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Start time</label>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2">
+                  {/* Quick presets */}
+                  <div className="flex flex-wrap gap-2">
+                    {['21:00','22:00','23:00','00:00'].map(p => (
+                      <button type="button" key={p} className="btn btn-xs" style={ghostBtnStyle} onClick={()=>setTmpStart(p)}>{p}</button>
+                    ))}
+                  </div>
+                  {/* Mobile-friendly slider (0-23) */}
+                  <input type="range" min="0" max="23" step="1" value={hhToHour(tmpStart)} onChange={e=>setTmpStart(hourToHH(e.target.value))} />
                   <input type="time" step={3600} value={tmpStart} onChange={e=>setTmpStart(e.target.value.replace(/:(\d\d)$/, ':00') || '22:00')} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
                 </div>
               </div>
@@ -690,7 +704,14 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               {tmpHasEnd && (
                 <div>
                   <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>End time</label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2">
+                    {/* Quick presets relative to typical end times */}
+                    <div className="flex flex-wrap gap-2">
+                      {[addHours(tmpStart,3), addHours(tmpStart,4), addHours(tmpStart,5), addHours(tmpStart,6)].map(p => (
+                        <button type="button" key={p} className="btn btn-xs" style={ghostBtnStyle} onClick={()=>setTmpEnd(p)}>{p}</button>
+                      ))}
+                    </div>
+                    <input type="range" min="0" max="23" step="1" value={hhToHour(tmpEnd)} onChange={e=>setTmpEnd(hourToHH(e.target.value))} />
                     <input type="time" step={3600} value={tmpEnd} onChange={e=>setTmpEnd(e.target.value.replace(/:(\d\d)$/, ':00'))} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
                   </div>
                 </div>
