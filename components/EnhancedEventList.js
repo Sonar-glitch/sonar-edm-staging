@@ -683,6 +683,29 @@ export default function EnhancedEventList({
     }
   };
 
+  // Lazy-load my submissions when toggled on (must be above any early returns)
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (!showMySubmissions) return;
+      if (mySubmissions !== null) return; // already loaded
+      try {
+        const r = await fetch('/api/events/my-submissions-anon');
+        if (!active) return;
+        if (r.ok) {
+          const j = await r.json();
+          setMySubmissions(Array.isArray(j.items) ? j.items : []);
+        } else {
+          setMySubmissions([]);
+        }
+      } catch {
+        if (active) setMySubmissions([]);
+      }
+    };
+    load();
+    return () => { active = false; };
+  }, [showMySubmissions, mySubmissions]);
+
   // PRESERVED: All existing loading state handling (unchanged)
   if (loading) {
     return (
@@ -774,29 +797,6 @@ export default function EnhancedEventList({
     }
     return out;
   })();
-
-  // Lazy-load my submissions when toggled on
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      if (!showMySubmissions) return;
-      if (mySubmissions !== null) return; // already loaded
-      try {
-        const r = await fetch('/api/events/my-submissions-anon');
-        if (!active) return;
-        if (r.ok) {
-          const j = await r.json();
-          setMySubmissions(Array.isArray(j.items) ? j.items : []);
-        } else {
-          setMySubmissions([]);
-        }
-      } catch {
-        if (active) setMySubmissions([]);
-      }
-    };
-    load();
-    return () => { active = false; };
-  }, [showMySubmissions, mySubmissions]);
   
   const groupTitles = {
     mustSee: 'Must See',
