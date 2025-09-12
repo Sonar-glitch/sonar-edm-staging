@@ -345,11 +345,24 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         // preserve backward compatibility: send combined ISO in `date`
         date: startISO || form.date,
         endDateISO: endISO,
+        autoFilled: {
+          title: !!(linkStatus.details?.details?.title),
+          venueName: venueConfirmed,
+          address: addressConfirmed,
+          date: !!form.date,
+          startTime: !!form.startTime,
+          endTime: !!form.endTime,
+          artists: !!form.artists,
+          genres: !!form.genres
+        },
+        sources: linkStatus.details ? { link: true } : {},
+        originalLocal: { date: form.date, startTime: form.startTime, endTime: form.endTime || null }
       };
 
       const resp = await fetch('/api/events/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      const data = await resp.json();
+  const data = await resp.json();
       if (!resp.ok) throw new Error(data?.message || data?.error || 'Submit failed');
+  try { document.cookie = `submissionKey=${encodeURIComponent(data.id)}; Path=/; Max-Age=${60*60*24*30}`; } catch {}
       setOk(true);
       setForm({ title: '', date: '', startTime: '', endTime:'', venueName: '', address: '', city: defaultCity || '', region: '', country: '', ticketUrl: '', artists: '', genres: '', links: { spotify: '', soundcloud: '', other: '' } });
       setAutoGenres([]);
@@ -647,7 +660,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       <div className="flex items-center gap-3">
         <button className={`btn ${busy ? 'loading' : ''}`} style={primaryBtnStyle} disabled={busy}>Submit event</button>
         {error && <div className="text-sm" style={{color:'#ef4444'}}>{error}</div>}
-        {ok && <div className="text-sm" style={{color:'#22c55e'}}>Thanks! We’ll review and publish it shortly.</div>}
+        {ok && (
+          <div className="text-sm flex items-center gap-3" style={{color:'#22c55e'}}>
+            <span>Thanks! We’ll review and publish it shortly.</span>
+            <a href="/users/my-submissions" className="btn btn-xs" style={ghostBtnStyle}>View my submissions</a>
+          </div>
+        )}
       </div>
 
       {/* Confirm Venue dialog */}
