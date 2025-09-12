@@ -31,6 +31,24 @@ export function computeFallbackScore(event, userPrefs = {}) {
 }
 
 // --- Derived taste field helpers (per-event) ---
+async function deriveGenresFromArtists(db, ev) {
+  try {
+    const artists = Array.isArray(ev?.artists) ? ev.artists : [];
+    if (!artists.length) return [];
+    const names = artists.map(a => String(typeof a === 'object' ? (a?.name || a) : a)).filter(Boolean);
+    if (!names.length) return [];
+    const col = db.collection('artistGenres');
+    const ors = names.map(n => ({ $or: [ { name: n }, { artist: n }, { artistName: n } ] }));
+    const docs = await col.find({ $or: ors }).project({ genres: 1 }).limit(50).toArray();
+    const set = new Set();
+    docs.forEach(d => {
+      const gs = Array.isArray(d.genres) ? d.genres : (d.genres ? [d.genres] : []);
+      gs.forEach(g => { const s = String(g||'').trim().toLowerCase(); if (s) set.add(s); });
+    });
+    return Array.from(set);
+  } catch { return []; }
+}
+
 function deriveNormalizedGenres(ev) {
   try {
     const fromApi = ev?.musicApiData?.dominantGenres;
@@ -62,6 +80,20 @@ function deriveSeasonalVibes(ev) {
 }
 
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+// Cosine similarity for {energy,danceability,valence,acousticness}
+function audioVectorSim(a = {}, b = {}) {
+  const keys = ['energy','danceability','valence','acousticness'];
+  let dot = 0, na = 0, nb = 0, count = 0;
+  for (const k of keys) {
+    const va = Number(a[k]); const vb = Number(b[k]);
+    if (Number.isFinite(va) && Number.isFinite(vb)) {
+      dot += va * vb; na += va * va; nb += vb * vb; count += 1;
+    }
+  }
+  if (count === 0 || na === 0 || nb === 0) return null;
+  return dot / Math.sqrt(na * nb);
+}
 
 function deriveSoundProfile(ev) {
   try {
@@ -203,7 +235,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     if (userTopArtists.length && artists.length) {
       const names = artists.map(a => (typeof a === 'object' ? (a.name || a) : a)).map(String).map(s => s.toLowerCase());
       const overlap = names.filter(n => userTopArtists.some(t => t === n || n.includes(t) || t.includes(n)));
-      if (overlap.length) { const v = Math.min(18, overlap.length * 6); score += v; breakdown.push(['artist-overlap', v]); }
+      if (overlap.length) { const v = Math.min(22, overlap.length * 7); score += v; breakdown.push(['artist-overlap', v]); }
     }
   } catch {}
   if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
@@ -263,7 +295,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   // Preferences influence (lightweight)
   if (preferredGenres.length > 0 && genres.length > 0) {
     const overlap = genres.map(g => g.toLowerCase()).filter(g => preferredGenres.includes(g));
-    if (overlap.length > 0) { const v = Math.min(10, overlap.length * 4); score += v; breakdown.push(['pref-genre-overlap', v]); }
+    if (overlap.length > 0) { const v = Math.min(12, overlap.length * 4); score += v; breakdown.push(['pref-genre-overlap', v]); }
   }
   const preferredVenues = Array.isArray(userPrefs?.preferredVenues) ? userPrefs.preferredVenues.map(String) : [];
   if (preferredVenues.length > 0 && venueName) {
@@ -280,6 +312,29 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
         score += v; breakdown.push(['recency-genre-boost', v]);
       }
     }
+  } catch {}
+
+  // Audio vector similarity (if both sides available). If missing on either side, omit and reweight remaining features implicitly.
+  try {
+    const userAudio = userPrefs?.audioProfile || userPrefs?.soundProfile || null;
+    const eventAudio = event?.musicApiData?.audioProfile || event?.soundProfile || null;
+    const sim = audioVectorSim(userAudio, eventAudio);
+    if (sim != null) {
+      // Map sim [0,1] to a boost range [0, 18]
+      const boost = Math.round(sim * 18);
+      score += boost; breakdown.push(['audio-similarity', boost]);
+    }
+  } catch {}
+
+  // If key features are missing, ensure we don't overweight sparse signals: softly normalize down if few signals present.
+  try {
+    let featureCount = 0;
+    if (genres.length) featureCount++;
+    if (artists.length) featureCount++;
+    const hasAudio = !!(event?.musicApiData?.audioProfile || event?.soundProfile);
+    const hasUserAudio = !!(userPrefs?.audioProfile || userPrefs?.soundProfile);
+    if (hasAudio && hasUserAudio) featureCount++;
+    if (featureCount <= 1 && score > 60) { const adj = -5; score += adj; breakdown.push(['sparse-safety', adj]); }
   } catch {}
 
   // Venue-type classification & user venue preferences
@@ -556,7 +611,7 @@ export default async function handler(req, res) {
       userPrefs.venueTypeWeights = { edm_club: 1.0 };
       userPrefs.preferredVenueTypes = ['edm_club'];
     }
-  const withScores = baseEvents.map(ev => {
+  const withScores = await Promise.all(baseEvents.map(async ev => {
       // Always recompute details; ignore stale legacy personalizedScore in DB so new logic applies
       const legacy = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
       const details = computeFallbackScoreDetailed(ev, userPrefs);
@@ -567,7 +622,10 @@ export default async function handler(req, res) {
       const venueObj = typeof ev.venue === 'object' && ev.venue ? { ...ev.venue } : {};
       if (!venueObj.name && resolvedVenue) venueObj.name = resolvedVenue;
 
-      const normalizedGenres = deriveNormalizedGenres(ev);
+      let normalizedGenres = deriveNormalizedGenres(ev);
+      if (!normalizedGenres.length) {
+        try { normalizedGenres = await deriveGenresFromArtists(db, ev); } catch {}
+      }
       const seasonalVibes = deriveSeasonalVibes(ev);
       const soundProfile = deriveSoundProfile(ev);
       const vType = classifyVenueType(ev);
@@ -589,7 +647,7 @@ export default async function handler(req, res) {
   _debugRawScore: details.rawScore,
   _debugBreakdownSum: details.breakdownSum
       };
-    });
+    }));
 
     // Inject synthetic Marsh sample for QA if requested and missing
     try {
@@ -666,7 +724,11 @@ export default async function handler(req, res) {
         }
       } catch {}
       if (minVibe > 0) {
-        filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
+        filtered = filtered.filter(e => {
+          const scoreOk = (e.personalizedScore || 0) >= minVibe;
+          const isUser = String(e?.source || e?.provider || '').toLowerCase() === 'user';
+          return scoreOk || isUser;
+        });
       }
       // Map legacy matchScore and sort
       filtered = filtered
@@ -975,7 +1037,11 @@ export default async function handler(req, res) {
       }
     } catch {}
     if (minVibe > 0) {
-      filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
+      filtered = filtered.filter(e => {
+        const scoreOk = (e.personalizedScore || 0) >= minVibe;
+        const isUser = String(e?.source || e?.provider || '').toLowerCase() === 'user';
+        return scoreOk || isUser;
+      });
     }
 
     // Ensure legacy consumers can use matchScore
