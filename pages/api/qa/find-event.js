@@ -1,6 +1,6 @@
 // GET /api/qa/find-event?url=... or ?q=title-substring
 // Returns the first matching unified event with computed score/classification details
-import { connectToDatabase } from '../../../../lib/mongodb';
+import { connectToDatabase } from '../../../lib/mongodb';
 import { computeFallbackScoreDetailed } from '../events/enhanced';
 
 export default async function handler(req, res) {
