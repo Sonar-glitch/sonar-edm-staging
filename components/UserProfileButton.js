@@ -10,6 +10,7 @@ export default function UserProfileButton() {
   const [showDropdown, setShowDropdown] = useState(false);
   const [profileData, setProfileData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Load profile summary
   const loadProfileSummary = async () => {
@@ -110,6 +111,20 @@ export default function UserProfileButton() {
     }
   }, [showDropdown, session]);
 
+  useEffect(() => {
+    let active = true;
+    async function check() {
+      try {
+        const r = await fetch('/api/admin/status');
+        const d = await r.json();
+        if (!active) return;
+        setIsAdmin(!!d.isAdmin);
+      } catch { setIsAdmin(false); }
+    }
+    if (session) check(); else setIsAdmin(false);
+    return () => { active = false; };
+  }, [session]);
+
   if (!session) return null;
 
   return (
@@ -131,16 +146,19 @@ export default function UserProfileButton() {
 
       {/* Dropdown */}
       {showDropdown && (
-        <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 z-50">
+        <div className="absolute right-0 mt-2 w-80 rounded-lg shadow-xl z-50" style={{background:'rgba(15,15,25,0.95)', border:'1px solid rgba(0,255,255,0.15)'}}>
           <div className="p-4">
             {/* User Info */}
-            <div className="border-b border-gray-200 dark:border-gray-700 pb-3 mb-3">
-              <h3 className="font-semibold text-gray-900 dark:text-white">
+            <div className="pb-3 mb-3" style={{borderBottom:'1px solid rgba(255,255,255,0.1)'}}>
+              <h3 className="font-semibold" style={{color:'#E6E6E6'}}>
                 {session.user?.name || 'User Profile'}
               </h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <p className="text-sm" style={{color:'#9CA3AF'}}>
                 {session.user?.email}
               </p>
+              <div className="mt-1 text-xs" style={{color:isAdmin? '#22c55e':'#9CA3AF'}}>
+                {isAdmin ? 'Admin' : 'User'}
+              </div>
             </div>
 
             {/* Profile Summary */}
@@ -177,47 +195,34 @@ export default function UserProfileButton() {
                 )}
               </div>
             ) : (
-              <div className="text-sm text-gray-500 mb-4">
+              <div className="text-sm mb-4" style={{color:'#9CA3AF'}}>
                 Failed to load profile summary
               </div>
             )}
 
             {/* Action Buttons */}
             <div className="space-y-2">
-              <a
-                href="/users/settings"
-                className="w-full inline-block bg-black/70 hover:bg-black/60 text-white px-3 py-2 rounded text-sm transition-colors text-center"
-              >
+              {isAdmin && (
+                <a href="/admin/submissions" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                  🛠️ Review Event Submissions
+                </a>
+              )}
+              <a href="/users/settings" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
                 ⚙️ Profile Settings
               </a>
-              <button
-                onClick={refreshCache}
-                disabled={loading}
-                className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-3 py-2 rounded text-sm transition-colors"
-              >
+              <button onClick={refreshCache} disabled={loading} className="w-full px-3 py-2 rounded text-sm transition-colors" style={{background:'#0b3b77', color:'#E6E6E6', border:'1px solid rgba(0,212,255,0.25)'}}>
                 🔄 Refresh Data Cache
               </button>
-              <button
-                onClick={hardSignOut}
-                disabled={loading}
-                className="w-full bg-gray-600 hover:bg-gray-700 disabled:bg-gray-400 text-white px-3 py-2 rounded text-sm transition-colors"
-              >
+              <button onClick={hardSignOut} disabled={loading} className="w-full px-3 py-2 rounded text-sm transition-colors" style={{background:'#3a3f4b', color:'#E6E6E6'}}>
                 🚪 Sign Out
               </button>
-              <button
-                onClick={deleteProfile}
-                disabled={loading}
-                className="w-full bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white px-3 py-2 rounded text-sm transition-colors"
-              >
+              <button onClick={deleteProfile} disabled={loading} className="w-full px-3 py-2 rounded text-sm transition-colors" style={{background:'#7a1128', color:'#fff'}}>
                 🗑️ Delete Profile
               </button>
             </div>
 
             {/* Close Button */}
-            <button
-              onClick={() => setShowDropdown(false)}
-              className="w-full mt-3 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 px-3 py-2 rounded text-sm transition-colors"
-            >
+            <button onClick={() => setShowDropdown(false)} className="w-full mt-3 px-3 py-2 rounded text-sm transition-colors" style={{background:'#1a1f2e', color:'#DADADA'}}>
               Close
             </button>
           </div>

@@ -24,24 +24,24 @@ const AppLayout = ({ children }) => {
             <h1 className={styles.mainLogo}>TIKO</h1>
             <p className={styles.platformSubtitle}>Your personalized EDM event discovery platform</p>
           </div>
+        </div>
+        <div className="flex items-center justify-between gap-3" style={{marginTop: '0.5rem'}}>
+          <nav className={styles.tabNavigation} aria-label="Primary">
+            <Link href="/users/dashboard" legacyBehavior>
+              <a className={`${styles.tabButton} ${pathname === '/users/dashboard' ? styles.activeTabButton : ''}`}>Dashboard</a>
+            </Link>
+            <Link href="/music-taste" legacyBehavior>
+              <a className={`${styles.tabButton} ${pathname === '/music-taste' ? styles.activeTabButton : ''}`}>Music Taste</a>
+            </Link>
+            <Link href="/my-events" legacyBehavior>
+              <a className={`${styles.tabButton} ${pathname === '/my-events' ? styles.activeTabButton : ''}`}>Favourites</a>
+            </Link>
+          </nav>
           <div className={styles.profileSection}>
-            {/* Profile button intentionally outside / above tab group and anchored to right */}
             <UserProfileButton />
           </div>
         </div>
       </header>
-
-  <nav className={styles.tabNavigation} aria-label="Primary">
-        <Link href="/users/dashboard" legacyBehavior>
-          <a className={`${styles.tabButton} ${pathname === '/users/dashboard' ? styles.activeTabButton : ''}`}>Dashboard</a>
-        </Link>
-        <Link href="/music-taste" legacyBehavior>
-          <a className={`${styles.tabButton} ${pathname === '/music-taste' ? styles.activeTabButton : ''}`}>Music Taste</a>
-        </Link>
-        <Link href="/my-events" legacyBehavior>
-          <a className={`${styles.tabButton} ${pathname === '/my-events' ? styles.activeTabButton : ''}`}>Favourites</a>
-        </Link>
-      </nav>
 
       <main className={styles.tabContentArea}>
         {children}

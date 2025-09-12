@@ -1,3 +1,4 @@
+import React, { useState } from 'react';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../api/auth/[...nextauth]';
 import { isAdmin } from '../../lib/admin';
@@ -21,7 +22,7 @@ export async function getServerSideProps(ctx) {
 }
 
 export default function SubmissionsAdmin({ pending }) {
-  const [selected, setSelected] = React.useState(()=>new Set());
+  const [selected, setSelected] = useState(()=>new Set());
   const toggle = (id) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const selectAll = () => setSelected(new Set(pending.map(p=>p._id)));
   const clearAll = () => setSelected(new Set());
