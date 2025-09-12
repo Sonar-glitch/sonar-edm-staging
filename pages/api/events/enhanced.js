@@ -147,7 +147,7 @@ function classifyVenueType(ev) {
 
 // More detailed scorer used internally to expose reasoning and proper hard caps
 export function computeFallbackScoreDetailed(event, userPrefs = {}) {
-  const name = (event?.name || '').toLowerCase();
+  const name = ((event?.name || event?.title || '')).toLowerCase();
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
@@ -184,7 +184,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   try {
     const artistNamesLower = artists.map(a => (typeof a === 'object' ? (a?.name || '') : String(a)).toLowerCase());
     const edmArtistAliases = [
-        'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz','armin van buuren','tiesto','martin garrix','hardwell','nina kraviz','charlotte de witte','amelie lens','adam beyer','enrico sangiuliano','uz','seven lions','kaskade','swedish house mafia','zeds dead','excision','illeniun','illenium','gareth emery','cosmic gate','boris brejcha','claptone','markus schulz','paul kalkbrenner','john digweed','sasha','gorgon city','fisher','chris lake'
+        'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz','armin van buuren','tiesto','martin garrix','hardwell','nina kraviz','charlotte de witte','amelie lens','adam beyer','enrico sangiuliano','uz','seven lions','kaskade','swedish house mafia','zeds dead','excision','illeniun','illenium','gareth emery','cosmic gate','boris brejcha','claptone','markus schulz','paul kalkbrenner','john digweed','sasha','gorgon city','fisher','chris lake','mathame'
       ];
     if (!textEDMMatch && artistNamesLower.some(n => edmArtistAliases.some(a => n === a || n.includes(a)))) {
       textEDMMatch = true;
@@ -252,7 +252,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
 
   // Timing
   const now = new Date();
-  const dt = event?.date ? new Date(event.date) : null;
+  const dt = event?.date ? new Date(event.date) : (event?.startUtc ? new Date(event.startUtc) : null);
   if (dt && !isNaN(dt)) {
     const days = Math.ceil((dt - now) / (1000*60*60*24));
     if (days >= 0 && days <= 7) { score += 7; breakdown.push(['timing-0-7d', 7]); }
@@ -395,7 +395,7 @@ export default async function handler(req, res) {
 
     // FIXED: Query database directly instead of calling authenticated API
     const { db } = await connectToDatabase();
-    const eventsCollection = db.collection('events_unified');
+  const eventsCollection = db.collection('events_unified');
     
     // Build query for events near the location
     const numLat = parseFloat(lat);
@@ -404,7 +404,10 @@ export default async function handler(req, res) {
 
     // Prefer event.location as GeoJSON; also require upcoming dates
     const nearQuery = {
-      date: { $gte: new Date() },
+      $or: [
+        { date: { $gte: new Date() } },
+        { startUtc: { $gte: new Date() } }
+      ],
       $or: [
         {
           'location': {
@@ -435,7 +438,7 @@ export default async function handler(req, res) {
       // NEW: If near query returns zero, attempt city/date fallback before giving up
       if (!baseEvents || baseEvents.length === 0) {
         const cityFallbackQuery = {
-          date: { $gte: new Date() },
+          $or: [ { date: { $gte: new Date() } }, { startUtc: { $gte: new Date() } } ],
           $or: [
             { 'venue.city': city },
             { 'city': city }
@@ -451,7 +454,7 @@ export default async function handler(req, res) {
       // Fallback if there is no 2dsphere index or $near not supported on fields
       console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
       const fallbackQuery = {
-        date: { $gte: new Date() },
+        $or: [ { date: { $gte: new Date() } }, { startUtc: { $gte: new Date() } } ],
         $or: [
           { 'venue.city': city },
           { 'city': city }
@@ -638,7 +641,7 @@ export default async function handler(req, res) {
     const edmFocusB = parseBool(edmFocus, true);
 
     if (!enhanceB || backgroundB) {
-      const minVibe = parseInt(vibeMatch) || 0;
+  const minVibe = parseInt(vibeMatch) || 0;
       let filtered = withScores;
       // Apply edmFocus filtering here as well (was previously only in enhanced path)
       let edmFocusApplied = false;
@@ -713,7 +716,7 @@ export default async function handler(req, res) {
       };
 
       return res.status(200).json({
-        events: filtered.sort((a,b)=>(b.personalizedScore||0)-(a.personalizedScore||0)),
+  events: filtered.sort((a,b)=>(b.personalizedScore||0)-(a.personalizedScore||0)),
         enhanced: false,
         message: background === 'true' ? 'Background mode - enhancement skipped' : 'Music API enhancement disabled',
         totalEvents: baseEvents.length,
@@ -939,7 +942,7 @@ export default async function handler(req, res) {
     // Optional EDM focus: if enabled and we have enough EDM events, filter out low-scoring non-EDM
     let edmFocusApplied = false;
     if (parseBool(edmFocus, true)) {
-      const edmOnly = filtered.filter(e => e.classification?.isEDM && !e.classification?.hasNonEDMGenre);
+  const edmOnly = filtered.filter(e => e.classification?.isEDM && !e.classification?.hasNonEDMGenre);
       const mixedEdm = filtered.filter(e => e.classification?.isEDM && e.classification?.hasNonEDMGenre);
       const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
       if (edmOnly.length > 0) {
@@ -950,7 +953,7 @@ export default async function handler(req, res) {
       }
     }
     if (minVibe > 0) {
-      filtered = allEvents.filter(e => (e.personalizedScore || 0) >= minVibe);
+      filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
     }
 
     // Ensure legacy consumers can use matchScore
