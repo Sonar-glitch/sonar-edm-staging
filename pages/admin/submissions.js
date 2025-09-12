@@ -44,10 +44,10 @@ export default function SubmissionsAdmin({ pending }) {
           <h1 className="text-2xl font-semibold">Pending event submissions</h1>
         </div>
         <div className="flex gap-2">
-          <button className="btn btn-sm" onClick={selectAll}>Select all</button>
-          <button className="btn btn-sm" onClick={clearAll}>Clear</button>
-          <button className="btn btn-success btn-sm" disabled={selected.size===0} onClick={approveBatch}>Approve selected</button>
-          <button className="btn btn-ghost btn-sm" disabled={selected.size===0} onClick={rejectBatch}>Reject selected</button>
+          <button onClick={selectAll} className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Select all</button>
+          <button onClick={clearAll} className="px-3 py-2 rounded-md text-sm" style={{background:'#1a1f2e',color:'#DADADA',border:'1px solid rgba(255,255,255,0.12)'}}>Clear</button>
+          <button onClick={approveBatch} disabled={selected.size===0} className="px-3 py-2 rounded-md text-sm" style={{background:selected.size===0?'#17334a':'linear-gradient(90deg, rgba(0,207,255,0.25), rgba(255,0,204,0.25))',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.25)'}}>Approve selected</button>
+          <button onClick={rejectBatch} disabled={selected.size===0} className="px-3 py-2 rounded-md text-sm" style={{background:selected.size===0?'#2b2226':'#7a1128',color:'#fff',border:'1px solid rgba(255,0,0,0.25)'}}>Reject selected</button>
         </div>
       </div>
       {pending.length === 0 && <div className="alert alert-info">No pending items.</div>}
@@ -63,8 +63,8 @@ export default function SubmissionsAdmin({ pending }) {
                     <div className="text-sm" style={{color:'#DADADA'}}>{item.venue?.name}{item.venue?.city ? `, ${item.venue.city}` : ''}</div>
                   </div>
                   <div className="flex gap-2">
-                    <button className="btn btn-success btn-xs" onClick={() => approve(item._id)}>Approve</button>
-                    <button className="btn btn-ghost btn-xs" onClick={() => reject(item._id)}>Reject</button>
+                    <button onClick={() => approve(item._id)} className="px-2 py-1 rounded text-xs" style={{background:'linear-gradient(90deg, rgba(0,207,255,0.25), rgba(255,0,204,0.25))',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.25)'}}>Approve</button>
+                    <button onClick={() => reject(item._id)} className="px-2 py-1 rounded text-xs" style={{background:'#7a1128',color:'#fff',border:'1px solid rgba(255,0,0,0.25)'}}>Reject</button>
                   </div>
                 </div>
                 {item.title && <div className="text-base font-semibold" style={{color:'#DADADA'}}>{item.title}</div>}

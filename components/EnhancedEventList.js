@@ -294,6 +294,8 @@ export default function EnhancedEventList({
   // NEW: Toggle to show only EDM/music events (default true)
   const [showEdmOnly, setShowEdmOnly] = useState(true);
   const [showFavouritesOnly, setShowFavouritesOnly] = useState(false);
+  const [showMySubmissions, setShowMySubmissions] = useState(false);
+  const [mySubmissions, setMySubmissions] = useState(null); // null = not loaded, [] = loaded none
   const [groupFilter, setGroupFilter] = useState('all'); // 'all' | 'national' | 'international'
   // Hide client QA summary by default; allow opt-in via ?qa=1
   const showClientQA = (typeof window !== 'undefined')
@@ -772,6 +774,29 @@ export default function EnhancedEventList({
     }
     return out;
   })();
+
+  // Lazy-load my submissions when toggled on
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (!showMySubmissions) return;
+      if (mySubmissions !== null) return; // already loaded
+      try {
+        const r = await fetch('/api/events/my-submissions-anon');
+        if (!active) return;
+        if (r.ok) {
+          const j = await r.json();
+          setMySubmissions(Array.isArray(j.items) ? j.items : []);
+        } else {
+          setMySubmissions([]);
+        }
+      } catch {
+        if (active) setMySubmissions([]);
+      }
+    };
+    load();
+    return () => { active = false; };
+  }, [showMySubmissions, mySubmissions]);
   
   const groupTitles = {
     mustSee: 'Must See',
@@ -846,20 +871,21 @@ export default function EnhancedEventList({
           ♥ favourites
         </button>
 
-        <a
-          href="/users/my-submissions"
+        <button
+          onClick={() => setShowMySubmissions(prev => !prev)}
+          aria-pressed={showMySubmissions}
           className="filter-chip"
           style={{
             whiteSpace:'nowrap',
             padding:'6px 10px',
             borderRadius:999,
-            background:'#0f1420',
+            background: showMySubmissions ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
             color:'#E6E6E6',
             border:'1px solid rgba(0,255,255,0.2)'
           }}
         >
           📄 my submissions
-        </a>
+        </button>
 
         <button
           onClick={() => setGroupFilter(groupFilter==='national' ? 'all' : 'national')}
@@ -911,6 +937,43 @@ export default function EnhancedEventList({
         </button>
       </div>
       <div className={styles.eventsList}>
+        {showMySubmissions && Array.isArray(mySubmissions) && mySubmissions.length > 0 && (
+          <div className={styles.eventGroup}>
+            <div className={styles.groupHeader}>
+              <div className={styles.groupHeaderLeft}>
+                <span className={styles.groupIcon}>📝</span>
+                <h3 className={styles.groupTitle}>My Submissions ({mySubmissions.length})</h3>
+              </div>
+            </div>
+            <div className={styles.groupEvents}>
+              {mySubmissions.map((it) => (
+                <div key={it._id} className={styles.eventCard} style={{borderColor:'rgba(0,255,255,0.15)'}}>
+                  <div className={styles.eventHeader}>
+                    <div className={styles.eventTitle}>
+                      {it.tickets?.ticketUrl ? (
+                        <a href={it.tickets.ticketUrl} target="_blank" rel="noreferrer" className="link" style={{color:'#DADADA'}}>
+                          {it.title || '(untitled)'}
+                        </a>
+                      ) : (
+                        <span style={{color:'#DADADA'}}>{it.title || '(untitled)'}</span>
+                      )}
+                    </div>
+                    <div className={styles.eventMetaRight}>
+                      <span className={styles.scorePill} style={{background:'#1a1f2e',borderColor:'rgba(0,255,255,0.15)',color:'#9CA3AF'}}>Submitted</span>
+                    </div>
+                  </div>
+                  <div className={styles.eventMeta}>
+                    <div className={styles.eventDate} style={{color:'#9CA3AF'}}>{new Date(it.startUtc).toLocaleString()}</div>
+                    <div className={styles.eventVenue} style={{color:'#8B93A6'}}>
+                      {it.venue?.name}{it.venue?.city ? `, ${it.venue.city}` : ''}
+                    </div>
+                    <div className={styles.eventPrice} style={{color:'#9CA3AF'}}>Status: {it.status}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
           if (groupEvents.length === 0) return null;
           
