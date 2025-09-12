@@ -183,7 +183,10 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
-  const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
+  // Prefer normalized genres derived from enrichment when available
+  const genres = Array.isArray(event?.normalizedGenres) && event.normalizedGenres.length
+    ? event.normalizedGenres.map(String)
+    : (deriveNormalizedGenres(event) || (Array.isArray(event?.genres) ? event.genres.map(String) : []));
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
@@ -225,7 +228,13 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   } catch {}
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
-  if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
+  // Only count non-generic genres for boost; generics still inform EDM classification but not specificity
+  const genericGenres = ['edm','electronic','dance','dance/electronic','electronic dance music'];
+  const genresForBoost = genres.filter(g => {
+    const s = String(g).toLowerCase();
+    return !genericGenres.some(x => s.includes(x));
+  });
+  if (genresForBoost.length > 0) { const v = Math.min(15, genresForBoost.length * 3); score += v; breakdown.push(['genres', v]); }
   if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
   // Bonus: overlap with user's top artists (from cached profile, if provided via userPrefs.topArtists)
   try {
@@ -282,15 +291,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     hardCap = Math.min(hardCap, 57); breakdown.push(['safety-cap-non-edm', 57]);
   }
 
-  // Timing
-  const now = new Date();
-  const dt = event?.date ? new Date(event.date) : (event?.startUtc ? new Date(event.startUtc) : null);
-  if (dt && !isNaN(dt)) {
-    const days = Math.ceil((dt - now) / (1000*60*60*24));
-    if (days >= 0 && days <= 7) { score += 7; breakdown.push(['timing-0-7d', 7]); }
-    else if (days <= 30) { score += 4; breakdown.push(['timing-8-30d', 4]); }
-    else { score += 2; breakdown.push(['timing-30d+', 2]); }
-  }
+  // Timing removed from scoring per product decision
 
   // Preferences influence (lightweight)
   if (preferredGenres.length > 0 && genres.length > 0) {
@@ -360,6 +361,11 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     const savedIds = Array.isArray(userPrefs?.savedEventIds) ? userPrefs.savedEventIds.map(String) : [];
     if (eventIdStr && savedIds.includes(eventIdStr)) { score += 15; breakdown.push(['saved-event', 15]); }
   } catch {}
+  // Interested event boost (lighter than saved)
+  try {
+    const interestedIds = Array.isArray(userPrefs?.interestedEventIds) ? userPrefs.interestedEventIds.map(String) : [];
+    if (eventIdStr && interestedIds.includes(eventIdStr)) { score += 8; breakdown.push(['interested-event', 8]); }
+  } catch {}
 
   // Final clamp with hardCap applied at the end
   const clamped = Math.max(10, Math.min(hardCap, Math.round(score)));
@@ -382,7 +388,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     hardCap,
     classification: {
       provider: (event?.source || event?.provider || null),
-      genres: Array.isArray(event?.genres) ? event.genres : [],
+  genres: Array.isArray(genres) ? genres : (Array.isArray(event?.genres) ? event.genres : []),
       hasMusicHint,
       hasNonMusic,
       knownMusicProvider,
@@ -566,6 +572,9 @@ export default async function handler(req, res) {
             if (Array.isArray(cached.savedEventIds)) {
               userPrefs.savedEventIds = cached.savedEventIds.map(String);
             }
+            if (Array.isArray(cached.interestedEventIds)) {
+              userPrefs.interestedEventIds = cached.interestedEventIds.map(String);
+            }
             // venue type preferences snapshot
             if (!userPrefs.venueTypeWeights && cached.preferredVenueTypes) {
               const map = {}; cached.preferredVenueTypes.forEach(t => map[t] = 1.0);
@@ -573,9 +582,12 @@ export default async function handler(req, res) {
             }
           }
         } catch {}
-        // Saved events for boost
+        // Saved/Interested events for boost
         if (Array.isArray(profile?.savedEventIds)) {
           userPrefs.savedEventIds = profile.savedEventIds.map(String);
+        }
+        if (Array.isArray(profile?.interestedEventIds)) {
+          userPrefs.interestedEventIds = profile.interestedEventIds.map(String);
         }
         // Weekly deltas (7d liked tracks) to compute recent genre ups
         try {
