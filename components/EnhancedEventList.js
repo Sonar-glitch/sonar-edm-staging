@@ -293,6 +293,8 @@ export default function EnhancedEventList({
   const [toasts, setToasts] = useState([]);
   // NEW: Toggle to show only EDM/music events (default true)
   const [showEdmOnly, setShowEdmOnly] = useState(true);
+  const [showFavouritesOnly, setShowFavouritesOnly] = useState(false);
+  const [groupFilter, setGroupFilter] = useState('all'); // 'all' | 'national' | 'international'
   // Hide client QA summary by default; allow opt-in via ?qa=1
   const showClientQA = (typeof window !== 'undefined')
     ? (new URLSearchParams(window.location.search).get('qa') === '1')
@@ -750,9 +752,26 @@ export default function EnhancedEventList({
   }
 
   // Enhanced events display with grouping
-  const filteredEvents = (events || []).filter(event => event && typeof event === 'object');
-  const edmFiltered = showEdmOnly ? filteredEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint)) : filteredEvents;
-  const groupedEvents = groupEventsByTime(edmFiltered, userLocation);
+  let filteredEvents = (events || []).filter(event => event && typeof event === 'object');
+  if (showEdmOnly) {
+    filteredEvents = filteredEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint));
+  }
+  if (showFavouritesOnly) {
+    filteredEvents = filteredEvents.filter(ev => {
+      const eventId = ev._id || ev.id || ev.eventId || ev.sourceId || ev.eventKey;
+      return eventId && savedIds.has(eventId);
+    });
+  }
+  const groupedEventsRaw = groupEventsByTime(filteredEvents, userLocation);
+  const groupedEvents = (() => {
+    if (groupFilter === 'all') return groupedEventsRaw;
+    const keysToKeep = groupFilter === 'national' ? ['national'] : ['international'];
+    const out = {};
+    for (const [k, v] of Object.entries(groupedEventsRaw)) {
+      out[k] = keysToKeep.includes(k) ? v : [];
+    }
+    return out;
+  })();
   
   const groupTitles = {
     mustSee: 'Must See',
@@ -809,15 +828,87 @@ export default function EnhancedEventList({
           )}
         </details>
       )}
-      {/* Compact EDM-only toggle aligned to the right */}
-      <div style={{display:'flex',alignItems:'center',justifyContent:'flex-end',margin:'-4px 0 8px 0'}}>
-        <label style={{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none',padding:'4px 8px',borderRadius:999,background:'rgba(255,255,255,0.06)',border:'1px solid rgba(255,255,255,0.12)',fontSize:12,color:'#e6e6ff'}} title="Toggle to include non-EDM events too">
-          <input type="checkbox" checked={showEdmOnly} onChange={e=>setShowEdmOnly(e.target.checked)} style={{width:14,height:14,accentColor:'#FF00CC'}} />
-          <span style={{opacity:0.9}}>EDM only</span>
-        </label>
-        {showClientQA && showEdmOnly && (
-          <span style={{marginLeft:8,opacity:0.6,fontSize:11}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
-        )}
+      {/* Themed filter chips bar (mobile-friendly, horizontally scrollable) */}
+      <div style={{display:'flex',gap:8,overflowX:'auto',padding:'4px 2px 10px',margin:'-4px 0 4px 0'}}>
+        <button
+          onClick={() => setShowFavouritesOnly(prev => !prev)}
+          aria-pressed={showFavouritesOnly}
+          className="filter-chip"
+          style={{
+            whiteSpace:'nowrap',
+            padding:'6px 10px',
+            borderRadius:999,
+            background: showFavouritesOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          ♥ favourites
+        </button>
+
+        <a
+          href="/users/my-submissions"
+          className="filter-chip"
+          style={{
+            whiteSpace:'nowrap',
+            padding:'6px 10px',
+            borderRadius:999,
+            background:'#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          📄 my submissions
+        </a>
+
+        <button
+          onClick={() => setGroupFilter(groupFilter==='national' ? 'all' : 'national')}
+          aria-pressed={groupFilter==='national'}
+          className="filter-chip"
+          style={{
+            whiteSpace:'nowrap',
+            padding:'6px 10px',
+            borderRadius:999,
+            background: groupFilter==='national' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          🍁 national
+        </button>
+
+        <button
+          onClick={() => setGroupFilter(groupFilter==='international' ? 'all' : 'international')}
+          aria-pressed={groupFilter==='international'}
+          className="filter-chip"
+          style={{
+            whiteSpace:'nowrap',
+            padding:'6px 10px',
+            borderRadius:999,
+            background: groupFilter==='international' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          🌍 international
+        </button>
+
+        <button
+          onClick={() => setShowEdmOnly(prev => !prev)}
+          aria-pressed={showEdmOnly}
+          className="filter-chip"
+          title="Toggle to include non-EDM events too"
+          style={{
+            whiteSpace:'nowrap',
+            padding:'6px 10px',
+            borderRadius:999,
+            background: showEdmOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          ✅ EDM only
+        </button>
       </div>
       <div className={styles.eventsList}>
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
