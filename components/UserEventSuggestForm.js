@@ -671,7 +671,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Date</label>
-                <input type="date" value={tmpDate} onChange={e=>setTmpDate(e.target.value)} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
+                <div className="flex gap-2 items-center">
+                  <input ref={dateInputRef} type="date" value={tmpDate} onChange={e=>setTmpDate(e.target.value)} className="input input-bordered w-full" style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} />
+                  <button type="button" aria-label="Open calendar" className="btn btn-sm" style={ghostBtnStyle} onClick={()=>{ try { dateInputRef.current?.showPicker?.(); dateInputRef.current?.focus(); } catch {} }}>
+                    📅
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Start time</label>
@@ -691,10 +696,12 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
               {/* Suggest a default 5-hour duration, but require explicit confirmation */}
               {!tmpHasEnd && tmpStart && (
                 <div className="sm:col-span-2 flex items-center justify-between rounded-md px-3 py-2" style={{background:'#0f1420', border:'1px dashed rgba(0,207,255,0.25)'}}>
-                  <div className="text-xs" style={{color:'#9CA3AF'}}>Suggest end time 5 hours after start: <span style={{color:'#DADADA'}}>{addHours(tmpStart, 5)}</span>. You can ignore this; admins will approve.</div>
+                  <div className="text-xs" style={{color:'#9CA3AF'}}>
+                    Suggestion: set end time to <span style={{color:'#DADADA'}}>{addHours(tmpStart, 5)}</span> (about 5 hours after start). This is optional and can be adjusted later.
+                  </div>
                   <div className="flex gap-2">
-                    <button type="button" className="btn btn-xs" style={ghostBtnStyle} onClick={()=>{/* dismiss suggestion by doing nothing */}}>Dismiss</button>
-                    <button type="button" className="btn btn-xs" style={primaryBtnStyle} onClick={()=>{ setTmpHasEnd(true); setTmpEnd(addHours(tmpStart,5)); }}>Apply +5h</button>
+                    <button type="button" className="btn btn-xs" style={ghostBtnStyle} onClick={()=>{/* dismiss suggestion */}}>Skip</button>
+                    <button type="button" className="btn btn-xs" style={primaryBtnStyle} onClick={()=>{ setTmpHasEnd(true); setTmpEnd(addHours(tmpStart,5)); }}>Set {addHours(tmpStart,5)}</button>
                   </div>
                 </div>
               )}
