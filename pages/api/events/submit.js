@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     const session = await getServerSession(req, res, authOptions);
     if (!session?.user?.email) return res.status(401).json({ error: 'Unauthorized' });
   const { title, date, venueName, city, region, country, address, ticketUrl, artists = [], genres = [], links = {} } = req.body || {};
-    if (!title || !date || !venueName) return res.status(400).json({ error: 'Missing required fields' });
+    if (!date || !venueName) return res.status(400).json({ error: 'Missing required fields' });
     if (!ticketUrl) return res.status(400).json({ error: 'Ticket/Event link required for verification' });
 
     // Validate provided event/ticket link; must pass before storing
@@ -22,12 +22,13 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Invalid event link', details: v });
     }
 
-    const { client } = await sharedConnect();
+  const { client } = await sharedConnect();
     const db = client.db(DB_NAME);
     // Build a stable event key for dedup across sources (date|venue|title)
-    const day = new Date(date).toISOString().slice(0,10);
+  const day = new Date(date).toISOString().slice(0,10);
     const norm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
-    const eventKey = `${day}|${norm(venueName)}|${norm(title)}`;
+  const derivedTitle = title || (v?.details?.title ? String(v.details.title) : '');
+  const eventKey = `${day}|${norm(venueName)}|${norm(derivedTitle)}`;
 
     // Normalize artists/genres defensively
     const artistList = Array.isArray(artists) ? artists.map(a=>String(a).trim()).filter(Boolean).slice(0,20) : [];
@@ -35,7 +36,7 @@ export default async function handler(req, res) {
 
     const doc = {
       eventKey,
-      title: String(title).trim(),
+  title: derivedTitle ? String(derivedTitle).trim() : undefined,
       startUtc: new Date(date),
       venue: { name: String(venueName).trim(), city: city ? String(city).trim() : undefined, region: region || undefined, country: country || undefined, address: address || undefined },
       tickets: { ticketUrl, verified: true, verification: v },
