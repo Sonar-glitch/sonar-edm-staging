@@ -224,9 +224,9 @@ export default async function handler(req, res) {
     };
     try {
       const [userProfilesCount, soundProfilesTotal, soundProfilesWithBaseline, tasteAgg, req24h] = await Promise.all([
-        userProfilesCol.estimatedDocumentCount(),
-        soundProfilesCol.estimatedDocumentCount(),
-        soundProfilesCol.countDocuments({ $or: [ { soundPreferences: { $exists: true } }, { soundCharacteristicsSummary: { $exists: true } } ] }),
+        userProfilesCol.countDocuments({}),
+        soundProfilesCol.countDocuments({}),
+        soundProfilesCol.countDocuments({ $or: [ { soundPreferences: { $exists: true } }, { soundCharacteristicsSummary: { $exists: true } }, { soundCharacteristics: { $exists: true } } ] }),
         tasteProgressCol.aggregate([
           { $group: { _id: { $ifNull: ['$status','unknown'] }, count: { $sum: 1 } } },
           { $project: { _id: 0, status: '$_id', count: 1 } }
