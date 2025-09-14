@@ -44,6 +44,7 @@ export default function SubmissionsAdmin({ pending }) {
           <h1 className="text-2xl font-semibold">Pending event submissions</h1>
         </div>
         <div className="flex gap-2">
+          <a href="/admin/pipeline" className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Pipeline Health</a>
           <button onClick={selectAll} className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Select all</button>
           <button onClick={clearAll} className="px-3 py-2 rounded-md text-sm" style={{background:'#1a1f2e',color:'#DADADA',border:'1px solid rgba(255,255,255,0.12)'}}>Clear</button>
           <button onClick={approveBatch} disabled={selected.size===0} className="px-3 py-2 rounded-md text-sm" style={{background:selected.size===0?'#17334a':'linear-gradient(90deg, rgba(0,207,255,0.25), rgba(255,0,204,0.25))',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.25)'}}>Approve selected</button>

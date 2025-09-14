@@ -1,0 +1,129 @@
+import React, { useEffect, useState } from 'react';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '../api/auth/[...nextauth]';
+import { isAdmin } from '../../lib/admin';
+import BackLink from '../../components/BackLink';
+
+export async function getServerSideProps(ctx) {
+  const session = await getServerSession(ctx.req, ctx.res, authOptions);
+  if (!session) return { redirect: { destination: '/api/auth/signin', permanent: false } };
+  const ok = await isAdmin(session);
+  if (!ok) return { notFound: true };
+  return { props: {} };
+}
+
+function Bar({ pct, color = '#00FFFF' }) {
+  const width = Math.max(0, Math.min(100, Number(pct) || 0));
+  return (
+    <div style={{ background:'#101522', border:'1px solid rgba(0,255,255,0.2)', borderRadius:6, height:10, width:'100%', position:'relative' }}>
+      <div style={{ position:'absolute', top:0, left:0, height:'100%', width:`${width}%`, background:color, borderRadius:6, opacity:0.7 }} />
+    </div>
+  );
+}
+
+export default function PipelineHealth() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const r = await fetch('/api/admin/pipeline-health');
+        const j = await r.json();
+        if (mounted) setData(j);
+      } catch (e) {
+        if (mounted) setErr(e.message);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  return (
+    <div className="max-w-6xl mx-auto p-4">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <BackLink />
+          <h1 className="text-2xl font-semibold">Pipeline Health</h1>
+        </div>
+        <a href="/admin/submissions" className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Submissions</a>
+      </div>
+
+      {loading && <div className="alert alert-info">Loading…</div>}
+      {err && <div className="alert alert-error">{String(err)}</div>}
+      {data && data.ok && (
+        <div className="space-y-6">
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Collections KPIs</h2>
+            <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
+              Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources: {data.totals.sources}
+            </div>
+            <div className="grid grid-cols-1 gap-3">
+              {data.sources.map(src => (
+                <div key={src.source} className="rounded-md p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-base font-semibold" style={{color:'#DADADA'}}>{src.source}</div>
+                    <div className="text-xs" style={{color:'#9CA3AF'}}>upcoming {src.totalUpcoming} • +{src.added24h} (24h)</div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
+                      <Bar pct={src.coverage.normalizedGenresPct} color="#00FFFF" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withNormalizedGenres}/{src.totalUpcoming} ({src.coverage.normalizedGenresPct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>audioProfile</div>
+                      <Bar pct={src.coverage.audioProfilePct} color="#9bd3ff" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withAudioProfile}/{src.totalUpcoming} ({src.coverage.audioProfilePct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>artists</div>
+                      <Bar pct={src.coverage.artistsPct} color="#7affb3" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withArtists}/{src.totalUpcoming} ({src.coverage.artistsPct}%)</div>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xs" style={{color:'#7a8aa0'}}>
+                    Last event date: {src.lastEventDate ? new Date(src.lastEventDate).toLocaleString() : '—'} • Last updated: {src.lastUpdatedAt ? new Date(src.lastUpdatedAt).toLocaleString() : '—'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Ingestion Queue</h2>
+            <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
+              {Object.entries(data.queue.countsByStatus || {}).map(([k,v]) => (
+                <span key={k} className="mr-3">{k}: {v}</span>
+              ))}
+            </div>
+            {Array.isArray(data.queue.recentErrors) && data.queue.recentErrors.length > 0 && (
+              <div className="mt-2">
+                <div className="text-sm mb-1" style={{color:'#d39292'}}>Recent errors</div>
+                <div className="space-y-2">
+                  {data.queue.recentErrors.map((e,i) => (
+                    <div key={i} className="rounded p-2" style={{background:'#140c0c', border:'1px solid rgba(255,0,0,0.2)'}}>
+                      <div className="text-xs" style={{color:'#E6E6E6'}}>{e.city}, {e.country} • prio {e.priority}</div>
+                      <div className="text-xs" style={{color:'#9CA3AF'}}>{e.errorMessage || 'Unknown error'}</div>
+                      <div className="text-xs" style={{color:'#7a8aa0'}}>Updated: {e.updatedAt ? new Date(e.updatedAt).toLocaleString() : '—'}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Music API Config</h2>
+            <div className="text-sm" style={{color:'#9CA3AF'}}>
+              Spotify: {data.musicApis.spotify.configured ? 'Configured' : 'Not configured'} • Apple Music: {data.musicApis.appleMusic.configured ? 'Configured' : 'Not configured'}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
