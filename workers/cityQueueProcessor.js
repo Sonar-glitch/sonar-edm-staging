@@ -184,11 +184,12 @@ async function fetchEventsForCity(city, countryCode, latitude, longitude) {
             try {
                 const transformedEvent = transformTicketmasterEvent(event, city, countryCode, latitude, longitude);
                 
-                // Save to MongoDB
-                await UnifiedEvent.findOneAndUpdate(
+                // Save to MongoDB with createdAt only on insert, updatedAt always
+                const { createdAt, updatedAt, ...rest } = transformedEvent;
+                await UnifiedEvent.updateOne(
                     { sourceId: transformedEvent.sourceId },
-                    transformedEvent,
-                    { upsert: true, new: true }
+                    { $set: { ...rest, updatedAt: new Date() }, $setOnInsert: { createdAt: createdAt || new Date() } },
+                    { upsert: true }
                 );
                 
                 transformedEvents.push(transformedEvent);

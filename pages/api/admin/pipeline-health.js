@@ -97,7 +97,8 @@ export default async function handler(req, res) {
                 }, 1, 0]
             }
           },
-          lastUpdatedAt: { $max: '$updatedAt' },
+          // Coalesce any known update timestamps for a more reliable "last updated" marker
+          lastUpdatedAt: { $max: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] }] } },
           lastEventDate: { $max: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] } },
         }
       },
@@ -116,9 +117,13 @@ export default async function handler(req, res) {
       { $sort: { source: 1 } }
     ]).toArray();
 
-    // Recent adds in last 24h by source
+    // Recent adds in last 24h by source (coalesced timestamp in case createdAt wasn't set by older writers)
     const recentAdds = await eventsCol.aggregate([
-      { $match: { createdAt: { $gte: since24h } } },
+      { $addFields: {
+          coalescedTs: { $ifNull: [ '$createdAt', { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', null ] } ] } ] }
+        }
+      },
+      { $match: { coalescedTs: { $gte: since24h } } },
       { $group: { _id: { $ifNull: ['$source', 'unknown'] }, added24h: { $sum: 1 } } },
       { $project: { source: '$_id', _id: 0, added24h: 1 } }
     ]).toArray();
@@ -128,10 +133,14 @@ export default async function handler(req, res) {
     // Build 7d trend of added events per source
     const sevenDaysAgo = new Date(Date.now() - 7*24*60*60*1000);
     const trend7dAgg = await eventsCol.aggregate([
-      { $match: { createdAt: { $gte: sevenDaysAgo } } },
+      { $addFields: {
+          coalescedTs: { $ifNull: [ '$createdAt', { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', null ] } ] } ] }
+        }
+      },
+      { $match: { coalescedTs: { $gte: sevenDaysAgo } } },
       { $project: {
           source: { $ifNull: ['$source','unknown'] },
-          day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }
+          day: { $dateToString: { format: '%Y-%m-%d', date: '$coalescedTs' } }
         }
       },
       { $group: { _id: { source: '$source', day: '$day' }, count: { $sum: 1 } } },
@@ -147,10 +156,14 @@ export default async function handler(req, res) {
     // Build 30d trend of added events per source
     const thirtyDaysAgo = new Date(Date.now() - 30*24*60*60*1000);
     const trend30dAgg = await eventsCol.aggregate([
-      { $match: { createdAt: { $gte: thirtyDaysAgo } } },
+      { $addFields: {
+          coalescedTs: { $ifNull: [ '$createdAt', { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', null ] } ] } ] }
+        }
+      },
+      { $match: { coalescedTs: { $gte: thirtyDaysAgo } } },
       { $project: {
           source: { $ifNull: ['$source','unknown'] },
-          day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }
+          day: { $dateToString: { format: '%Y-%m-%d', date: '$coalescedTs' } }
         }
       },
       { $group: { _id: { source: '$source', day: '$day' }, count: { $sum: 1 } } },
@@ -221,8 +234,9 @@ export default async function handler(req, res) {
         profileReqCol.countDocuments({ requestedAt: { $gte: since24h } })
       ]);
       const tasteProgressCounts = (tasteAgg || []).reduce((acc, r) => { acc[r.status] = r.count; return acc; }, {});
-      const denom = userProfilesCount || soundProfilesTotal || 0;
-      const soundBaselineCoveragePct = denom ? Math.round((soundProfilesWithBaseline / denom) * 100) : 0;
+  // Prefer denominator = userProfilesCount when available; else fall back to soundProfilesTotal
+  const denom = userProfilesCount || soundProfilesTotal || 0;
+  const soundBaselineCoveragePct = denom ? Math.round((soundProfilesWithBaseline / denom) * 100) : 0;
       profiles = {
         userProfilesCount,
         soundProfilesTotal,
