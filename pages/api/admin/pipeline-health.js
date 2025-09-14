@@ -12,6 +12,9 @@ function musicApiConfigSummary() {
     },
     appleMusic: {
       configured: !!process.env.APPLE_MUSIC_API_KEY
+    },
+    essentia: {
+      configured: !!process.env.ESSENTIA_SERVICE_URL
     }
   };
 }
@@ -34,6 +37,11 @@ export default async function handler(req, res) {
     const db = client.db(DB_NAME);
     const eventsCol = db.collection('events_unified');
     const cityReqCol = db.collection('cityRequests');
+  const userProfilesCol = db.collection('userProfiles');
+  const soundProfilesCol = db.collection('user_sound_profiles');
+  const tasteProgressCol = db.collection('tasteCollectionProgress');
+  const profileReqCol = db.collection('profile_rebuild_requests');
+  const artistGenresCol = db.collection('artistGenres');
 
     const now = new Date();
     const since24h = new Date(Date.now() - 24*60*60*1000);
@@ -172,12 +180,89 @@ export default async function handler(req, res) {
       return acc;
     }, { totalUpcoming: 0, added24h: 0, sources: sources.length });
 
+    // User profile metrics (potential personalization/enrichment blockers)
+    let profiles = {
+      userProfilesCount: 0,
+      soundProfilesTotal: 0,
+      soundProfilesWithBaseline: 0,
+      soundBaselineCoveragePct: 0,
+      tasteProgressCounts: {},
+      profileRequests24h: 0,
+    };
+    try {
+      const [userProfilesCount, soundProfilesTotal, soundProfilesWithBaseline, tasteAgg, req24h] = await Promise.all([
+        userProfilesCol.estimatedDocumentCount(),
+        soundProfilesCol.estimatedDocumentCount(),
+        soundProfilesCol.countDocuments({ $or: [ { soundPreferences: { $exists: true } }, { soundCharacteristicsSummary: { $exists: true } } ] }),
+        tasteProgressCol.aggregate([
+          { $group: { _id: { $ifNull: ['$status','unknown'] }, count: { $sum: 1 } } },
+          { $project: { _id: 0, status: '$_id', count: 1 } }
+        ]).toArray(),
+        profileReqCol.countDocuments({ requestedAt: { $gte: since24h } })
+      ]);
+      const tasteProgressCounts = (tasteAgg || []).reduce((acc, r) => { acc[r.status] = r.count; return acc; }, {});
+      const denom = userProfilesCount || soundProfilesTotal || 0;
+      const soundBaselineCoveragePct = denom ? Math.round((soundProfilesWithBaseline / denom) * 100) : 0;
+      profiles = {
+        userProfilesCount,
+        soundProfilesTotal,
+        soundProfilesWithBaseline,
+        soundBaselineCoveragePct,
+        tasteProgressCounts,
+        profileRequests24h: req24h,
+      };
+    } catch {}
+
+    // Artist coverage for upcoming events: unique artist names present vs covered in artistGenres
+    let artistCoverage = { totalDistinct: 0, coveredDistinct: 0, missingDistinct: 0, coveragePct: 0 };
+    try {
+      const cursor = eventsCol.find(upcomingMatchExpr(now), { projection: { artists: 1 } });
+      const namesSet = new Set();
+      const limitScan = 20000; // safety cap
+      let scanned = 0;
+      while (await cursor.hasNext()) {
+        const doc = await cursor.next();
+        scanned++;
+        if (scanned > limitScan) break;
+        const arr = Array.isArray(doc?.artists) ? doc.artists : [];
+        for (const a of arr) {
+          const s = String(typeof a === 'object' ? (a?.name || a) : a).trim();
+          if (s) namesSet.add(s);
+        }
+      }
+      const names = Array.from(namesSet).slice(0, 5000); // cap for $in
+      let coveredSet = new Set();
+      if (names.length) {
+        const matches = await artistGenresCol.find({
+          $or: [
+            { name: { $in: names } },
+            { artist: { $in: names } },
+            { artistName: { $in: names } }
+          ]
+        }).project({ name: 1, artist: 1, artistName: 1 }).toArray();
+        const namesLookup = new Set(names);
+        for (const m of matches) {
+          for (const f of ['name','artist','artistName']) {
+            const v = m?.[f];
+            if (typeof v === 'string' && namesLookup.has(v)) coveredSet.add(v);
+          }
+        }
+      }
+      const totalDistinct = namesSet.size;
+      const coveredDistinct = coveredSet.size;
+      const missingDistinct = Math.max(0, totalDistinct - coveredDistinct);
+      const coveragePct = totalDistinct ? Math.round((coveredDistinct / totalDistinct) * 100) : 0;
+      artistCoverage = { totalDistinct, coveredDistinct, missingDistinct, coveragePct };
+    } catch {}
+
     return res.status(200).json({
       ok: true,
       generatedAt: new Date().toISOString(),
       totals,
       sources,
       queue,
+      profiles,
+      artistCoverage,
       musicApis: musicApiConfigSummary(),
     });
   } catch (e) {

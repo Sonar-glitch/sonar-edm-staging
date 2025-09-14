@@ -155,7 +155,26 @@ export default function PipelineHealth() {
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Music API Config</h2>
             <div className="text-sm" style={{color:'#9CA3AF'}}>
-              Spotify: {data.musicApis.spotify.configured ? 'Configured' : 'Not configured'} • Apple Music: {data.musicApis.appleMusic.configured ? 'Configured' : 'Not configured'}
+              Spotify: {data.musicApis.spotify.configured ? 'Configured' : 'Not configured'} • Apple Music: {data.musicApis.appleMusic.configured ? 'Configured' : 'Not configured'} • Essentia: {data.musicApis.essentia?.configured ? 'Configured' : 'Not configured'}
+            </div>
+          </section>
+
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Profiles</h2>
+            <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
+              userProfiles: {data.profiles.userProfilesCount} • sound profiles: {data.profiles.soundProfilesTotal} • with baseline: {data.profiles.soundProfilesWithBaseline} ({data.profiles.soundBaselineCoveragePct}%)
+            </div>
+            {data.profiles && data.profiles.tasteProgressCounts && (
+              <div className="text-sm" style={{color:'#8B93A6'}}>
+                tasteCollectionProgress: {Object.entries(data.profiles.tasteProgressCounts).map(([k,v]) => `${k}: ${v}`).join(' • ')} • profile rebuild requests (24h): {data.profiles.profileRequests24h}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-1" style={{color:'#DADADA'}}>Artist Coverage</h2>
+            <div className="text-sm" style={{color:'#9CA3AF'}}>
+              Distinct upcoming artists: {data.artistCoverage.totalDistinct} • In artistGenres: {data.artistCoverage.coveredDistinct} • Missing: {data.artistCoverage.missingDistinct} • Coverage: {data.artistCoverage.coveragePct}%
             </div>
           </section>
         </div>
