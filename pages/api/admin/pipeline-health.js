@@ -144,11 +144,31 @@ export default async function handler(req, res) {
       return acc;
     }, {});
 
+    // Build 30d trend of added events per source
+    const thirtyDaysAgo = new Date(Date.now() - 30*24*60*60*1000);
+    const trend30dAgg = await eventsCol.aggregate([
+      { $match: { createdAt: { $gte: thirtyDaysAgo } } },
+      { $project: {
+          source: { $ifNull: ['$source','unknown'] },
+          day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }
+        }
+      },
+      { $group: { _id: { source: '$source', day: '$day' }, count: { $sum: 1 } } },
+      { $project: { _id:0, source: '$_id.source', day: '$_id.day', count: 1 } },
+      { $sort: { day: 1 } }
+    ]).toArray();
+    const trend30Map = trend30dAgg.reduce((acc, r) => {
+      if (!acc[r.source]) acc[r.source] = [];
+      acc[r.source].push({ day: r.day, count: r.count });
+      return acc;
+    }, {});
+
     const sources = upcomingKpis.map(s => ({
       ...s,
       added24h: addsMap.get(s.source) || 0,
       edmSharePct: s.totalUpcoming ? Math.round((s.edmUpcoming / s.totalUpcoming) * 100) : 0,
       trend7d: Array.isArray(trendMap[s.source]) ? trendMap[s.source] : [],
+      trend30d: Array.isArray(trend30Map[s.source]) ? trend30Map[s.source] : [],
       coverage: {
         normalizedGenresPct: s.totalUpcoming ? Math.round((s.withNormalizedGenres / s.totalUpcoming) * 100) : 0,
         audioProfilePct: s.totalUpcoming ? Math.round((s.withAudioProfile / s.totalUpcoming) * 100) : 0,

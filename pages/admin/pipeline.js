@@ -25,21 +25,25 @@ export default function PipelineHealth() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshedAt, setRefreshedAt] = useState(null);
+
+  async function loadData(signal) {
+    try {
+      const r = await fetch('/api/admin/pipeline-health', { signal });
+      const j = await r.json();
+      setData(j); setErr(null); setRefreshedAt(new Date());
+    } catch (e) {
+      if (e.name !== 'AbortError') setErr(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const r = await fetch('/api/admin/pipeline-health');
-        const j = await r.json();
-        if (mounted) setData(j);
-      } catch (e) {
-        if (mounted) setErr(e.message);
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => { mounted = false; };
+    const ctrl = new AbortController();
+    loadData(ctrl.signal);
+    const id = setInterval(() => loadData(ctrl.signal), 60000);
+    return () => { ctrl.abort(); clearInterval(id); };
   }, []);
 
   return (
@@ -57,6 +61,9 @@ export default function PipelineHealth() {
 
       {loading && <div className="alert alert-info">Loading…</div>}
       {err && <div className="alert alert-error">{String(err)}</div>}
+      {refreshedAt && (
+        <div className="text-xs mb-2" style={{color:'#7a8aa0'}}>Last refreshed: {refreshedAt.toLocaleTimeString()}</div>
+      )}
       {data && data.ok && (
         <div className="space-y-6">
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
@@ -101,6 +108,18 @@ export default function PipelineHealth() {
                           const max = Math.max(...src.trend7d.map(x=>x.count)) || 1;
                           const h = Math.round((d.count / max) * 40);
                           return <div key={i} title={`${d.day}: ${d.count}`} style={{width:10, height:h, background:'#00FFFF', opacity:0.6}} />;
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {Array.isArray(src.trend30d) && src.trend30d.length > 0 && (
+                    <div className="mt-2">
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>30-day adds</div>
+                      <div className="flex items-end gap-0.5" style={{height:36}}>
+                        {src.trend30d.map((d, i) => {
+                          const max = Math.max(...src.trend30d.map(x=>x.count)) || 1;
+                          const h = Math.round((d.count / max) * 36);
+                          return <div key={i} title={`${d.day}: ${d.count}`} style={{width:6, height:h, background:'#9bd3ff', opacity:0.5}} />;
                         })}
                       </div>
                     </div>
