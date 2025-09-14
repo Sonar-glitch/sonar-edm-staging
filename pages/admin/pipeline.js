@@ -26,6 +26,8 @@ export default function PipelineHealth() {
   const [err, setErr] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshedAt, setRefreshedAt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionMsg, setActionMsg] = useState('');
 
   async function loadData(signal) {
     try {
@@ -66,6 +68,34 @@ export default function PipelineHealth() {
       )}
       {data && data.ok && (
         <div className="space-y-6">
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Admin Actions</h2>
+            <div className="flex items-center gap-2">
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/backfill-sound-profiles', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 0, dryRun: false }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Backfill failed');
+                    setActionMsg(`Backfill complete • processed ${j.processed}, updated ${j.updated}`);
+                    // refresh KPIs
+                    await loadData();
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Backfill Sound Profiles'}
+              </button>
+              {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
+            </div>
+          </section>
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Collections KPIs</h2>
             <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
