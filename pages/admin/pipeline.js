@@ -44,14 +44,14 @@ export default function PipelineHealth() {
 
   return (
     <div className="max-w-6xl mx-auto p-4">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
+      <div className="mb-4">
+        <div className="flex items-center gap-3 mb-3">
           <BackLink />
-          <h1 className="text-2xl font-semibold">Admin Control</h1>
+          <h1 className="text-2xl font-semibold">TIKO admin control</h1>
         </div>
         <div className="flex gap-2">
-          <a href="/admin/submissions" className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Event Submissions</a>
           <a href="/admin/pipeline" className="px-3 py-2 rounded-md text-sm" style={{background:'linear-gradient(90deg, rgba(0,207,255,0.25), rgba(255,0,204,0.25))',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.25)'}}>Pipeline Health</a>
+          <a href="/admin/submissions" className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Event Approvals</a>
         </div>
       </div>
 
