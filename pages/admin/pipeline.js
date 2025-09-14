@@ -47,9 +47,12 @@ export default function PipelineHealth() {
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
           <BackLink />
-          <h1 className="text-2xl font-semibold">Pipeline Health</h1>
+          <h1 className="text-2xl font-semibold">Admin Control</h1>
         </div>
-        <a href="/admin/submissions" className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Submissions</a>
+        <div className="flex gap-2">
+          <a href="/admin/submissions" className="px-3 py-2 rounded-md text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.2)'}}>Event Submissions</a>
+          <a href="/admin/pipeline" className="px-3 py-2 rounded-md text-sm" style={{background:'linear-gradient(90deg, rgba(0,207,255,0.25), rgba(255,0,204,0.25))',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.25)'}}>Pipeline Health</a>
+        </div>
       </div>
 
       {loading && <div className="alert alert-info">Loading…</div>}
@@ -68,7 +71,7 @@ export default function PipelineHealth() {
                     <div className="text-base font-semibold" style={{color:'#DADADA'}}>{src.source}</div>
                     <div className="text-xs" style={{color:'#9CA3AF'}}>upcoming {src.totalUpcoming} • +{src.added24h} (24h)</div>
                   </div>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-4 gap-3">
                     <div>
                       <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
                       <Bar pct={src.coverage.normalizedGenresPct} color="#00FFFF" />
@@ -84,7 +87,24 @@ export default function PipelineHealth() {
                       <Bar pct={src.coverage.artistsPct} color="#7affb3" />
                       <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withArtists}/{src.totalUpcoming} ({src.coverage.artistsPct}%)</div>
                     </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
+                      <Bar pct={src.edmSharePct} color="#ff00cc" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.edmSharePct}% of upcoming</div>
+                    </div>
                   </div>
+                  {Array.isArray(src.trend7d) && src.trend7d.length > 0 && (
+                    <div className="mt-3">
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>7-day adds</div>
+                      <div className="flex items-end gap-1" style={{height:40}}>
+                        {src.trend7d.map((d, i) => {
+                          const max = Math.max(...src.trend7d.map(x=>x.count)) || 1;
+                          const h = Math.round((d.count / max) * 40);
+                          return <div key={i} title={`${d.day}: ${d.count}`} style={{width:10, height:h, background:'#00FFFF', opacity:0.6}} />;
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <div className="mt-2 text-xs" style={{color:'#7a8aa0'}}>
                     Last event date: {src.lastEventDate ? new Date(src.lastEventDate).toLocaleString() : '—'} • Last updated: {src.lastUpdatedAt ? new Date(src.lastUpdatedAt).toLocaleString() : '—'}
                   </div>
@@ -106,9 +126,25 @@ export default function PipelineHealth() {
                 <div className="space-y-2">
                   {data.queue.recentErrors.map((e,i) => (
                     <div key={i} className="rounded p-2" style={{background:'#140c0c', border:'1px solid rgba(255,0,0,0.2)'}}>
-                      <div className="text-xs" style={{color:'#E6E6E6'}}>{e.city}, {e.country} • prio {e.priority}</div>
-                      <div className="text-xs" style={{color:'#9CA3AF'}}>{e.errorMessage || 'Unknown error'}</div>
-                      <div className="text-xs" style={{color:'#7a8aa0'}}>Updated: {e.updatedAt ? new Date(e.updatedAt).toLocaleString() : '—'}</div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-xs" style={{color:'#E6E6E6'}}>{e.city}, {e.country} • prio {e.priority}</div>
+                          <div className="text-xs" style={{color:'#9CA3AF'}}>{e.errorMessage || 'Unknown error'}</div>
+                          <div className="text-xs" style={{color:'#7a8aa0'}}>Updated: {e.updatedAt ? new Date(e.updatedAt).toLocaleString() : '—'}</div>
+                        </div>
+                        <button
+                          onClick={async ()=>{
+                            try {
+                              await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: e.city, country: e.country, priority: Math.max(50, (e.priority||90)) }) });
+                              location.reload();
+                            } catch (err) {}
+                          }}
+                          className="px-2 py-1 rounded text-xs"
+                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                        >
+                          Re-enqueue
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

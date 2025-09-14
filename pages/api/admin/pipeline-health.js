@@ -38,7 +38,10 @@ export default async function handler(req, res) {
     const now = new Date();
     const since24h = new Date(Date.now() - 24*60*60*1000);
 
-    // Aggregate upcoming KPIs by dynamic source
+    // Aggregate upcoming KPIs by dynamic source, including EDM share
+    const edmRegexList = [
+      'house','techno','trance','dubstep','drum','dnb','bass','electro','progressive','hardstyle','psytrance','tech house','deep house'
+    ];
     const upcomingKpis = await eventsCol.aggregate([
       { $match: upcomingMatchExpr(now) },
       { $group: {
@@ -68,6 +71,24 @@ export default async function handler(req, res) {
               ]
             }
           },
+          edmUpcoming: {
+            $sum: {
+              $cond: [
+                { $anyElementTrue: {
+                    $map: {
+                      input: { $ifNull: ['$normalizedGenres', []] },
+                      as: 'g',
+                      in: {
+                        $regexMatch: {
+                          input: { $toString: '$$g' },
+                          regex: new RegExp(edmRegexList.join('|'), 'i')
+                        }
+                      }
+                    }
+                  } 
+                }, 1, 0]
+            }
+          },
           lastUpdatedAt: { $max: '$updatedAt' },
           lastEventDate: { $max: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] } },
         }
@@ -79,6 +100,7 @@ export default async function handler(req, res) {
           withNormalizedGenres: 1,
           withAudioProfile: 1,
           withArtists: 1,
+          edmUpcoming: 1,
           lastUpdatedAt: 1,
           lastEventDate: 1,
         }
@@ -95,9 +117,30 @@ export default async function handler(req, res) {
     const addsMap = new Map(recentAdds.map(r => [r.source, r.added24h]));
 
     // Merge adds into KPIs
+    // Build 7d trend of added events per source
+    const sevenDaysAgo = new Date(Date.now() - 7*24*60*60*1000);
+    const trend7dAgg = await eventsCol.aggregate([
+      { $match: { createdAt: { $gte: sevenDaysAgo } } },
+      { $project: {
+          source: { $ifNull: ['$source','unknown'] },
+          day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }
+        }
+      },
+      { $group: { _id: { source: '$source', day: '$day' }, count: { $sum: 1 } } },
+      { $project: { _id:0, source: '$_id.source', day: '$_id.day', count: 1 } },
+      { $sort: { day: 1 } }
+    ]).toArray();
+    const trendMap = trend7dAgg.reduce((acc, r) => {
+      if (!acc[r.source]) acc[r.source] = [];
+      acc[r.source].push({ day: r.day, count: r.count });
+      return acc;
+    }, {});
+
     const sources = upcomingKpis.map(s => ({
       ...s,
       added24h: addsMap.get(s.source) || 0,
+      edmSharePct: s.totalUpcoming ? Math.round((s.edmUpcoming / s.totalUpcoming) * 100) : 0,
+      trend7d: Array.isArray(trendMap[s.source]) ? trendMap[s.source] : [],
       coverage: {
         normalizedGenresPct: s.totalUpcoming ? Math.round((s.withNormalizedGenres / s.totalUpcoming) * 100) : 0,
         audioProfilePct: s.totalUpcoming ? Math.round((s.withAudioProfile / s.totalUpcoming) * 100) : 0,
