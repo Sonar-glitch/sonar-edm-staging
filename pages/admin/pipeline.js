@@ -54,6 +54,16 @@ export default function PipelineHealth() {
     } finally { setLookupLoading(false); }
   }
 
+  function summarizeClassification(c) {
+    if (!c || typeof c !== 'object') return '—';
+    const parts = [];
+    if (typeof c.isEDM === 'boolean') parts.push(c.isEDM ? 'EDM' : 'Not EDM');
+    if (c.venueType) parts.push(c.venueType);
+    if (Array.isArray(c.genres) && c.genres.length) parts.push(c.genres.slice(0,3).join('/'));
+    if (c.provider) parts.push(c.provider);
+    return parts.join(' • ') || '—';
+  }
+
   async function loadData(signal) {
     try {
       const r = await fetch('/api/admin/pipeline-health', { signal });
@@ -357,7 +367,7 @@ export default function PipelineHealth() {
                           {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="text-xs break-all" style={{color:'#00d1ff'}}>{r.url}</a>}
                         </div>
                         <div className="text-xs" style={{color:'#8B93A6', minWidth:160}}>
-                          <div>Classification: {r.classification || '—'}</div>
+                          <div>Classification: {summarizeClassification(r.classification)}</div>
                           {Array.isArray(r.breakdown) && r.breakdown.slice(0,5).map((b,j)=>(
                             <div key={j}>{b.label}: {b.value}</div>
                           ))}
