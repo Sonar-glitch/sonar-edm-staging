@@ -26,18 +26,9 @@ const argv = parseArgs();
 const DB1 = argv.db1 || process.env.DB1 || 'sonar';
 const DB2 = argv.db2 || process.env.DB2 || 'test';
 
-const DEFAULT_COLLECTIONS = (
-  argv.cols ? argv.cols.split(',') : [
-    // Events + pipeline
-    'events_unified', 'events_ticketmaster', 'worker_status', 'cityRequests', 'city_fetch_history',
-    // Admin + QA
-    'submissions', 'venues', 'artists', 'normalized_genres',
-    // User domain (best-effort names; ok if missing)
-    'users', 'userProfiles', 'taste_profiles', 'sound_profiles'
-  ]
-);
+const EXPLICIT_COLLECTIONS = argv.cols ? argv.cols.split(',').map(s => s.trim()).filter(Boolean) : null;
 
-const TIMESTAMP_FIELDS = ['updatedAt', 'lastUpdated', 'timestamp', 'createdAt'];
+const TIMESTAMP_FIELDS = ['updatedAt', 'lastUpdated', 'timestamp', 'createdAt', 'date'];
 
 async function latestTimestamp(db, colName) {
   const col = db.collection(colName);
@@ -56,9 +47,23 @@ async function auditDb(client, dbName, collections) {
       const col = db.collection(c);
       const count = await col.estimatedDocumentCount().catch(() => col.countDocuments());
       const latest = await latestTimestamp(db, c);
+      // Attempt to gather a breakdown of distinct sources if field exists
+      let sources = null;
+      try {
+        const hasAnyWithSource = await col.find({ source: { $exists: true } }).limit(1).count();
+        if (hasAnyWithSource) {
+          const pipeline = [
+            { $group: { _id: '$source', count: { $sum: 1 } } },
+            { $sort: { count: -1 } }
+          ];
+          const agg = await col.aggregate(pipeline).toArray();
+          sources = agg.map(r => ({ source: r._id ?? null, count: r.count }));
+        }
+      } catch (_) {}
       result[c] = {
         count,
-        latest: latest ? { field: latest.field, iso: new Date(latest.value).toISOString() } : null
+        latest: latest ? { field: latest.field, iso: new Date(latest.value).toISOString() } : null,
+        sources
       };
     } catch (e) {
       result[c] = { error: e.message };
@@ -87,9 +92,22 @@ function compare(a, b) {
   const client = new MongoClient(uri, { ignoreUndefined: true });
   await client.connect();
   try {
+    // Determine collections to audit: explicit list, otherwise union of collections in both DBs
+    let collections = EXPLICIT_COLLECTIONS;
+    if (!collections) {
+      const db1 = client.db(DB1);
+      const db2 = client.db(DB2);
+      const list1 = await db1.listCollections().toArray();
+      const list2 = await db2.listCollections().toArray();
+      const set = new Set([...
+        list1.map(x => x.name),
+        ...list2.map(x => x.name)
+      ]);
+      collections = Array.from(set).sort();
+    }
     const [r1, r2] = await Promise.all([
-      auditDb(client, DB1, DEFAULT_COLLECTIONS),
-      auditDb(client, DB2, DEFAULT_COLLECTIONS)
+      auditDb(client, DB1, collections),
+      auditDb(client, DB2, collections)
     ]);
     const cmp = compare(r1, r2);
     const payload = {
