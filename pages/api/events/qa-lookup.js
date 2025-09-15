@@ -39,6 +39,8 @@ export default async function handler(req, res) {
 
     const enriched = docs.map(d => {
       const details = computeFallbackScoreDetailed(d, {});
+      const artistsArr = Array.isArray(d.artists) ? d.artists : [];
+      const genresArr = Array.isArray(d.normalizedGenres) ? d.normalizedGenres : [];
       return {
         _id: d._id,
         name: d.name || d.title,
@@ -50,7 +52,9 @@ export default async function handler(req, res) {
         score: details.score,
         hardCap: details.hardCap,
         classification: details.classification,
-        breakdown: details.breakdown
+        breakdown: details.breakdown,
+        artistsCount: artistsArr.length,
+        genresCount: genresArr.length
       };
     });
 

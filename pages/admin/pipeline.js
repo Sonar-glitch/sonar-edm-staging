@@ -366,11 +366,21 @@ export default function PipelineHealth() {
                           <div className="text-xs" style={{color:'#7a8aa0'}}>{r.venueName || 'Unknown venue'}</div>
                           {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="text-xs break-all" style={{color:'#00d1ff'}}>{r.url}</a>}
                         </div>
-                        <div className="text-xs" style={{color:'#8B93A6', minWidth:160}}>
+                        <div className="text-xs" style={{color:'#8B93A6', minWidth:200}}>
                           <div>Classification: {summarizeClassification(r.classification)}</div>
                           {Array.isArray(r.breakdown) && r.breakdown.slice(0,5).map((b,j)=>(
                             <div key={j}>{b.label}: {b.value}</div>
                           ))}
+                          {r.classification && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Diagnostics</summary>
+                              <div className="mt-1" style={{color:'#9CA3AF'}}>
+                                artistsCount: {typeof r.artistsCount==='number'? r.artistsCount : '—'} • genresCount: {typeof r.genresCount==='number'? r.genresCount : '—'}<br/>
+                                hasEDMGenre: {String(r.classification?.hasEDMGenre)} • hasNonEDMGenre: {String(r.classification?.hasNonEDMGenre)} • musicHint: {String(r.classification?.hasMusicHint)}<br/>
+                                reasons: {(Array.isArray(r.classification?.reasons) && r.classification.reasons.length) ? r.classification.reasons.join(', ') : '—'}
+                              </div>
+                            </details>
+                          )}
                         </div>
                       </div>
                     </div>
