@@ -28,6 +28,31 @@ export default function PipelineHealth() {
   const [refreshedAt, setRefreshedAt] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
+  const [lookupUrl, setLookupUrl] = useState('');
+  const [lookupTitle, setLookupTitle] = useState('');
+  const [lookupCity, setLookupCity] = useState('Toronto');
+  const [lookupResults, setLookupResults] = useState(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupErr, setLookupErr] = useState(null);
+
+  async function runLookup(e){
+    e && e.preventDefault();
+    if (!lookupUrl && !lookupTitle) { setLookupErr('Enter URL or title'); return; }
+    setLookupErr(null); setLookupLoading(true); setLookupResults(null);
+    try {
+      const params = new URLSearchParams();
+      if (lookupUrl) params.set('url', lookupUrl.trim());
+      if (lookupTitle) params.set('title', lookupTitle.trim());
+      if (lookupCity) params.set('city', lookupCity.trim());
+      params.set('limit','8');
+      const r = await fetch(`/api/events/qa-lookup?${params.toString()}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Lookup failed');
+      setLookupResults(j);
+    } catch (e) {
+      setLookupErr(e.message);
+    } finally { setLookupLoading(false); }
+  }
 
   async function loadData(signal) {
     try {
@@ -305,6 +330,44 @@ export default function PipelineHealth() {
                 </div>
               </div>
             )}
+            <div className="mt-6 pt-4 border-t" style={{borderColor:'rgba(0,255,255,0.15)'}}>
+              <h3 className="text-lg mb-2" style={{color:'#DADADA'}}>URL / Title Checker</h3>
+              <form onSubmit={runLookup} className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <input value={lookupUrl} onChange={e=>setLookupUrl(e.target.value)} placeholder="Event URL" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                  <input value={lookupTitle} onChange={e=>setLookupTitle(e.target.value)} placeholder="Title / Name" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                  <input value={lookupCity} onChange={e=>setLookupCity(e.target.value)} placeholder="City (default Toronto)" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="submit" disabled={lookupLoading} className="px-3 py-1 rounded text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{lookupLoading ? 'Searching…' : 'Lookup'}</button>
+                  <button type="button" disabled={lookupLoading} onClick={()=>{setLookupUrl('');setLookupTitle('');setLookupResults(null);setLookupErr(null);}} className="px-3 py-1 rounded text-sm" style={{background:'#0f1420',color:'#9CA3AF',border:'1px solid rgba(0,255,255,0.15)'}}>Reset</button>
+                  {lookupErr && <div className="text-xs" style={{color:'#d39292'}}>{lookupErr}</div>}
+                  {lookupResults && <div className="text-xs" style={{color:'#7a8aa0'}}>{lookupResults.count} result(s)</div>}
+                </div>
+              </form>
+              {lookupResults && Array.isArray(lookupResults.results) && (
+                <div className="mt-3 space-y-2">
+                  {lookupResults.results.map((r,i)=>(
+                    <div key={i} className="p-2 rounded" style={{background:'#101522',border:'1px solid rgba(0,255,255,0.15)'}}>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex-1">
+                          <div className="text-sm font-semibold" style={{color:'#E6E6E6'}}>{r.name || '—'}</div>
+                          <div className="text-xs" style={{color:'#9CA3AF'}}>{r.city || '—'} • {r.date ? new Date(r.date).toLocaleString() : '—'} • score {r.score} {r.hardCap ? '• hardCap' : ''}</div>
+                          <div className="text-xs" style={{color:'#7a8aa0'}}>{r.venueName || 'Unknown venue'}</div>
+                          {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="text-xs break-all" style={{color:'#00d1ff'}}>{r.url}</a>}
+                        </div>
+                        <div className="text-xs" style={{color:'#8B93A6', minWidth:160}}>
+                          <div>Classification: {r.classification || '—'}</div>
+                          {Array.isArray(r.breakdown) && r.breakdown.slice(0,5).map((b,j)=>(
+                            <div key={j}>{b.label}: {b.value}</div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
 
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
