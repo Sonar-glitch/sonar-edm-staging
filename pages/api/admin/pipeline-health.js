@@ -52,66 +52,64 @@ export default async function handler(req, res) {
     ];
     const upcomingKpis = await eventsCol.aggregate([
       { $match: upcomingMatchExpr(now) },
+      { $project: {
+          source: { $ifNull: ['$source','unknown'] },
+          hasNG: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
+          hasAP: {
+            $or: [
+              { $gt: [ { $size: { $objectToArray: { $ifNull: ['$musicApiData.audioProfile', {}] } } }, 0 ] },
+              { $gt: [ { $size: { $objectToArray: { $ifNull: ['$soundProfile', {}] } } }, 0 ] }
+            ]
+          },
+          artistCount: {
+            $cond: [
+              { $gt: [ { $size: { $ifNull: ['$artists', []] } }, 0 ] },
+              { $size: { $ifNull: ['$artists', []] } },
+              { $size: { $ifNull: ['$artistList', []] } }
+            ]
+          },
+          isEDM: {
+            $anyElementTrue: {
+              $map: {
+                input: { $ifNull: ['$normalizedGenres', []] },
+                as: 'g',
+                in: {
+                  $regexMatch: {
+                    input: { $toString: '$$g' },
+                    regex: new RegExp(edmRegexList.join('|'), 'i')
+                  }
+                }
+              }
+            }
+          },
+          lastUpdatedAt: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] } ] },
+          lastEventDate: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] }
+        }
+      },
       { $group: {
-          _id: { $ifNull: ['$source', 'unknown'] },
+          _id: '$source',
           totalUpcoming: { $sum: 1 },
-          withNormalizedGenres: {
-            $sum: {
-              $cond: [
-                { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
-                1, 0
-              ]
-            }
-          },
-          withAudioProfile: {
-            $sum: {
-              $cond: [
-                { $gt: [ { $size: { $objectToArray: { $ifNull: ['$musicApiData.audioProfile', {}] } } }, 0 ] },
-                1, 0
-              ]
-            }
-          },
-          withArtists: {
-            $sum: {
-              $cond: [
-                { $gt: [ { $size: { $ifNull: ['$artists', []] } }, 0 ] },
-                1, 0
-              ]
-            }
-          },
-          edmUpcoming: {
-            $sum: {
-              $cond: [
-                { $anyElementTrue: {
-                    $map: {
-                      input: { $ifNull: ['$normalizedGenres', []] },
-                      as: 'g',
-                      in: {
-                        $regexMatch: {
-                          input: { $toString: '$$g' },
-                          regex: new RegExp(edmRegexList.join('|'), 'i')
-                        }
-                      }
-                    }
-                  } 
-                }, 1, 0]
-            }
-          },
-          // Coalesce any known update timestamps for a more reliable "last updated" marker
-          lastUpdatedAt: { $max: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] }] } },
-          lastEventDate: { $max: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] } },
+          withNormalizedGenres: { $sum: { $cond: ['$hasNG', 1, 0] } },
+          withAudioProfile: { $sum: { $cond: ['$hasAP', 1, 0] } },
+          withArtists: { $sum: { $cond: [ { $gt: ['$artistCount', 0] }, 1, 0 ] } },
+          withVibeReady: { $sum: { $cond: [ { $or: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
+          withVibeBest: { $sum: { $cond: [ { $and: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
+          edmUpcoming: { $sum: { $cond: ['$isEDM', 1, 0] } },
+          lastUpdatedAt: { $max: '$lastUpdatedAt' },
+          lastEventDate: { $max: '$lastEventDate' }
         }
       },
       { $project: {
-          source: '$_id',
-          _id: 0,
+          source: '$_id', _id: 0,
           totalUpcoming: 1,
           withNormalizedGenres: 1,
           withAudioProfile: 1,
           withArtists: 1,
+          withVibeReady: 1,
+          withVibeBest: 1,
           edmUpcoming: 1,
           lastUpdatedAt: 1,
-          lastEventDate: 1,
+          lastEventDate: 1
         }
       },
       { $sort: { source: 1 } }
@@ -180,12 +178,15 @@ export default async function handler(req, res) {
       ...s,
       added24h: addsMap.get(s.source) || 0,
       edmSharePct: s.totalUpcoming ? Math.round((s.edmUpcoming / s.totalUpcoming) * 100) : 0,
+      edmShareWithinNGPct: s.withNormalizedGenres ? Math.round((s.edmUpcoming / s.withNormalizedGenres) * 100) : 0,
       trend7d: Array.isArray(trendMap[s.source]) ? trendMap[s.source] : [],
       trend30d: Array.isArray(trend30Map[s.source]) ? trend30Map[s.source] : [],
       coverage: {
         normalizedGenresPct: s.totalUpcoming ? Math.round((s.withNormalizedGenres / s.totalUpcoming) * 100) : 0,
         audioProfilePct: s.totalUpcoming ? Math.round((s.withAudioProfile / s.totalUpcoming) * 100) : 0,
         artistsPct: s.totalUpcoming ? Math.round((s.withArtists / s.totalUpcoming) * 100) : 0,
+        vibeReadyPct: s.totalUpcoming ? Math.round((s.withVibeReady / s.totalUpcoming) * 100) : 0,
+        vibeBestPct: s.totalUpcoming ? Math.round((s.withVibeBest / s.totalUpcoming) * 100) : 0
       }
     }));
 

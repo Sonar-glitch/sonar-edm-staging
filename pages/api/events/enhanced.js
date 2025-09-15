@@ -51,10 +51,23 @@ async function deriveGenresFromArtists(db, ev) {
 
 function deriveNormalizedGenres(ev) {
   try {
+    // 1) Trust precomputed normalizedGenres when present (ingestion or previous enhancement wrote it)
+    const pre = Array.isArray(ev?.normalizedGenres) ? ev.normalizedGenres : [];
+    if (pre.length) {
+      const seenPre = new Set();
+      const outPre = [];
+      pre.forEach(g => { const s = String(g||'').trim().toLowerCase(); if (s && !seenPre.has(s)) { seenPre.add(s); outPre.push(s); } });
+      return outPre;
+    }
+
+    // 2) Prefer music API derived dominantGenres when available
     const fromApi = ev?.musicApiData?.dominantGenres;
-    const list = Array.isArray(fromApi) && fromApi.length > 0
-      ? fromApi
-      : (Array.isArray(ev?.genres) ? ev.genres : []);
+    const list = Array.isArray(fromApi) && fromApi.length > 0 ? fromApi : [];
+
+    // IMPORTANT: Do not fall back to raw provider event.genres here.
+    // Provider tags (e.g., Ticketmaster/Ticketweb) are too generic and can pollute classification.
+    // If this returns [], the caller should attempt artistGenres-based fallback (server has DB access).
+
     const seen = new Set();
     const out = [];
     list.forEach(g => {
@@ -183,10 +196,10 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
-  // Prefer normalized genres derived from enrichment when available
+  // Prefer normalized genres derived from enrichment/artistGenres only (never provider tags)
   const genres = Array.isArray(event?.normalizedGenres) && event.normalizedGenres.length
     ? event.normalizedGenres.map(String)
-    : (deriveNormalizedGenres(event) || (Array.isArray(event?.genres) ? event.genres.map(String) : []));
+    : (deriveNormalizedGenres(event) || []);
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
@@ -387,8 +400,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     breakdownSum,
     hardCap,
     classification: {
-      provider: (event?.source || event?.provider || null),
-  genres: Array.isArray(genres) ? genres : (Array.isArray(event?.genres) ? event.genres : []),
+    provider: (event?.source || event?.provider || null),
+    genres: Array.isArray(genres) ? genres : [],
       hasMusicHint,
       hasNonMusic,
       knownMusicProvider,
@@ -648,7 +661,7 @@ export default async function handler(req, res) {
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
         isSoldOut: detectSoldOut(ev),
         personalizedScore: fallback,
-        normalizedGenres,
+  normalizedGenres,
         seasonalVibes,
         soundProfile,
         venueType: vType.type,

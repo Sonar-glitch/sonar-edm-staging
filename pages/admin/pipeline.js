@@ -108,7 +108,7 @@ export default function PipelineHealth() {
                     <div className="text-base font-semibold" style={{color:'#DADADA'}}>{src.source}</div>
                     <div className="text-xs" style={{color:'#9CA3AF'}}>upcoming {src.totalUpcoming} • +{src.added24h} (24h)</div>
                   </div>
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-6 gap-3">
                     <div>
                       <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
                       <Bar pct={src.coverage.normalizedGenresPct} color="#00FFFF" />
@@ -127,7 +127,17 @@ export default function PipelineHealth() {
                     <div>
                       <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
                       <Bar pct={src.edmSharePct} color="#ff00cc" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.edmSharePct}% of upcoming</div>
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.edmSharePct}% of upcoming{typeof src.edmShareWithinNGPct === 'number' ? ` • ${src.edmShareWithinNGPct}% within NG` : ''}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
+                      <Bar pct={src.coverage.vibeReadyPct} color="#fcbf49" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeReady}/{src.totalUpcoming} ({src.coverage.vibeReadyPct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
+                      <Bar pct={src.coverage.vibeBestPct} color="#ffd166" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeBest}/{src.totalUpcoming} ({src.coverage.vibeBestPct}%)</div>
                     </div>
                   </div>
                   {Array.isArray(src.trend7d) && src.trend7d.length > 0 && (
