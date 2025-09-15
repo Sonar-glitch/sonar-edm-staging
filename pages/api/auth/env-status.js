@@ -21,6 +21,9 @@ export default function handler(req, res) {
     nextauthUrlSet: Boolean(baseUrl),
     expectedCallbackUrl,
     nodeEnv: process.env.NODE_ENV || null,
+    mongodbDb: process.env.MONGODB_DB || process.env.DB || null,
+    expectedDbName: process.env.EXPECTED_DB_NAME || null,
+    allowDbNamePrefix: process.env.ALLOW_DB_NAME_PREFIX || null,
     appName: process.env.HEROKU_APP_NAME || process.env.HOSTNAME || null,
     timestamp: new Date().toISOString()
   });
