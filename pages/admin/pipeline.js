@@ -98,6 +98,25 @@ export default function PipelineHealth() {
                 onClick={async ()=>{
                   try {
                     setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/enrich-missing-artists', { method:'POST' });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Enrich missing artists failed');
+                    setActionMsg(`Seeded ${j.queued} missing lineup artists (of ${j.missing})`);
+                    await loadData();
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally { setBusy(false); }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Seed Missing Lineup Artists'}
+              </button>
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
                     const r = await fetch('/api/admin/ensure-indexes', { method:'POST' });
                     const j = await r.json();
                     if (!r.ok || !j.ok) throw new Error(j.error || 'Ensure indexes failed');
