@@ -98,6 +98,43 @@ export default function PipelineHealth() {
                 onClick={async ()=>{
                   try {
                     setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/ensure-indexes', { method:'POST' });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Ensure indexes failed');
+                    setActionMsg(`Indexes ensured (${j.results?.length || 0})`);
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally { setBusy(false); }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Ensure DB Indexes'}
+              </button>
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10 }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Requeue failed');
+                    setActionMsg(`Re-enqueued ${j.requeued} recent errors`);
+                    await loadData();
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally { setBusy(false); }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Re-enqueue Recent Errors'}
+              </button>
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
                     const r = await fetch('/api/admin/backfill-normalized-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1000, dryRun: false }) });
                     const j = await r.json();
                     if (!r.ok || !j.ok) throw new Error(j.error || 'NG backfill failed');
