@@ -81,16 +81,24 @@ export default async function handler(req, res) {
     // Fetch matching artistGenres docs using BOTH raw and normalized keys
     const nameListRaw = Array.from(allNamesRaw).filter(Boolean);
     const nameListNorm = Array.from(allNamesNorm).filter(Boolean);
-    const agDocs = await agCol.find({ $or: [ { nameNormalized: { $in: nameListNorm } }, { name: { $in: nameListRaw } } ] }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 }).toArray();
+    const agDocs = await agCol
+      .find({ $or: [ { nameNormalized: { $in: nameListNorm } }, { name: { $in: nameListRaw } } ] })
+      .project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 })
+      .toArray();
     const agMap = new Map();
+    const agRawSet = new Set();
+    const agNormSet = new Set();
     for (const d of agDocs) {
       const keyNorm = d.nameNormalized || (d.name && normName(d.name));
       const keyRaw = d.name && d.name.toString().trim();
-      if (keyNorm) agMap.set(keyNorm, d);
-      if (keyRaw) agMap.set(keyRaw, d);
+      if (keyNorm) { agMap.set(keyNorm, d); agNormSet.add(keyNorm); }
+      if (keyRaw) { agMap.set(keyRaw, d); agRawSet.add(keyRaw); }
     }
 
-    let processed = 0, updated = 0;
+  let processed = 0, updated = 0;
+  let eventsWithMatch = 0, eventsNoMatch = 0;
+  const distinctGenresAdded = new Set();
+  const sampleNoMatchEvents = [];
     const bulk = [];
 
     for (const ev of targets) {
@@ -110,7 +118,15 @@ export default async function handler(req, res) {
         }
       }
       const ng = Array.from(found);
-      if (ng.length === 0) continue;
+      if (ng.length === 0) {
+        eventsNoMatch++;
+        if (sampleNoMatchEvents.length < 10) {
+          sampleNoMatchEvents.push({ id: ev._id, artists: names.slice(0, 5) });
+        }
+        continue;
+      }
+      eventsWithMatch++;
+      for (const g of ng) distinctGenresAdded.add(g);
       if (!dryRun) {
         bulk.push({ updateOne: { filter: { _id: ev._id }, update: { $set: { normalizedGenres: ng, 'meta.ngBackfillAt': new Date(), 'meta.ngBackfillSrc': 'artistGenres' } } } });
       }
@@ -121,7 +137,35 @@ export default async function handler(req, res) {
       updated = (r.modifiedCount || 0) + (r.upsertedCount || 0);
     }
 
-  return res.json({ ok: true, processed, updated, lookedUpArtists: { raw: nameListRaw.length, normalized: nameListNorm.length } });
+    // Artist coverage stats
+    const matchedRawCount = nameListRaw.filter(n => agRawSet.has((n || '').toString().trim())).length;
+    const matchedNormCount = nameListNorm.filter(n => agNormSet.has(n)).length;
+    const unmatchedRawSample = nameListRaw.filter(n => !agRawSet.has((n || '').toString().trim())).slice(0, 25);
+    const unmatchedNormSample = nameListNorm.filter(n => !agNormSet.has(n)).slice(0, 25);
+
+    return res.json({
+      ok: true,
+      dryRun: Boolean(dryRun),
+      events: {
+        candidates: targets.length,
+        processed,
+        updated,
+        withMatch: eventsWithMatch,
+        noMatch: eventsNoMatch,
+        distinctGenresAdded: distinctGenresAdded.size,
+        sampleNoMatchEvents,
+      },
+      artists: {
+        uniqueRaw: nameListRaw.length,
+        uniqueNormalized: nameListNorm.length,
+        agDocs: agDocs.length,
+        matchedByRaw: matchedRawCount,
+        matchedByNormalized: matchedNormCount,
+        coverageRawPct: nameListRaw.length ? Math.round((matchedRawCount / nameListRaw.length) * 1000) / 10 : 0,
+        coverageNormalizedPct: nameListNorm.length ? Math.round((matchedNormCount / nameListNorm.length) * 1000) / 10 : 0,
+        unmatchedSamples: { raw: unmatchedRawSample, normalized: unmatchedNormSample },
+      },
+    });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
