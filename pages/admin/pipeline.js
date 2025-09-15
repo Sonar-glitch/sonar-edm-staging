@@ -23,7 +23,9 @@ function Bar({ pct, color = '#00FFFF' }) {
 
 export default function PipelineHealth() {
   const [data, setData] = useState(null);
+  const [worker, setWorker] = useState(null);
   const [err, setErr] = useState(null);
+  const [workerErr, setWorkerErr] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshedAt, setRefreshedAt] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -64,11 +66,40 @@ export default function PipelineHealth() {
     return parts.join(' • ') || '—';
   }
 
+  function formatAgo(ts) {
+    if (!ts) return '—';
+    const t = (typeof ts === 'string' || typeof ts === 'number') ? new Date(ts) : ts;
+    const ms = Date.now() - (t?.getTime?.() || 0);
+    if (!isFinite(ms) || ms < 0) return '—';
+    const s = Math.floor(ms / 1000);
+    if (s < 60) return `${s}s ago`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ago`;
+    const h = Math.floor(m / 60);
+    if (h < 48) return `${h}h ago`;
+    const d = Math.floor(h / 24);
+    return `${d}d ago`;
+  }
+
+  function freshnessColor(kind) {
+    switch (kind) {
+      case 'fresh': return '#22c55e';
+      case 'stale': return '#f59e0b';
+      case 'dead': return '#ef4444';
+      default: return '#9CA3AF';
+    }
+  }
+
   async function loadData(signal) {
     try {
-      const r = await fetch('/api/admin/pipeline-health', { signal });
-      const j = await r.json();
-      setData(j); setErr(null); setRefreshedAt(new Date());
+      const [r1, r2] = await Promise.all([
+        fetch('/api/admin/pipeline-health', { signal }),
+        fetch('/api/admin/worker-status', { signal })
+      ]);
+      const j1 = await r1.json();
+      const j2 = await r2.json();
+      setData(j1); setErr(null); setRefreshedAt(new Date());
+      setWorker(j2); setWorkerErr(null);
     } catch (e) {
       if (e.name !== 'AbortError') setErr(e.message);
     } finally {
@@ -103,6 +134,29 @@ export default function PipelineHealth() {
       )}
       {data && data.ok && (
         <div className="space-y-6">
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status</h2>
+            {!worker && !workerErr && (
+              <div className="text-sm" style={{color:'#9CA3AF'}}>Loading worker…</div>
+            )}
+            {workerErr && <div className="text-sm" style={{color:'#d39292'}}>Worker error: {String(workerErr)}</div>}
+            {worker && worker.ok && worker.found && (
+              <div className="text-sm" style={{color:'#9CA3AF'}}>
+                <div className="flex items-center gap-2 mb-1">
+                  <span style={{display:'inline-block',width:10,height:10,borderRadius:6,background:freshnessColor(worker.freshness)}} />
+                  <span>Heartbeat: {worker.freshness} ({formatAgo(worker.updatedAt)})</span>
+                </div>
+                <div>Last city: {worker.lastCity || '—'} • success: {String(!!worker.lastCitySuccess)} • finished: {formatAgo(worker.lastCityFinishedAt)}</div>
+                <div>Mode: {worker.mode || (worker.continuous ? 'continuous' : 'single-run')} • loop: {typeof worker.lastLoopDurationMs==='number' ? `${Math.round(worker.lastLoopDurationMs/1000)}s` : '—'} • sleep: {typeof worker.loopSleepMs==='number' ? `${Math.round(worker.loopSleepMs/1000)}s` : '—'}</div>
+                {(worker.crashed || worker.lastLoopError) && (
+                  <div className="mt-1" style={{color:'#ef9a9a'}}>Error: {worker.crashMessage || worker.lastLoopError}</div>
+                )}
+              </div>
+            )}
+            {worker && worker.ok && worker.found === false && (
+              <div className="text-sm" style={{color:'#f59e0b'}}>No heartbeat found (dead). Start the worker or check logs.</div>
+            )}
+          </section>
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Admin Actions</h2>
             <div className="flex items-center gap-2">
@@ -296,7 +350,7 @@ export default function PipelineHealth() {
                     </div>
                   )}
                   <div className="mt-2 text-xs" style={{color:'#7a8aa0'}}>
-                    Last event date: {src.lastEventDate ? new Date(src.lastEventDate).toLocaleString() : '—'} • Last updated: {src.lastUpdatedAt ? new Date(src.lastUpdatedAt).toLocaleString() : '—'}
+                    Last event date: {src.lastEventDate ? new Date(src.lastEventDate).toLocaleString() : '—'} • Last updated: {src.lastUpdatedAt ? new Date(src.lastUpdatedAt).toLocaleString() : '—'} ({formatAgo(src.lastUpdatedAt)})
                   </div>
                 </div>
               ))}
