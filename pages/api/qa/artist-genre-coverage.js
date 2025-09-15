@@ -22,8 +22,19 @@ function normName(s) {
 
 export default async function handler(req, res) {
   try {
-    const session = await getServerSession(req, res, authOptions);
-    const authorized = await isAdmin(session);
+    // Support either API key header or authenticated admin session
+    const envKey = process.env.ADMIN_API_KEY && String(process.env.ADMIN_API_KEY);
+    const hdrAuth = req.headers['authorization'];
+    const hdrKey = req.headers['x-admin-api-key'] || req.headers['x-admin-apikey'] || req.headers['x-api-key'];
+    const token = hdrKey || (hdrAuth && hdrAuth.startsWith('Bearer ') ? hdrAuth.slice(7) : null);
+
+    let authorized = false;
+    if (envKey && token && token === envKey) {
+      authorized = true;
+    } else {
+      const session = await getServerSession(req, res, authOptions);
+      authorized = await isAdmin(session);
+    }
     if (!authorized) return res.status(403).json({ ok: false, error: 'Forbidden' });
 
     const { client } = await sharedConnect();
