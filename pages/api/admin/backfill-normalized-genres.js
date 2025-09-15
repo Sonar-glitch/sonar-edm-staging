@@ -19,7 +19,7 @@ export default async function handler(req, res) {
     const eventsCol = db.collection('events_unified');
     const agCol = db.collection('artistGenres');
 
-    const { limit = 500, dryRun = false } = (req.method === 'POST' ? req.body || {} : {});
+    const { limit = 0, dryRun = false } = (req.method === 'POST' ? req.body || {} : {});
     const now = new Date();
 
     const upcomingMatch = {
@@ -50,9 +50,14 @@ export default async function handler(req, res) {
 
     // Fetch matching artistGenres docs
     const nameList = Array.from(allNames).filter(Boolean);
-    const agDocs = await agCol.find({ nameNormalized: { $in: nameList } }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1 }).toArray();
+    const agDocs = await agCol.find({ $or: [ { nameNormalized: { $in: nameList } }, { name: { $in: nameList } } ] }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 }).toArray();
     const agMap = new Map();
-    for (const d of agDocs) agMap.set(d.nameNormalized, d);
+    for (const d of agDocs) {
+      const key1 = d.nameNormalized || normName(d.name);
+      if (key1) agMap.set(key1, d);
+      const key2 = d.name && normName(d.name);
+      if (key2) agMap.set(key2, d);
+    }
 
     let processed = 0, updated = 0;
     const bulk = [];

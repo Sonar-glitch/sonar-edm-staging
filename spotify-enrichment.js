@@ -39,9 +39,9 @@ async function enrichArtistsWithSpotify() {
   console.log('🎧 SPOTIFY ARTIST ENRICHMENT PIPELINE');
   console.log('====================================');
   
-  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonaredm');
+  const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/sonar');
   await client.connect();
-  const db = client.db('test');
+  const db = client.db(process.env.MONGODB_DB || 'sonar');
   
   // Authenticate with Spotify
   const authenticated = await authenticateSpotify();
@@ -55,7 +55,11 @@ async function enrichArtistsWithSpotify() {
   
   // Get artists that need Spotify enrichment
   const artistsNeedingEnrichment = await artistGenresCollection.find({
-    needsSpotifyEnrichment: true
+    $or: [
+      { needsSpotifyEnrichment: true },
+      { spotifyId: { $exists: false } },
+      { spotifyId: null }
+    ]
   }).toArray();
   
   console.log(`\n📊 ENRICHMENT STATUS:`);
@@ -95,6 +99,9 @@ async function enrichArtistsWithSpotify() {
           spotifyId: spotifyArtist.id,
           spotifyName: spotifyArtist.name,
           genres: spotifyArtist.genres || [],
+          normalizedGenres: Array.isArray(spotifyArtist.genres)
+            ? spotifyArtist.genres.map(g => String(g||'').trim().toLowerCase()).filter(Boolean)
+            : [],
           popularity: spotifyArtist.popularity || 0,
           followers: spotifyArtist.followers?.total || 0,
           spotifyUrl: spotifyArtist.external_urls?.spotify,
