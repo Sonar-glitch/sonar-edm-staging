@@ -47,6 +47,31 @@ const { MongoClient } = require('mongodb');
       console.log('Index already exists:', name);
     }
 
+    // worker_status: ensure one doc per worker
+    try {
+      const ws = db.collection('worker_status');
+      const wsIndexes = await ws.listIndexes().toArray().catch(() => []);
+      const wsExisting = new Set(wsIndexes.map(ix => ix.name));
+      const wsName = 'worker_unique_name';
+      if (!wsExisting.has(wsName)) {
+        console.log('Creating unique index on worker_status.worker...');
+        await ws.createIndex(
+          { worker: 1 },
+          {
+            name: wsName,
+            unique: true,
+            partialFilterExpression: { worker: { $exists: true, $type: 'string' } },
+            background: false
+          }
+        );
+        console.log('Index created:', wsName);
+      } else {
+        console.log('Index already exists:', wsName);
+      }
+    } catch (e) {
+      console.warn('worker_status index creation skipped/warn:', e.message);
+    }
+
     console.log('Done.');
   } catch (e) {
     console.error('Index creation failed:', e.message);
