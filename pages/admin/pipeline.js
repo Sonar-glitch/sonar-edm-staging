@@ -93,6 +93,27 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Backfill Sound Profiles'}
               </button>
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/backfill-normalized-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1000, dryRun: false }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'NG backfill failed');
+                    setActionMsg(`NG backfill • processed ${j.processed}, updated ${j.updated}, looked up ${j.lookedUpArtists} artists`);
+                    await loadData();
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Backfill Normalized Genres'}
+              </button>
               {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
             </div>
           </section>
