@@ -4,6 +4,19 @@ import { isAdmin } from '../../../lib/admin';
 import { connectToDatabase as sharedConnect } from '../../../lib/mongodb';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
+const MONGO_URI = process.env.MONGODB_URI || '';
+function getMongoHost(uri) {
+  try {
+    // Remove credentials if present
+    const noCreds = uri.replace(/:\/\/[^@]*@/, '://');
+    const afterProto = noCreds.split('://')[1] || '';
+    // mongodb+srv: host comes before '/'
+    const hostPart = afterProto.split('/')[0];
+    return hostPart || null;
+  } catch {
+    return null;
+  }
+}
 const HEARTBEAT_COLLECTION = 'worker_status';
 
 function deriveFreshness(ageMs) {
@@ -38,6 +51,9 @@ export default async function handler(req, res) {
       ok: true,
       found: true,
       worker: hb.worker,
+      dbName: hb.dbName || null,
+      apiDbName: DB_NAME,
+      mongoHost: getMongoHost(MONGO_URI),
       updatedAt: hb.updatedAt,
       ageMs,
       freshness: deriveFreshness(ageMs),
