@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
+import dynamic from 'next/dynamic';
+
+const AdminEnvBanner = dynamic(() => import('./AdminEnvBanner'), { ssr: false });
 
 const Navigation = () => {
   const router = useRouter();
@@ -37,6 +40,7 @@ const Navigation = () => {
         <Link href="/users/music-taste" className={isActive('/users/music-taste')}>Music Taste</Link>
         <Link href="/events" className={isActive('/events')}>Events</Link>
         {isAdmin && (
+  {isAdmin && <AdminEnvBanner />}
           <Link href="/admin/submissions" className={isActive('/admin/submissions')}>Admin</Link>
         )}
         
