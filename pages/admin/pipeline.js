@@ -30,6 +30,11 @@ export default function PipelineHealth() {
   const [refreshedAt, setRefreshedAt] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
+  const [ngDryRun, setNgDryRun] = useState(true);
+  const [ngLimit, setNgLimit] = useState(2000);
+  const [ngResult, setNgResult] = useState(null);
+  const [coverageDays, setCoverageDays] = useState(60);
+  const [coverageResult, setCoverageResult] = useState(null);
   const [lookupUrl, setLookupUrl] = useState('');
   const [lookupTitle, setLookupTitle] = useState('');
   const [lookupCity, setLookupCity] = useState('Toronto');
@@ -159,7 +164,7 @@ export default function PipelineHealth() {
           </section>
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Admin Actions</h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-start gap-3">
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -182,6 +187,7 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Backfill Sound Profiles'}
               </button>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: audioProfile%, Vibe ready/best%</div>
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -201,6 +207,7 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Seed Missing Lineup Artists'}
               </button>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: artists% (lineup), downstream NG%</div>
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -219,6 +226,7 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Ensure DB Indexes'}
               </button>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>Perf only</div>
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -238,6 +246,7 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Re-enqueue Recent Errors'}
               </button>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: total upcoming, freshness</div>
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -257,16 +266,83 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Auto Fetch Cities'}
               </button>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: total upcoming, added (24h)</div>
+
+              {/* NG Backfill with controls */}
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={busy}
+                  onClick={async ()=>{
+                    try {
+                      setBusy(true); setActionMsg(''); setNgResult(null);
+                      const payload = { limit: Number(ngLimit)||0, dryRun: Boolean(ngDryRun) };
+                      const r = await fetch('/api/admin/backfill-normalized-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+                      const j = await r.json();
+                      if (!r.ok || !j.ok) throw new Error(j.error || 'NG backfill failed');
+                      // Support new structure, fallback to old
+                      const msg = j.events ? `NG backfill ${j.dryRun ? '(dry)' : ''} • processed ${j.events.processed}, updated ${j.events.updated}, withMatch ${j.events.withMatch}, distinctGenres ${j.events.distinctGenresAdded}`
+                                           : `NG backfill • processed ${j.processed}, updated ${j.updated}`;
+                      setActionMsg(msg);
+                      setNgResult(j);
+                      await loadData();
+                    } catch (e) {
+                      setActionMsg(`Error: ${e.message}`);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-md text-sm"
+                  style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+                >
+                  {busy ? 'Running…' : 'Backfill Normalized Genres'}
+                </button>
+                <label className="text-xs" style={{color:'#9CA3AF'}}>
+                  limit
+                  <input type="number" value={ngLimit} onChange={e=>setNgLimit(e.target.value)} className="ml-1 px-1 py-0.5 rounded" style={{width:80, background:'#0f1420', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}} />
+                </label>
+                <label className="text-xs ml-2" style={{color:'#9CA3AF'}}>
+                  <input type="checkbox" checked={ngDryRun} onChange={e=>setNgDryRun(e.target.checked)} className="mr-1" /> dry-run
+                </label>
+              </div>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: normalizedGenres%, EDM share%</div>
+
+              {/* Artist-Genre Coverage Audit */}
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={busy}
+                  onClick={async ()=>{
+                    try {
+                      setBusy(true); setActionMsg(''); setCoverageResult(null);
+                      const params = new URLSearchParams({ days: String(coverageDays || 60) });
+                      const r = await fetch(`/api/qa/artist-genre-coverage?${params.toString()}`);
+                      const j = await r.json();
+                      if (!r.ok || !j.ok) throw new Error(j.error || 'Coverage audit failed');
+                      setCoverageResult(j);
+                      setActionMsg(`Coverage • raw ${j.totals.coverageRawPct}%, norm ${j.totals.coverageNormalizedPct}% over ${j.totals.events} events`);
+                    } catch (e) {
+                      setActionMsg(`Error: ${e.message}`);
+                    } finally { setBusy(false); }
+                  }}
+                  className="px-3 py-2 rounded-md text-sm"
+                  style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+                >
+                  {busy ? 'Running…' : 'Artist-Genre Coverage Audit'}
+                </button>
+                <label className="text-xs" style={{color:'#9CA3AF'}}>
+                  window (days)
+                  <input type="number" value={coverageDays} onChange={e=>setCoverageDays(Number(e.target.value))} className="ml-1 px-1 py-0.5 rounded" style={{width:90, background:'#0f1420', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}} />
+                </label>
+              </div>
+              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: informs normalizedGenres%, EDM share%</div>
               <button
                 disabled={busy}
                 onClick={async ()=>{
                   try {
                     setBusy(true); setActionMsg('');
-                    const r = await fetch('/api/admin/backfill-normalized-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1000, dryRun: false }) });
+                    const r = await fetch('/api/admin/clear-cache', { method:'POST' });
                     const j = await r.json();
-                    if (!r.ok || !j.ok) throw new Error(j.error || 'NG backfill failed');
-                    setActionMsg(`NG backfill • processed ${j.processed}, updated ${j.updated}, looked up ${j.lookedUpArtists} artists`);
-                    await loadData();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Clear cache failed');
+                    setActionMsg('Cache cleared');
                   } catch (e) {
                     setActionMsg(`Error: ${e.message}`);
                   } finally {
@@ -276,9 +352,20 @@ export default function PipelineHealth() {
                 className="px-3 py-2 rounded-md text-sm"
                 style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
               >
-                {busy ? 'Running…' : 'Backfill Normalized Genres'}
+                {busy ? 'Running…' : 'Clear Cache'}
               </button>
-              {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
+              <div className="w-full" />
+              {actionMsg && <div className="text-xs mt-1" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
+              {ngResult && ngResult.events && (
+                <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                  Backfill result: processed {ngResult.events.processed}, updated {ngResult.events.updated}, withMatch {ngResult.events.withMatch}, noMatch {ngResult.events.noMatch}, distinct genres {ngResult.events.distinctGenresAdded}
+                </div>
+              )}
+              {coverageResult && coverageResult.totals && (
+                <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                  Coverage: raw {coverageResult.totals.coverageRawPct}% • norm {coverageResult.totals.coverageNormalizedPct}% • events {coverageResult.totals.events} • unique artists {coverageResult.totals.uniqueArtistsRaw}
+                </div>
+              )}
             </div>
           </section>
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
