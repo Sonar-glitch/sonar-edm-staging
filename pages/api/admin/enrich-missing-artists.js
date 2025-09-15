@@ -65,6 +65,8 @@ export default async function handler(req, res) {
           $setOnInsert: {
             nameNormalized: k,
             name: needed.get(k) || k,
+            originalName: needed.get(k) || k,
+            artistName: needed.get(k) || k,
             normalizedGenres: [],
             genres: [],
             needsSpotifyEnrichment: true,
