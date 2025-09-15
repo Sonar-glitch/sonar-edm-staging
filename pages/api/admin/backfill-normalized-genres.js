@@ -63,24 +63,31 @@ export default async function handler(req, res) {
     const targets = await cursor.toArray();
     if (targets.length === 0) return res.json({ ok: true, processed: 0, updated: 0, message: 'Nothing to backfill' });
 
-    // Build a set of artist names to look up
-    const allNames = new Set();
+    // Build sets of raw and normalized artist names to look up
+    const allNamesRaw = new Set();
+    const allNamesNorm = new Set();
     for (const ev of targets) {
       const names = Array.isArray(ev.artists)
         ? ev.artists.map(a => (typeof a === 'string' ? a : a?.name)).filter(Boolean)
         : Array.isArray(ev.artistList) ? ev.artistList : [];
-      names.forEach(n => allNames.add(normName(n)));
+      for (const n of names) {
+        const raw = (n || '').toString().trim();
+        if (!raw) continue;
+        allNamesRaw.add(raw);
+        allNamesNorm.add(normName(raw));
+      }
     }
 
-    // Fetch matching artistGenres docs
-    const nameList = Array.from(allNames).filter(Boolean);
-  const agDocs = await agCol.find({ $or: [ { nameNormalized: { $in: nameList } }, { name: { $in: nameList } } ] }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 }).toArray();
+    // Fetch matching artistGenres docs using BOTH raw and normalized keys
+    const nameListRaw = Array.from(allNamesRaw).filter(Boolean);
+    const nameListNorm = Array.from(allNamesNorm).filter(Boolean);
+    const agDocs = await agCol.find({ $or: [ { nameNormalized: { $in: nameListNorm } }, { name: { $in: nameListRaw } } ] }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 }).toArray();
     const agMap = new Map();
     for (const d of agDocs) {
-      const key1 = d.nameNormalized || normName(d.name);
-      if (key1) agMap.set(key1, d);
-      const key2 = d.name && normName(d.name);
-      if (key2) agMap.set(key2, d);
+      const keyNorm = d.nameNormalized || (d.name && normName(d.name));
+      const keyRaw = d.name && d.name.toString().trim();
+      if (keyNorm) agMap.set(keyNorm, d);
+      if (keyRaw) agMap.set(keyRaw, d);
     }
 
     let processed = 0, updated = 0;
@@ -93,8 +100,9 @@ export default async function handler(req, res) {
         : Array.isArray(ev.artistList) ? ev.artistList : [];
       const found = new Set();
       for (const n of names) {
-        const key = normName(n);
-        const doc = agMap.get(key);
+        const keyNorm = normName(n);
+        const keyRaw = (n || '').toString().trim();
+        const doc = agMap.get(keyNorm) || agMap.get(keyRaw);
         if (!doc) continue;
         const genres = doc.normalizedGenres || doc.genresNormalized || doc.genres || [];
         for (const g of (genres || [])) {
@@ -113,7 +121,7 @@ export default async function handler(req, res) {
       updated = (r.modifiedCount || 0) + (r.upsertedCount || 0);
     }
 
-    return res.json({ ok: true, processed, updated, lookedUpArtists: nameList.length });
+  return res.json({ ok: true, processed, updated, lookedUpArtists: { raw: nameListRaw.length, normalized: nameListNorm.length } });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
