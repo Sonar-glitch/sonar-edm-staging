@@ -6,7 +6,18 @@ import { connectToDatabase as sharedConnect } from '../../../lib/mongodb';
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
 function normName(s) {
-  return (s || '').toString().trim().toLowerCase();
+  try {
+    return (s || '')
+      .toString()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+  } catch {
+    return (s || '').toString().trim().toLowerCase();
+  }
 }
 
 export default async function handler(req, res) {
@@ -63,7 +74,7 @@ export default async function handler(req, res) {
 
     // Fetch matching artistGenres docs
     const nameList = Array.from(allNames).filter(Boolean);
-    const agDocs = await agCol.find({ $or: [ { nameNormalized: { $in: nameList } }, { name: { $in: nameList } } ] }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 }).toArray();
+  const agDocs = await agCol.find({ $or: [ { nameNormalized: { $in: nameList } }, { name: { $in: nameList } } ] }).project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 }).toArray();
     const agMap = new Map();
     for (const d of agDocs) {
       const key1 = d.nameNormalized || normName(d.name);
