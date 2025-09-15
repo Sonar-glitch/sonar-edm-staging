@@ -32,15 +32,16 @@ const Navigation = () => {
   };
   
   return (
-    <header className="p-4 flex justify-between items-center bg-black">
-      <div className="text-fuchsia-500 text-2xl font-bold">TIKO</div>
-      
-      <nav className="flex items-center space-x-6">
+    <>
+      {isAdmin && <AdminEnvBanner />}
+      <header className="p-4 flex justify-between items-center bg-black">
+        <div className="text-fuchsia-500 text-2xl font-bold">TIKO</div>
+
+        <nav className="flex items-center space-x-6">
         <Link href="/dashboard" className={isActive('/dashboard')}>Dashboard</Link>
         <Link href="/users/music-taste" className={isActive('/users/music-taste')}>Music Taste</Link>
         <Link href="/events" className={isActive('/events')}>Events</Link>
         {isAdmin && (
-  {isAdmin && <AdminEnvBanner />}
           <Link href="/admin/submissions" className={isActive('/admin/submissions')}>Admin</Link>
         )}
         
@@ -87,8 +88,9 @@ const Navigation = () => {
               Sign In
             </Link>
         )}
-      </nav>
-    </header>
+        </nav>
+      </header>
+    </>
   );
 };
 
