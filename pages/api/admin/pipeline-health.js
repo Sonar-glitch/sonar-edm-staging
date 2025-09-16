@@ -209,6 +209,7 @@ export default async function handler(req, res) {
 
     // Per-city snapshot for monitoring summary
     let citySummary = { totalTracked: 0, ok: 0, pending: 0, processing: 0, completed: 0, error: 0, stalled: 0, backlog: 0, unknown: 0, topErrorReasons: [] };
+    let errorInsights = { totalErrorCities: 0, categories: [], transientCount: 0, permanentCount: 0, canAutoResolve: false };
     try {
       const now = new Date();
       const eventsAgg = await eventsCol.aggregate([
@@ -241,7 +242,54 @@ export default async function handler(req, res) {
       // summarize top error messages
       const freq = errors.reduce((m, e) => { const k = String(e); m[k] = (m[k]||0)+1; return m; }, {});
       citySummary.topErrorReasons = Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([reason,count])=>({ reason, count }));
+
+      // error classification to determine auto-resolve candidates
+      const classify = (msg) => {
+        const s = String(msg || '');
+        if (/429|rate limit|Too Many Requests/i.test(s)) return { category: 'rate_limited', transient: true };
+        if (/5\d{2}\b|ECONNRESET|ETIMEDOUT|timeout|network|ENOTFOUND|ECONNREFUSED|fetch failed/i.test(s)) return { category: 'network_or_5xx', transient: true };
+        if (/403|401|unauthorized|forbidden|captcha|blocked|access denied/i.test(s)) return { category: 'auth_or_blocked', transient: false };
+        if (/404|not found|no events/i.test(s)) return { category: 'not_found', transient: false };
+        return { category: 'unknown', transient: false };
+      };
+
+      const errorRecs = qrecs.filter(q => (q.status === 'error') && q.errorMessage);
+      const catFreq = {};
+      let transientCount = 0, permanentCount = 0;
+      for (const r of errorRecs) {
+        const c = classify(r.errorMessage);
+        catFreq[c.category] = (catFreq[c.category] || 0) + 1;
+        if (c.transient) transientCount++; else permanentCount++;
+      }
+      errorInsights = {
+        totalErrorCities: errorRecs.length,
+        categories: Object.entries(catFreq).sort((a,b)=>b[1]-a[1]).map(([category,count])=>({ category, count })),
+        transientCount,
+        permanentCount,
+        canAutoResolve: transientCount > 0,
+      };
     } catch {}
+
+    // Compute overall health label derived from counts
+    const health = (() => {
+      const green = '#22c55e', orange = '#f59e0b', red = '#ef4444';
+      const { error = 0, stalled = 0, backlog = 0, pending = 0, totalTracked = 0 } = citySummary || {};
+      if ((error > 0) || (stalled > 0)) {
+        const reason = [
+          error > 0 ? `${error} error${error!==1?'s':''}` : null,
+          stalled > 0 ? `${stalled} stalled` : null,
+        ].filter(Boolean).join(' • ');
+        return { status: 'Critical', color: red, reason };
+      }
+      if ((backlog > 5) || (pending > Math.max(2, Math.ceil(totalTracked * 0.2)))) {
+        const reason = [
+          backlog > 5 ? `${backlog} backlog` : null,
+          pending > 0 ? `${pending} pending` : null,
+        ].filter(Boolean).join(' • ');
+        return { status: 'Degraded', color: orange, reason };
+      }
+      return { status: 'Healthy', color: green, reason: 'All good' };
+    })();
 
     // Global totals
     const totals = sources.reduce((acc, s) => {
@@ -333,6 +381,8 @@ export default async function handler(req, res) {
       sources,
   queue,
   citySummary,
+      health,
+      errorInsights,
       profiles,
       artistCoverage,
       musicApis: musicApiConfigSummary(),

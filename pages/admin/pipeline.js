@@ -144,10 +144,42 @@ export default function PipelineHealth() {
             {/* Monitoring summary inline, before legacy worker heartbeat */}
             {data?.citySummary && (
               <div className="mb-3 text-sm" style={{color:'#9CA3AF'}}>
-                <div>Tracked cities: {data.citySummary.totalTracked} • pending: {data.citySummary.pending || 0} • processing: {data.citySummary.processing || 0} • completed: {data.citySummary.completed || 0} • errors: {data.citySummary.error || 0}</div>
+                <div className="flex items-center gap-2">
+                  {data?.health && (
+                    <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ background: 'rgba(255,255,255,0.06)', border:`1px solid ${data.health.color}`, color:data.health.color }}>
+                      <span style={{display:'inline-block',width:8,height:8,borderRadius:6,background:data.health.color,marginRight:6}} />
+                      {data.health.status}
+                    </span>
+                  )}
+                  <span>
+                    Tracked cities: {data.citySummary.totalTracked} • pending: {data.citySummary.pending || 0} • processing: {data.citySummary.processing || 0} • completed: {data.citySummary.completed || 0} • errors: {data.citySummary.error || 0}
+                  </span>
+                </div>
                 <div>Backlog: {data.citySummary.backlog || 0} • Stalled: {data.citySummary.stalled || 0}</div>
                 {Array.isArray(data.citySummary.topErrorReasons) && data.citySummary.topErrorReasons.length > 0 && (
                   <div>Top error reasons: {data.citySummary.topErrorReasons.map(x=>`${x.reason} (${x.count})`).join(' • ')}</div>
+                )}
+                {data?.errorInsights?.canAutoResolve && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      disabled={busy}
+                      onClick={async ()=>{
+                        try {
+                          setBusy(true); setActionMsg('');
+                          const r = await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 20, transientOnly: true }) });
+                          const j = await r.json();
+                          if (!r.ok || !j.ok) throw new Error(j.error || 'Re-enqueue failed');
+                          setActionMsg(`Auto-resolve queued for ${j.requeued || 0} transient errors`);
+                          await loadData();
+                        } catch(e) { setActionMsg(`Error: ${e.message}`); } finally { setBusy(false); }
+                      }}
+                      className="px-2 py-1 rounded text-xs"
+                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                    >Auto-resolve transient errors</button>
+                    <span className="text-xs" style={{color:'#7a8aa0'}}>
+                      {data.errorInsights.transientCount || 0} transient • {data.errorInsights.permanentCount || 0} permanent
+                    </span>
+                  </div>
                 )}
                 <div className="mt-2">
                   <button onClick={()=>setCityDetailOpen(v=>!v)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
