@@ -36,6 +36,8 @@ export default function PipelineHealth() {
   const [lookupResults, setLookupResults] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupErr, setLookupErr] = useState(null);
+  const [cityDetailOpen, setCityDetailOpen] = useState(false);
+  const [cityProgress, setCityProgress] = useState(null);
 
   async function runLookup(e){
     e && e.preventDefault();
@@ -92,14 +94,17 @@ export default function PipelineHealth() {
 
   async function loadData(signal) {
     try {
-      const [r1, r2] = await Promise.all([
+      const [r1, r2, r3] = await Promise.all([
         fetch('/api/admin/pipeline-health', { signal }),
-        fetch('/api/admin/worker-status', { signal })
+        fetch('/api/admin/worker-status', { signal }),
+        fetch('/api/admin/city-progress', { signal })
       ]);
       const j1 = await r1.json();
       const j2 = await r2.json();
+      const j3 = await r3.json();
       setData(j1); setErr(null); setRefreshedAt(new Date());
       setWorker(j2); setWorkerErr(null);
+      setCityProgress(j3);
     } catch (e) {
       if (e.name !== 'AbortError') setErr(e.message);
     } finally {
@@ -136,6 +141,21 @@ export default function PipelineHealth() {
         <div className="space-y-6">
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status</h2>
+            {/* Monitoring summary inline, before legacy worker heartbeat */}
+            {data?.citySummary && (
+              <div className="mb-3 text-sm" style={{color:'#9CA3AF'}}>
+                <div>Tracked cities: {data.citySummary.totalTracked} • pending: {data.citySummary.pending || 0} • processing: {data.citySummary.processing || 0} • completed: {data.citySummary.completed || 0} • errors: {data.citySummary.error || 0}</div>
+                <div>Backlog: {data.citySummary.backlog || 0} • Stalled: {data.citySummary.stalled || 0}</div>
+                {Array.isArray(data.citySummary.topErrorReasons) && data.citySummary.topErrorReasons.length > 0 && (
+                  <div>Top error reasons: {data.citySummary.topErrorReasons.map(x=>`${x.reason} (${x.count})`).join(' • ')}</div>
+                )}
+                <div className="mt-2">
+                  <button onClick={()=>setCityDetailOpen(v=>!v)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                    {cityDetailOpen ? 'Hide City Details' : 'Show City Details'}
+                  </button>
+                </div>
+              </div>
+            )}
             {!worker && !workerErr && (
               <div className="text-sm" style={{color:'#9CA3AF'}}>Loading worker…</div>
             )}
@@ -157,6 +177,36 @@ export default function PipelineHealth() {
               <div className="text-sm" style={{color:'#f59e0b'}}>No heartbeat found (dead). Start the worker or check logs.</div>
             )}
           </section>
+          {/* Expandable per-city detail under Worker Status */}
+          {cityDetailOpen && cityProgress && Array.isArray(cityProgress.cities) && (
+            <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+              <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>City Details</h2>
+              <div className="grid grid-cols-1 gap-2">
+                {cityProgress.cities.map((c,i)=> (
+                  <div key={`${c.city}-${i}`} className="rounded p-2" style={{background:'#101522', border:'1px solid rgba(0,255,255,0.12)'}}>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-sm font-semibold" style={{color:'#E6E6E6'}}>{c.city}</div>
+                        <div className="text-xs" style={{color:'#9CA3AF'}}>{c.upcomingEvents} upcoming • status: {c.queueStatus} {typeof c.hoursSinceRequest==='number' ? `• ${c.hoursSinceRequest}h` : ''} {typeof c.lastCompletedHoursAgo==='number' ? `• last completed ${c.lastCompletedHoursAgo}h ago` : ''}</div>
+                        {c.errorMessage && <div className="text-xs" style={{color:'#d39292'}}>error: {c.errorMessage}</div>}
+                        {/* Auto suggestions */}
+                        <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                          {c.errorMessage ? 'Suggestion: Retry city; check provider & credentials.' : (c.queueStatus==='pending' ? (c.hoursSinceRequest>6 ? 'Suggestion: Likely stalled — re-enqueue with higher priority.' : 'Suggestion: In backlog — monitor or bump priority.') : 'Suggestion: Looks OK.')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={async ()=>{ try { await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 }) }); location.reload(); } catch(e){} }}
+                          className="px-2 py-1 rounded text-xs"
+                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                        >Re-enqueue</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Admin Actions</h2>
             <div className="flex items-center gap-2">

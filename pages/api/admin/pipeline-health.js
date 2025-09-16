@@ -207,6 +207,42 @@ export default async function handler(req, res) {
       queue = { countsByStatus, recentErrors };
     } catch {}
 
+    // Per-city snapshot for monitoring summary
+    let citySummary = { totalTracked: 0, ok: 0, pending: 0, processing: 0, completed: 0, error: 0, stalled: 0, backlog: 0, unknown: 0, topErrorReasons: [] };
+    try {
+      const now = new Date();
+      const eventsAgg = await eventsCol.aggregate([
+        { $match: upcomingMatchExpr(now) },
+        { $group: { _id: { city: '$venue.city' }, count: { $sum: 1 } } },
+        { $project: { _id: 0, city: '$_id.city', count: 1 } },
+        { $match: { city: { $ne: null } } }
+      ]).toArray();
+      const names = eventsAgg.map(x => String(x.city)).filter(Boolean);
+      const qrecs = await cityReqCol.find({ city: { $in: names.map(n => n.toLowerCase()) } })
+        .project({ city: 1, status: 1, requestedAt: 1, lastRequestedAt: 1, processingStartedAt: 1, completedAt: 1, errorMessage: 1 })
+        .toArray();
+      const byCity = new Map(qrecs.map(q => [String(q.city || '').toLowerCase(), q]));
+      let errors = [];
+      for (const n of names) {
+        const q = byCity.get(n.toLowerCase());
+        if (!q) { citySummary.unknown++; continue; }
+        citySummary.totalTracked++;
+        const status = q.status || 'unknown';
+        citySummary[status] = (citySummary[status] || 0) + 1;
+        // derive stalled/backlog based on age
+        const last = q.lastRequestedAt || q.requestedAt;
+        const hrs = last ? Math.round((Date.now() - new Date(last).getTime()) / (1000*60*60)) : null;
+        if (status === 'pending' && typeof hrs === 'number') {
+          if (hrs > 6) citySummary.stalled++;
+          else if (hrs > 1) citySummary.backlog++;
+        }
+        if (q.errorMessage) errors.push(q.errorMessage);
+      }
+      // summarize top error messages
+      const freq = errors.reduce((m, e) => { const k = String(e); m[k] = (m[k]||0)+1; return m; }, {});
+      citySummary.topErrorReasons = Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([reason,count])=>({ reason, count }));
+    } catch {}
+
     // Global totals
     const totals = sources.reduce((acc, s) => {
       acc.totalUpcoming += s.totalUpcoming;
@@ -295,7 +331,8 @@ export default async function handler(req, res) {
       generatedAt: new Date().toISOString(),
       totals,
       sources,
-      queue,
+  queue,
+  citySummary,
       profiles,
       artistCoverage,
       musicApis: musicApiConfigSummary(),
