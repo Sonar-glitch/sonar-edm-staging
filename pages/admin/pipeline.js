@@ -300,16 +300,22 @@ export default function PipelineHealth() {
             )}
           </section>
 
-          {/* Minimal EDMtrain controls */}
-          {data?.sourceMonitoring && Array.isArray(data.sourceMonitoring) && (
-            (() => {
-              const edm = data.sourceMonitoring.find(s => (s.source||'').toLowerCase() === 'edmtrain');
-              if (!edm) return null;
+          {/* Minimal EDMtrain controls (always visible; falls back if no data yet) */}
+          {data && (() => {
+              const fromSources = Array.isArray(data.sourceMonitoring) ? data.sourceMonitoring.find(s => (s.source||'').toLowerCase() === 'edmtrain') : null;
+              const prov = Array.isArray(data.rateLimit?.providers) ? data.rateLimit.providers.find(p => (p.key||'') === 'edmtrain' || /edm ?train/i.test(p.name || '')) : null;
+              const fallback = {
+                totals: { totalUpcoming: 0, edmUpcoming: 0 },
+                coverage: { vibeReadyPct: 0, vibeBestPct: 0 },
+                rateLimit: { recentRateLimitedCount15m: prov?.count15 || 0, recentRateLimitedCount60m: prov?.count60 || 0, throttleRequest: null },
+                allocationPlan: { policy: 'proportional-by-edm' }
+              };
+              const edm = fromSources || fallback;
               return (
                 <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
                   <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>EDMtrain Controls</h2>
                   <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
-                    Upcoming: {edm.totals?.totalUpcoming || 0} • EDM: {edm.totals?.edmUpcoming || 0} • Vibe ready: {edm.coverage?.vibeReadyPct || 0}% • Vibe best: {edm.coverage?.vibeBestPct || 0}%
+                    Upcoming: {edm.totals?.totalUpcoming || 0} • EDM: {edm.totals?.edmUpcoming || 0} • Vibe ready: {edm.coverage?.vibeReadyPct || 0}% • Vibe best: {edm.coverage?.vibeBestPct || 0}% {fromSources ? '' : '• (no EDMtrain data yet)'}
                   </div>
                   <div className="text-xs mb-2" style={{color:'#8B93A6'}}>
                     Rate limits (15m/60m): {edm.rateLimit?.recentRateLimitedCount15m || 0}/{edm.rateLimit?.recentRateLimitedCount60m || 0}
@@ -392,8 +398,7 @@ export default function PipelineHealth() {
                   </div>
                 </section>
               );
-            })()
-          )}
+            })()}
           {/* Expandable per-city detail under Worker Status */}
           {cityDetailOpen && cityProgress && Array.isArray(cityProgress.cities) && (
             <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
