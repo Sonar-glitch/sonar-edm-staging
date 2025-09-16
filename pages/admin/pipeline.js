@@ -545,6 +545,12 @@ export default function PipelineHealth() {
                           <div className="text-xs" style={{color:'#9CA3AF'}}>{r.city || '—'} • {r.date ? new Date(r.date).toLocaleString() : '—'} • score {r.score} {r.hardCap ? '• hardCap' : ''}</div>
                           <div className="text-xs" style={{color:'#7a8aa0'}}>{r.venueName || 'Unknown venue'}</div>
                           {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="text-xs break-all" style={{color:'#00d1ff'}}>{r.url}</a>}
+                          {(r.artistMatch || r.venueDateMatch) && (
+                            <div className="mt-1 flex gap-2 text-[10px]">
+                              {r.artistMatch && <span style={{background:'rgba(34,197,94,0.1)',border:'1px solid rgba(34,197,94,0.4)',color:'#86efac',padding:'1px 6px',borderRadius:8}}>Artist matched</span>}
+                              {r.venueDateMatch && <span style={{background:'rgba(59,130,246,0.1)',border:'1px solid rgba(59,130,246,0.4)',color:'#93c5fd',padding:'1px 6px',borderRadius:8}}>Venue+date matched</span>}
+                            </div>
+                          )}
                         </div>
                         <div className="text-xs" style={{color:'#8B93A6', minWidth:200}}>
                           <div>Classification: {summarizeClassification(r.classification)}</div>
@@ -558,6 +564,9 @@ export default function PipelineHealth() {
                                 artistsCount: {typeof r.artistsCount==='number'? r.artistsCount : '—'} • genresCount: {typeof r.genresCount==='number'? r.genresCount : '—'}<br/>
                                 hasEDMGenre: {String(r.classification?.hasEDMGenre)} • hasNonEDMGenre: {String(r.classification?.hasNonEDMGenre)} • musicHint: {String(r.classification?.hasMusicHint)}<br/>
                                 reasons: {(Array.isArray(r.classification?.reasons) && r.classification.reasons.length) ? r.classification.reasons.join(', ') : '—'}
+                                {Array.isArray(r.matchedArtists) && r.matchedArtists.length ? (<>
+                                  <br/>matchedArtists: {r.matchedArtists.join(', ')}
+                                </>) : null}
                               </div>
                             </details>
                           )}

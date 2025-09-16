@@ -68,6 +68,7 @@ export default async function handler(req, res) {
       // Compute artist match diagnostics if we have parsed link artists
       let matchedArtists = [];
       let artistMatch = false;
+      let venueDateMatch = false;
       if (linkArtistsNorm.length) {
         const eventNames = [];
         if (Array.isArray(d.artists)) {
@@ -82,6 +83,18 @@ export default async function handler(req, res) {
         matchedArtists = linkArtistsNorm.filter(n => eventNamesNorm.includes(n));
         artistMatch = matchedArtists.length > 0;
       }
+      // Venue+date heuristic match
+      try {
+        if (parsed && parsed.venueName && (d.date || d.startUtc || d.startLocal)) {
+          const evDate = new Date(d.date || d.startUtc || d.startLocal);
+          const linkDt = parsedDate ? new Date(parsedDate) : null;
+          const sameDay = linkDt ? evDate.toISOString().slice(0,10) === linkDt.toISOString().slice(0,10) : false;
+          const evVenue = resolveVenueName(d) || d?.venue?.name || '';
+          const v1 = norm(evVenue);
+          const v2 = norm(parsed.venueName);
+          if (v1 && v2 && v1 === v2 && sameDay) venueDateMatch = true;
+        }
+      } catch {}
       return {
         _id: d._id,
         name: d.name || d.title,
@@ -97,7 +110,8 @@ export default async function handler(req, res) {
         artistsCount: artistsArr.length,
         genresCount: genresArr.length,
         artistMatch,
-        matchedArtists: matchedArtists
+        matchedArtists: matchedArtists,
+        venueDateMatch
       };
     });
 
