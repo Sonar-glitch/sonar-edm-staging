@@ -21,6 +21,22 @@ function Bar({ pct, color = '#00FFFF' }) {
   );
 }
 
+// Hoisted for reuse across components
+function formatAgo(ts) {
+  if (!ts) return '—';
+  const t = (typeof ts === 'string' || typeof ts === 'number') ? new Date(ts) : ts;
+  const ms = Date.now() - (t?.getTime?.() || 0);
+  if (!isFinite(ms) || ms < 0) return '—';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return `${d}d ago`;
+}
+
 export default function PipelineHealth() {
   const [data, setData] = useState(null);
   const [worker, setWorker] = useState(null);
@@ -72,20 +88,7 @@ export default function PipelineHealth() {
     return parts.join(' • ') || '—';
   }
 
-  function formatAgo(ts) {
-    if (!ts) return '—';
-    const t = (typeof ts === 'string' || typeof ts === 'number') ? new Date(ts) : ts;
-    const ms = Date.now() - (t?.getTime?.() || 0);
-    if (!isFinite(ms) || ms < 0) return '—';
-    const s = Math.floor(ms / 1000);
-    if (s < 60) return `${s}s ago`;
-    const m = Math.floor(s / 60);
-    if (m < 60) return `${m}m ago`;
-    const h = Math.floor(m / 60);
-    if (h < 48) return `${h}h ago`;
-    const d = Math.floor(h / 24);
-    return `${d}d ago`;
-  }
+  // formatAgo hoisted above
 
   function freshnessColor(kind) {
     switch (kind) {
