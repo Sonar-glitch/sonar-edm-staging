@@ -275,6 +275,8 @@ export default function PipelineHealth() {
 
               {/* NG Backfill with controls */}
               <div className="flex items-center gap-2">
+                {/* Toronto progress chip */}
+                <CityProgressChip defaultCity="Toronto" defaultCountry="Canada" />
                 <button
                   title="Requeue all cities with backoff; KPIs: total upcoming, added (24h)"
                   disabled={busy}
@@ -654,5 +656,34 @@ export default function PipelineHealth() {
         </div>
       )}
     </div>
+  );
+}
+
+function CityProgressChip({ defaultCity, defaultCountry }) {
+  const [s, setS] = useState(null);
+  const [err, setErr] = useState(null);
+  const city = defaultCity; const country = defaultCountry;
+  useEffect(()=>{
+    let live = true;
+    async function load(){
+      try {
+        const p = new URLSearchParams({ city, country });
+        const r = await fetch(`/api/admin/city-progress?${p.toString()}`);
+        const j = await r.json(); if (!live) return;
+        if (!r.ok || j.ok === false) throw new Error(j.error || 'Failed');
+        setS(j); setErr(null);
+      } catch(e){ if (!live) return; setErr(e.message); }
+    }
+    load(); const id = setInterval(load, 60_000); return ()=>{ live=false; clearInterval(id); };
+  }, [city, country]);
+  if (err) return <span title={`City progress error: ${err}`} className="text-xs" style={{color:'#d39292'}}>Toronto: error</span>;
+  if (!s) return <span className="text-xs" style={{color:'#9CA3AF'}}>Toronto: …</span>;
+  const st = s.queue?.status || 'unknown';
+  const color = st==='completed'? '#86efac' : st==='processing' ? '#93c5fd' : st==='pending' ? '#fbbf24' : st==='error' ? '#f87171' : '#9CA3AF';
+  const tt = `status: ${st} • retries: ${s.queue?.retries||0} • updated: ${s.queue?.updatedAt ? new Date(s.queue.updatedAt).toLocaleString() : '—'}\nupcoming: ${s.events?.upcoming||0} • +24h: ${s.events?.added24h||0}`;
+  return (
+    <span title={tt} className="px-2 py-1 rounded text-xs" style={{border:'1px solid rgba(0,255,255,0.25)', color:'#DADADA', background:'#0f1420'}}>
+      Toronto: <span style={{color}}>{st}</span> • {s.events?.upcoming||0} upcoming
+    </span>
   );
 }
