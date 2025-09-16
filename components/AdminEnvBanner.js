@@ -4,6 +4,8 @@ export default function AdminEnvBanner() {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
+  const [torBusy, setTorBusy] = useState(false);
+  const [torMsg, setTorMsg] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -66,10 +68,30 @@ export default function AdminEnvBanner() {
           <div>
             <strong>NextAuth:</strong> {chip('baseUrl', !!info?.nextauthUrlSet)}
           </div>
+          {/* Compact action: Toronto now */}
+          <button
+            title="Re-enqueue Toronto (Canada) with high priority. Note: if Toronto was fetched <6h ago, the worker may skip due to cooloff."
+            onClick={async ()=>{
+              try {
+                setTorBusy(true); setTorMsg('');
+                const r = await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: 'Toronto', country: 'Canada', priority: 99 }) });
+                const j = await r.json();
+                if (!r.ok || j.ok === false) throw new Error(j.error || 'Failed');
+                setTorMsg('Toronto queued');
+              } catch (e) {
+                setTorMsg(`Toronto queue error: ${e.message}`);
+              } finally { setTorBusy(false); }
+            }}
+            disabled={torBusy}
+            style={{ marginLeft:8, padding:'1px 8px', fontSize:10, border:'1px solid rgba(255,255,255,0.5)', borderRadius:10, background:'transparent', color:'#fff', whiteSpace:'nowrap' }}
+          >
+            {torBusy ? 'Toronto…' : 'Toronto now'}
+          </button>
           <button onClick={()=>setOpen(v=>!v)} style={{ marginLeft:8, padding:'1px 6px', fontSize:10, border:'1px solid rgba(255,255,255,0.5)', borderRadius:10, background:'transparent', color:'#fff' }}>
             {open ? 'Less' : 'More'}
           </button>
           {error ? <span style={{ marginLeft:6 }}><strong>Error:</strong> {error}</span> : null}
+          {torMsg ? <span style={{ marginLeft:6, fontSize:10, opacity:0.9 }}>{torMsg}</span> : null}
         </div>
         {open && (
           <div style={{ marginTop:4, textAlign:'center', fontSize:11, opacity:0.95 }}>

@@ -315,7 +315,7 @@ export default function PipelineHealth() {
                   <label className="text-xs block mb-1" style={{color:'#9CA3AF'}}>Targeted artist enrichment (comma or newline separated)</label>
                   <textarea value={manualArtists} onChange={e=>setManualArtists(e.target.value)} rows={3} placeholder="e.g. Mathame, Miss Monique" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
                 </div>
-                <div className="flex items-start gap-2 mt-1">
+                <div className="flex items-center gap-2 mt-1">
                   <button
                     disabled={manualBusy || !manualArtists.trim()}
                     onClick={async ()=>{
@@ -331,12 +331,13 @@ export default function PipelineHealth() {
                         setActionMsg(`Error: ${e.message}`);
                       } finally { setManualBusy(false); }
                     }}
-                    className="px-3 py-2 rounded-md text-sm"
+                    title="Seeds missing artists and enriches from Spotify"
+                    className="px-3 py-1.5 rounded-md text-sm"
                     style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
                   >
                     {manualBusy ? 'Enriching…' : 'Enrich Artists Now'}
                   </button>
-                  <div className="text-[10px]" style={{color:'#8B93A6'}}>Seeds missing artists and enriches from Spotify</div>
+                  {/* explanation moved to title/hover to save space */}
                 </div>
               </div>
               {manualResult && manualResult.results && (
@@ -484,7 +485,28 @@ export default function PipelineHealth() {
           </section>
 
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Ingestion Queue</h2>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-xl" style={{color:'#DADADA'}}>Ingestion Queue</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  title="Re-enqueue Toronto (Canada) with high priority (may skip if fetched <6h ago)."
+                  onClick={async ()=>{
+                    try {
+                      setBusy(true); setActionMsg('');
+                      const r = await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: 'Toronto', country: 'Canada', priority: 99 }) });
+                      const j = await r.json();
+                      if (!r.ok || j.ok === false) throw new Error(j.error || 'Failed');
+                      setActionMsg('Toronto queued');
+                    } catch (e) { setActionMsg(`Toronto queue error: ${e.message}`); }
+                    finally { setBusy(false); }
+                  }}
+                  className="px-2 py-1 rounded text-xs"
+                  style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.25)'}}
+                >
+                  Toronto now
+                </button>
+              </div>
+            </div>
             <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
               {Object.entries(data.queue.countsByStatus || {}).map(([k,v]) => (
                 <span key={k} className="mr-3">{k}: {v}</span>
@@ -529,8 +551,13 @@ export default function PipelineHealth() {
                   <input value={lookupCity} onChange={e=>setLookupCity(e.target.value)} placeholder="City (default Toronto)" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
                 </div>
                 <div className="flex items-center gap-2">
-                  <button type="submit" disabled={lookupLoading} className="px-3 py-1 rounded text-sm" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{lookupLoading ? 'Searching…' : 'Lookup'}</button>
-                  <button type="button" disabled={lookupLoading} onClick={()=>{setLookupUrl('');setLookupTitle('');setLookupResults(null);setLookupErr(null);}} className="px-3 py-1 rounded text-sm" style={{background:'#0f1420',color:'#9CA3AF',border:'1px solid rgba(0,255,255,0.15)'}}>Reset</button>
+                  <button
+                    type="submit"
+                    title="Check if this event exists and matches artists/venue/date"
+                    disabled={lookupLoading}
+                    className="px-3 py-1 rounded text-sm"
+                    style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+                  >{lookupLoading ? 'Searching…' : 'Lookup'}</button>
                   {lookupErr && <div className="text-xs" style={{color:'#d39292'}}>{lookupErr}</div>}
                   {lookupResults && <div className="text-xs" style={{color:'#7a8aa0'}}>{lookupResults.count} result(s)</div>}
                 </div>
