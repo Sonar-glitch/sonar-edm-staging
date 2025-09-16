@@ -31,19 +31,7 @@ export default async function handler(req, res) {
 
 		// Pending details (top 10 oldest by lastRequestedAt/requestedAt)
 		const pending = await cityRequests.find({ status: 'pending' })
-			.project({
-				city: 1,
-				country: 1,
-				countryCode: 1,
-				requestedAt: 1,
-				lastRequestedAt: 1,
-				priority: 1,
-				status: 1,
-				errorMessage: 1,
-				errorType: 1,
-				provider: 1,
-				rateLimited: 1
-			})
+			.project({ city: 1, country: 1, countryCode: 1, requestedAt: 1, lastRequestedAt: 1, priority: 1 })
 			.sort({ lastRequestedAt: 1, requestedAt: 1 })
 			.limit(10).toArray();
 		const pendingWithReasons = pending.map(p => ({
