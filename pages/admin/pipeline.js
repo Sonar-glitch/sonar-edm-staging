@@ -38,6 +38,7 @@ export default function PipelineHealth() {
   const [lookupErr, setLookupErr] = useState(null);
   const [cityDetailOpen, setCityDetailOpen] = useState(false);
   const [cityProgress, setCityProgress] = useState(null);
+  const [throttleBusy, setThrottleBusy] = useState(false);
 
   async function runLookup(e){
     e && e.preventDefault();
@@ -161,6 +162,88 @@ export default function PipelineHealth() {
                 <div>Backlog: {data.citySummary.backlog || 0} • Stalled: {data.citySummary.stalled || 0}</div>
                 {Array.isArray(data.citySummary.topErrorReasons) && data.citySummary.topErrorReasons.length > 0 && (
                   <div>Top error reasons: {data.citySummary.topErrorReasons.map(x=>`${x.reason} (${x.count})`).join(' • ')}</div>
+                )}
+                {data?.rateLimit && (
+                  <div className="mt-2 p-2 rounded" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.12)'}}>
+                    <div className="text-sm mb-1" style={{color:'#DADADA'}}>Rate-limit diagnostics</div>
+                    <div>Observed: {String(!!data.rateLimit.observed)} • last: {data.rateLimit.lastRateLimitedAt ? new Date(data.rateLimit.lastRateLimitedAt).toLocaleTimeString() : '—'} • 15m: {data.rateLimit.recentRateLimitedCount15m} • 60m: {data.rateLimit.recentRateLimitedCount60m}</div>
+                    {Array.isArray(data.rateLimit.providers) && data.rateLimit.providers.length>0 && (
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                        Providers: {data.rateLimit.providers.map(p=>`${p.name}: ${p.count15}/${p.count60}`).join(' • ')} (15m/60m)
+                      </div>
+                    )}
+                    {/* Simple ETA: if last rate limit within cooldown window, show remaining */}
+                    {data.rateLimit.lastRateLimitedAt && (
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                        Cooldown: {data.rateLimit.cooldownMinutes}m • ETA to resume: {(() => {
+                          const last = new Date(data.rateLimit.lastRateLimitedAt).getTime();
+                          const end = last + (data.rateLimit.cooldownMinutes * 60 * 1000);
+                          const remainMs = Math.max(0, end - Date.now());
+                          const m = Math.ceil(remainMs / 60000);
+                          return m > 0 ? `${m}m` : 'now';
+                        })()}
+                      </div>
+                    )}
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        disabled={throttleBusy}
+                        onClick={async ()=>{
+                          try {
+                            setThrottleBusy(true); setActionMsg('');
+                            const factor = 2;
+                            const reason = 'Auto backoff (x2) due to rate limit';
+                            const desiredLoopSleepMs = (worker?.loopSleepMs ? Math.round(worker.loopSleepMs * factor) : 60000);
+                            const r = await fetch('/api/admin/worker-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ factor, desiredLoopSleepMs, reason }) });
+                            const j = await r.json();
+                            if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle request failed');
+                            setActionMsg('Requested throttle x2');
+                            await loadData();
+                          } catch(e) { setActionMsg(`Error: ${e.message}`); } finally { setThrottleBusy(false); }
+                        }}
+                        className="px-2 py-1 rounded text-xs"
+                        style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                      >Adjust rate x2</button>
+                      <button
+                        disabled={throttleBusy}
+                        onClick={async ()=>{
+                          try {
+                            setThrottleBusy(true); setActionMsg('');
+                            const factor = 4;
+                            const reason = 'Auto backoff (x4) due to rate limit';
+                            const desiredLoopSleepMs = (worker?.loopSleepMs ? Math.round(worker.loopSleepMs * factor) : 120000);
+                            const r = await fetch('/api/admin/worker-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ factor, desiredLoopSleepMs, reason }) });
+                            const j = await r.json();
+                            if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle request failed');
+                            setActionMsg('Requested throttle x4');
+                            await loadData();
+                          } catch(e) { setActionMsg(`Error: ${e.message}`); } finally { setThrottleBusy(false); }
+                        }}
+                        className="px-2 py-1 rounded text-xs"
+                        style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                      >Adjust rate x4</button>
+                      <button
+                        disabled={throttleBusy}
+                        onClick={async ()=>{
+                          try {
+                            setThrottleBusy(true); setActionMsg('');
+                            const reason = 'Resume normal rate';
+                            const r = await fetch('/api/admin/worker-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ factor: 1, desiredLoopSleepMs: 0, reason }) });
+                            const j = await r.json();
+                            if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle reset failed');
+                            setActionMsg('Requested resume normal rate');
+                            await loadData();
+                          } catch(e) { setActionMsg(`Error: ${e.message}`); } finally { setThrottleBusy(false); }
+                        }}
+                        className="px-2 py-1 rounded text-xs"
+                        style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                      >Resume normal</button>
+                    </div>
+                    {data?.rateLimit?.throttleRequest && (
+                      <div className="text-xs mt-1" style={{color:'#7a8aa0'}}>
+                        Pending throttle: factor {data.rateLimit.throttleRequest.factor || '—'} • sleep {typeof data.rateLimit.throttleRequest.desiredLoopSleepMs==='number' ? `${Math.round(data.rateLimit.throttleRequest.desiredLoopSleepMs/1000)}s` : '—'} • by {data.rateLimit.throttleRequest.requestedBy || '—'} at {data.rateLimit.throttleRequest.requestedAt ? new Date(data.rateLimit.throttleRequest.requestedAt).toLocaleTimeString() : '—'}
+                      </div>
+                    )}
+                  </div>
                 )}
                 {(data?.errorInsights?.transientCount > 0 || data?.errorInsights?.permanentCount > 0) && (
                   <div className="mt-2 flex items-center gap-2">

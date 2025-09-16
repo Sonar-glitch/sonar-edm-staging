@@ -37,6 +37,7 @@ export default async function handler(req, res) {
     const db = client.db(DB_NAME);
     const eventsCol = db.collection('events_unified');
     const cityReqCol = db.collection('cityRequests');
+    const controlCol = db.collection('pipeline_control');
   const userProfilesCol = db.collection('userProfiles');
   const soundProfilesCol = db.collection('user_sound_profiles');
   const tasteProgressCol = db.collection('tasteCollectionProgress');
@@ -210,6 +211,7 @@ export default async function handler(req, res) {
     // Per-city snapshot for monitoring summary
     let citySummary = { totalTracked: 0, ok: 0, pending: 0, processing: 0, completed: 0, error: 0, stalled: 0, backlog: 0, unknown: 0, topErrorReasons: [] };
   let errorInsights = { totalErrorCities: 0, categories: [], transientCount: 0, permanentCount: 0, canAutoResolve: false };
+    let rateLimit = { observed: false, windowMinutes: 60, recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0, providers: [], lastRateLimitedAt: null, backoffFactors: [2,4], cooldownMinutes: 15, throttleRequest: null };
     try {
       const now = new Date();
       const eventsAgg = await eventsCol.aggregate([
@@ -269,6 +271,57 @@ export default async function handler(req, res) {
         permanentCount,
         canAutoResolve: transientCount > 0,
       };
+
+      // Rate limit diagnostics over time windows
+      const rateRegex = /429|rate limit|Too Many Requests/i;
+      const since60 = new Date(Date.now() - 60*60*1000);
+      const since15 = new Date(Date.now() - 15*60*1000);
+      const [errs60, errs15] = await Promise.all([
+        cityReqCol.find({ errorMessage: { $regex: rateRegex }, updatedAt: { $gte: since60 } }).project({ errorMessage: 1, updatedAt: 1 }).toArray(),
+        cityReqCol.find({ errorMessage: { $regex: rateRegex }, updatedAt: { $gte: since15 } }).project({ errorMessage: 1, updatedAt: 1 }).toArray(),
+      ]);
+      const provPatterns = [
+        { name: 'Ticketmaster', re: /ticketmaster/i },
+        { name: 'EDMtrain', re: /edm ?train/i },
+        { name: 'Resident Advisor', re: /resident\s*advisor|ra\b/i },
+        { name: 'Bandsintown', re: /bands\s*in\s*town|bandsintown/i },
+        { name: 'Songkick', re: /songkick/i },
+        { name: 'Eventbrite', re: /eventbrite/i },
+      ];
+      const provCounts = provPatterns.map(p => ({ name: p.name, count60: 0, count15: 0 }));
+      for (const e of errs60) {
+        for (const pc of provCounts) { if (provPatterns.find(pp => pp.name === pc.name).re.test(String(e.errorMessage||''))) pc.count60++; }
+      }
+      for (const e of errs15) {
+        for (const pc of provCounts) { if (provPatterns.find(pp => pp.name === pc.name).re.test(String(e.errorMessage||''))) pc.count15++; }
+      }
+      const lastAt = [...errs60].sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt))[0]?.updatedAt || null;
+      rateLimit = {
+        observed: (errs60.length > 0) || (errorInsights.categories || []).some(c=>c.category==='rate_limited'),
+        windowMinutes: 60,
+        recentRateLimitedCount60m: errs60.length,
+        recentRateLimitedCount15m: errs15.length,
+        providers: provCounts.filter(p=>p.count60>0 || p.count15>0),
+        lastRateLimitedAt: lastAt,
+        backoffFactors: [2,4],
+        cooldownMinutes: 15,
+        throttleRequest: null,
+      };
+
+      // Surface any pending throttle request from control collection
+      try {
+        const reqDoc = await controlCol.findOne({ _id: 'workerThrottle' });
+        if (reqDoc) {
+          rateLimit.throttleRequest = {
+            desiredLoopSleepMs: reqDoc.desiredLoopSleepMs || null,
+            desiredRpm: reqDoc.desiredRpm || null,
+            factor: reqDoc.factor || null,
+            reason: reqDoc.reason || null,
+            requestedAt: reqDoc.requestedAt || null,
+            requestedBy: reqDoc.requestedBy || null,
+          };
+        }
+      } catch {}
     } catch {}
 
     // Compute overall health label derived from counts
@@ -392,6 +445,7 @@ export default async function handler(req, res) {
   citySummary,
       health,
       errorInsights,
+      rateLimit,
       profiles,
       artistCoverage,
       musicApis: musicApiConfigSummary(),
