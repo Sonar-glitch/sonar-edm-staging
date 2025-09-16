@@ -169,6 +169,7 @@ export default function PipelineHealth() {
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Admin Actions</h2>
             <div className="flex flex-wrap items-start gap-3">
               <button
+                title="Backfill audio profiles; KPIs: audioProfile%, Vibe ready/best%"
                 disabled={busy}
                 onClick={async ()=>{
                   try {
@@ -190,8 +191,9 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Backfill Sound Profiles'}
               </button>
-              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: audioProfile%, Vibe ready/best%</div>
+              {/* explanation moved to hover */}
               <button
+                title="Seed missing lineup artists; KPIs: artists% (lineup), downstream NG%"
                 disabled={busy}
                 onClick={async ()=>{
                   try {
@@ -210,7 +212,7 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Seed Missing Lineup Artists'}
               </button>
-              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: artists% (lineup), downstream NG%</div>
+              {/* explanation moved to hover */}
               <button
                 disabled={busy}
                 onClick={async ()=>{
