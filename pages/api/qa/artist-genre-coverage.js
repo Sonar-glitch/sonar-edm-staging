@@ -79,11 +79,19 @@ export default async function handler(req, res) {
 
     const agRawSet = new Set(agDocs.map(d => (d.name || '').toString().trim()).filter(Boolean));
     const agNormSet = new Set(agDocs.map(d => d.nameNormalized || normName(d.name)).filter(Boolean));
+    const hasGenres = (d) => {
+      const g = Array.isArray(d.normalizedGenres) ? d.normalizedGenres : (Array.isArray(d.genresNormalized) ? d.genresNormalized : (Array.isArray(d.genres) ? d.genres : []));
+      return Array.isArray(g) && g.length > 0;
+    };
+    const agRawWithGenres = new Set(agDocs.filter(hasGenres).map(d => (d.name || '').toString().trim()).filter(Boolean));
+    const agNormWithGenres = new Set(agDocs.filter(hasGenres).map(d => d.nameNormalized || normName(d.name)).filter(Boolean));
 
-    const matchedRaw = nameListRaw.filter(n => agRawSet.has(n));
-    const matchedNorm = nameListNorm.filter(n => agNormSet.has(n));
-    const unmatchedRaw = nameListRaw.filter(n => !agRawSet.has(n));
-    const unmatchedNorm = nameListNorm.filter(n => !agNormSet.has(n));
+  const matchedRaw = nameListRaw.filter(n => agRawSet.has(n));
+  const matchedNorm = nameListNorm.filter(n => agNormSet.has(n));
+  const matchedRawWithGenres = nameListRaw.filter(n => agRawWithGenres.has(n));
+  const matchedNormWithGenres = nameListNorm.filter(n => agNormWithGenres.has(n));
+  const unmatchedRaw = nameListRaw.filter(n => !agRawSet.has(n));
+  const unmatchedNorm = nameListNorm.filter(n => !agNormSet.has(n));
 
     return res.json({
       ok: true,
@@ -95,6 +103,8 @@ export default async function handler(req, res) {
         artistGenreDocs: agDocs.length,
         coverageRawPct: nameListRaw.length ? Math.round((matchedRaw.length / nameListRaw.length) * 1000) / 10 : 0,
         coverageNormalizedPct: nameListNorm.length ? Math.round((matchedNorm.length / nameListNorm.length) * 1000) / 10 : 0,
+        genreReadyRawPct: nameListRaw.length ? Math.round((matchedRawWithGenres.length / nameListRaw.length) * 1000) / 10 : 0,
+        genreReadyNormalizedPct: nameListNorm.length ? Math.round((matchedNormWithGenres.length / nameListNorm.length) * 1000) / 10 : 0,
       },
       samples: {
         events: sampleArtistsPerEvent,
