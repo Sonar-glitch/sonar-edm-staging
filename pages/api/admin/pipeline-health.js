@@ -227,6 +227,7 @@ export default async function handler(req, res) {
   let rateLimit = { observed: false, windowMinutes: 60, recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0, providers: [], lastRateLimitedAt: null, backoffFactors: [2,4], cooldownMinutes: 15, throttleRequest: null, estimate: null };
   let sourceMonitoring = [];
   let perSourceCityData = [];
+  let heartbeatBySource = {};
     try {
       const now = new Date();
       const eventsAgg = await eventsCol.aggregate([
@@ -392,6 +393,44 @@ export default async function handler(req, res) {
         };
       } catch {}
 
+      // Collect all worker heartbeats and map to canonical sources for per-source display
+      try {
+        const hbDocs = await db.collection('worker_heartbeat').find({}).project({ _id: 1, updatedAt: 1, lastLoopDurationMs: 1, loopSleepMs: 1, lastCity: 1, lastCitySuccess: 1, lastCityFinishedAt: 1, crashed: 1, crashMessage: 1, lastLoopError: 1 }).toArray();
+        const toSource = (id) => {
+          const s = String(id || '').toLowerCase();
+          if (/ticketmaster/.test(s)) return 'ticketmaster';
+          if (/edmtrain/.test(s)) return 'edmtrain';
+          if (/resident|\bra\b/.test(s)) return 'resident-advisor';
+          if (/eventbrite/.test(s)) return 'eventbrite';
+          if (/bands.*in.*town/.test(s)) return 'bandsintown';
+          if (/get-?in/.test(s)) return 'get-in';
+          return null;
+        };
+        const freshness = (u) => {
+          const ts = u ? new Date(u).getTime() : 0;
+          const mins = ts ? (Date.now() - ts) / 60000 : Infinity;
+          if (mins <= 2) return 'fresh';
+          if (mins <= 10) return 'stale';
+          return 'dead';
+        };
+        heartbeatBySource = {};
+        for (const d of hbDocs) {
+          const src = toSource(d._id);
+          if (!src) continue;
+          heartbeatBySource[src] = {
+            updatedAt: d.updatedAt || null,
+            freshness: freshness(d.updatedAt),
+            lastCity: d.lastCity || null,
+            lastCitySuccess: !!d.lastCitySuccess,
+            lastCityFinishedAt: d.lastCityFinishedAt || null,
+            loopSleepMs: typeof d.loopSleepMs === 'number' ? d.loopSleepMs : null,
+            lastLoopDurationMs: typeof d.lastLoopDurationMs === 'number' ? d.lastLoopDurationMs : null,
+            crashed: !!d.crashed,
+            lastLoopError: d.lastLoopError || d.crashMessage || null,
+          };
+        }
+      } catch {}
+
       // Build per-source and per-city coverage + allocation suggestions
       try {
   const perSourceCity = await eventsCol.aggregate([
@@ -509,6 +548,7 @@ export default async function handler(req, res) {
             readinessGapPct: 100 - coverage.vibeReadyPct,
             rateLimit: { ...rl, throttleRequest: thr },
             allocationPlan,
+            worker: heartbeatBySource[key] || null,
             cities: s.cities.sort((a,b)=> (b.counts.totalUpcoming - a.counts.totalUpcoming))
           };
         }).sort((a,b)=> b.totals.totalUpcoming - a.totals.totalUpcoming);

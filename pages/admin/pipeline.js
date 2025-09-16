@@ -190,7 +190,7 @@ export default function PipelineHealth() {
             upcoming {totals.totalUpcoming || 0} • EDM {totals.edmUpcoming || 0}
           </div>
         </div>
-        <div className="grid grid-cols-5 gap-3">
+        <div className="grid grid-cols-6 gap-3">
           <div>
             <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
             <Bar pct={pct(cov.vibeReadyPct)} color="#fcbf49" />
@@ -215,6 +215,16 @@ export default function PipelineHealth() {
             <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Rate limits</div>
             <div className="text-xs" style={{color:'#8B93A6'}}>15m {rl.recentRateLimitedCount15m || 0} • 60m {rl.recentRateLimitedCount60m || 0}</div>
           </div>
+          <div>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Worker</div>
+            {s.worker ? (
+              <div className="text-xs" style={{color:'#8B93A6'}}>
+                {s.worker.freshness} • {s.worker.updatedAt ? `${Math.round((Date.now()-new Date(s.worker.updatedAt).getTime())/60000)}m` : '—'} ago
+              </div>
+            ) : (
+              <div className="text-xs" style={{color:'#8B93A6'}}>—</div>
+            )}
+          </div>
         </div>
         <div className="mt-3 flex items-center gap-2">
           <button disabled={busy} onClick={()=>throttle(srcKey, 2, undefined, `${s.source} backoff x2`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x2</button>
@@ -226,6 +236,15 @@ export default function PipelineHealth() {
             <option value="proportional-by-total">proportional-by-total</option>
           </select>
           {msg && <div className="text-xs" style={{color:'#7a8aa0'}}>{msg}</div>}
+        </div>
+        {/* Per-source admin actions */}
+        <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>Admin Actions (this source)</div>
+        <div className="flex items-center gap-2 mt-1">
+          <button
+            onClick={async ()=>{ try { await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source }) }); await loadData(); } catch(e){} }}
+            className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+            Re-enqueue recent errors
+          </button>
         </div>
       </section>
     );
@@ -266,6 +285,52 @@ export default function PipelineHealth() {
                 {data?.health?.reason && <span> • Reason: {data.health.reason}</span>}
               </div>
             )}
+            {/* Collections KPIs were moved up for combined view */}
+            <div className="mt-3 text-xs" style={{color:'#8B93A6'}}>
+              Collections KPIs (combined):
+            </div>
+            <div className="grid grid-cols-1 gap-3 mt-1">
+              {data.sources.map(src => (
+                <div key={src.source} className="rounded-md p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-base font-semibold" style={{color:'#DADADA'}}>{src.source}</div>
+                    <div className="text-xs" style={{color:'#9CA3AF'}}>upcoming {src.totalUpcoming} • +{src.added24h} (24h)</div>
+                  </div>
+                  <div className="grid grid-cols-6 gap-3">
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
+                      <Bar pct={src.coverage.normalizedGenresPct} color="#00FFFF" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withNormalizedGenres}/{src.totalUpcoming} ({src.coverage.normalizedGenresPct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>audioProfile</div>
+                      <Bar pct={src.coverage.audioProfilePct} color="#9bd3ff" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withAudioProfile}/{src.totalUpcoming} ({src.coverage.audioProfilePct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>artists</div>
+                      <Bar pct={src.coverage.artistsPct} color="#7affb3" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withArtists}/{src.totalUpcoming} ({src.coverage.artistsPct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
+                      <Bar pct={src.edmSharePct} color="#ff00cc" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.edmSharePct}% of upcoming{typeof src.edmShareWithinNGPct === 'number' ? ` • ${src.edmShareWithinNGPct}% within NG` : ''}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
+                      <Bar pct={src.coverage.vibeReadyPct} color="#fcbf49" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeReady}/{src.totalUpcoming} ({src.coverage.vibeReadyPct}%)</div>
+                    </div>
+                    <div>
+                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
+                      <Bar pct={src.coverage.vibeBestPct} color="#ffd166" />
+                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeBest}/{src.totalUpcoming} ({src.coverage.vibeBestPct}%)</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
             {data?.quotaPlan && (
               <details className="mt-2">
                 <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Quota plan (fair allocation)</summary>
@@ -287,7 +352,7 @@ export default function PipelineHealth() {
             )}
           </section>
 
-          {/* 2) Per source: same KPIs + actions at same hierarchy level */}
+          {/* 2) Per source: same KPIs + actions at same hierarchy level, includes mini worker + per-source actions */}
           {Array.isArray(data.sourceMonitoring) && data.sourceMonitoring.length > 0 && (
             <div className="space-y-4">
               {([...data.sourceMonitoring]
@@ -304,7 +369,7 @@ export default function PipelineHealth() {
 
           {/* 3) Worker Status: ingestion layer after source drill-down */}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status</h2>
+            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status (Combined)</h2>
             {data?.citySummary && (
               <div className="mb-3 text-sm" style={{color:'#9CA3AF'}}>
                 <div className="flex items-center gap-2">
