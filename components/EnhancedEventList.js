@@ -542,18 +542,32 @@ export default function EnhancedEventList({
       const data = await response.json();
 
       // PRESERVED: All existing response handling logic (unchanged)
-      if (data.events && data.events.length > 0) {
-        const list = data.events.filter(e => e && typeof e === 'object');
-        // Sort defensively by personalizedScore (server already sorted)
-        list.sort((a,b) => (b.personalizedScore||0) - (a.personalizedScore||0));
-        setEvents(list);
+  if (data.events && data.events.length > 0) {
+        // DEDUPLICATION: remove duplicate event objects (same _id OR same composite key)
+        const rawEvents = data.events.filter(e => e && typeof e === 'object');
+        const seenIds = new Set();
+        const seenKeys = new Set();
+        const deduped = [];
+        for (const ev of rawEvents) {
+          const id = ev._id || ev.id;
+          const composite = `${(ev.source||ev.provider||'').toLowerCase()}|${(ev.name||'').toLowerCase()}|${(ev.date||'').slice(0,10)}`;
+          if (id && seenIds.has(id)) continue;
+          if (!id && seenKeys.has(composite)) continue;
+          if (id) seenIds.add(id); else seenKeys.add(composite);
+          deduped.push(ev);
+        }
+
+        // Sort defensively by personalizedScore (server already sorted, but ensure after dedupe)
+        deduped.sort((a,b) => (b.personalizedScore||0) - (a.personalizedScore||0));
+
+        setEvents(deduped);
 
         // Compute QA summary for UI debugging & regression detection
-        const scores = list.map(e => e.personalizedScore || 0);
-        const highCaps = list.filter(e => Number.isFinite(e.hardCap) && e.hardCap < 96).length;
-        const nonMusic = list.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasEDMGenre).length;
-        const edmEvents = list.filter(e => e.classification && (e.classification.isEDM || e.classification.hasEDMGenre || e.classification.hasMusicHint));
-        const nonEdmHighScores = list.filter(e => (
+        const scores = deduped.map(e => e.personalizedScore || 0);
+        const highCaps = deduped.filter(e => Number.isFinite(e.hardCap) && e.hardCap < 96).length;
+        const nonMusic = deduped.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasEDMGenre).length;
+        const edmEvents = deduped.filter(e => e.classification && (e.classification.isEDM || e.classification.hasEDMGenre || e.classification.hasMusicHint));
+        const nonEdmHighScores = deduped.filter(e => (
           !e.classification || (!e.classification.isEDM && !e.classification.hasEDMGenre && !e.classification.hasMusicHint)
         ) && (e.personalizedScore||0) >= 70).length;
         const classificationStats = data.classificationStats || {
@@ -569,7 +583,7 @@ export default function EnhancedEventList({
         }).length;
 
         const newDebugInfo = {
-          query: `Found ${list.length} events`,
+          query: `Found ${deduped.length} events (raw ${data.events.length}, removed ${data.events.length - deduped.length} dups)`,
           timestamp: new Date().toISOString(),
           source: data.source || 'API',
           vibeMatchFilter: vibeMatch,
@@ -582,8 +596,8 @@ export default function EnhancedEventList({
             nonMusicEvents: nonMusic,
             nonEdmHighScores,
             edmEvents: edmEvents.length,
-            totalEvents: list.length,
-            edmCoveragePct: list.length? Math.round((edmEvents.length / list.length)*100): null,
+            totalEvents: deduped.length,
+            edmCoveragePct: deduped.length? Math.round((edmEvents.length / deduped.length)*100): null,
             breakdownMismatch: mismatchCount,
             classificationStats
           }
