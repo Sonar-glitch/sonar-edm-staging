@@ -42,6 +42,10 @@ export default function PipelineHealth() {
   const [edmBusy, setEdmBusy] = useState(false);
   const [edmMsg, setEdmMsg] = useState('');
 
+  // Reusable per-source busy/message map
+  const [sourceBusy, setSourceBusy] = useState({});
+  const [sourceMsg, setSourceMsg] = useState({});
+
   async function runLookup(e){
     e && e.preventDefault();
     if (!lookupUrl && !lookupTitle) { setLookupErr('Enter URL or title'); return; }
@@ -122,6 +126,111 @@ export default function PipelineHealth() {
     return () => { ctrl.abort(); clearInterval(id); };
   }, []);
 
+  function HealthBadge({ health }) {
+    if (!health) return null;
+    return (
+      <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ background: 'rgba(255,255,255,0.06)', border:`1px solid ${health.color}`, color:health.color }}>
+        <span style={{display:'inline-block',width:8,height:8,borderRadius:6,background:health.color,marginRight:6}} />
+        {health.status}
+      </span>
+    );
+  }
+
+  function pct(n) { return Math.max(0, Math.min(100, Math.round(Number(n) || 0))); }
+
+  // Generic, reusable panel for a data source
+  function SourcePanel({ s, globalRateLimit }) {
+    if (!s) return null;
+    const srcKey = (s.source || '').toLowerCase();
+    const busy = !!sourceBusy[srcKey];
+    const msg = sourceMsg[srcKey] || '';
+
+    // Fallbacks for rate limit diagnostics
+    const prov = Array.isArray(globalRateLimit?.providers)
+      ? globalRateLimit.providers.find(p => (p.key||'').toLowerCase() === srcKey || (p.name||'').toLowerCase() === srcKey)
+      : null;
+    const rl = s.rateLimit || { recentRateLimitedCount15m: prov?.count15 || 0, recentRateLimitedCount60m: prov?.count60 || 0, throttleRequest: s.throttleRequest || null };
+
+    const cov = s.coverage || {};
+    const totals = s.totals || {};
+
+    async function throttle(source, factor, desiredLoopSleepMs, reason) {
+      try {
+        setSourceBusy(x=>({ ...x, [srcKey]: true }));
+        setSourceMsg(x=>({ ...x, [srcKey]: '' }));
+        const body = { source, factor, reason };
+        if (typeof desiredLoopSleepMs === 'number') body.desiredLoopSleepMs = desiredLoopSleepMs;
+        const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+        const j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle failed');
+        setSourceMsg(x=>({ ...x, [srcKey]: `Throttle ${factor === 1 ? 'reset' : `x${factor}`} requested` }));
+        await loadData();
+      } catch(e) { setSourceMsg(x=>({ ...x, [srcKey]: `Error: ${e.message}` })); }
+      finally { setSourceBusy(x=>({ ...x, [srcKey]: false })); }
+    }
+
+    async function setAllocation(source, policy) {
+      try {
+        setSourceBusy(x=>({ ...x, [srcKey]: true }));
+        setSourceMsg(x=>({ ...x, [srcKey]: '' }));
+        const r = await fetch('/api/admin/source-allocation', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source, policy }) });
+        const j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error || 'Allocation update failed');
+        setSourceMsg(x=>({ ...x, [srcKey]: `Allocation set: ${policy}` }));
+        await loadData();
+      } catch(e) { setSourceMsg(x=>({ ...x, [srcKey]: `Error: ${e.message}` })); }
+      finally { setSourceBusy(x=>({ ...x, [srcKey]: false })); }
+    }
+
+    return (
+      <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-xl" style={{color:'#DADADA'}}>{s.source}</h2>
+          <div className="text-xs" style={{color:'#9CA3AF'}}>
+            upcoming {totals.totalUpcoming || 0} • EDM {totals.edmUpcoming || 0}
+          </div>
+        </div>
+        <div className="grid grid-cols-5 gap-3">
+          <div>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
+            <Bar pct={pct(cov.vibeReadyPct)} color="#fcbf49" />
+            <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{cov.vibeReadyPct || 0}%</div>
+          </div>
+          <div>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
+            <Bar pct={pct(cov.vibeBestPct)} color="#ffd166" />
+            <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{cov.vibeBestPct || 0}%</div>
+          </div>
+          <div>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Gap</div>
+            <Bar pct={pct(100 - (cov.vibeReadyPct || 0))} color="#ef4444" />
+            <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{Math.max(0, 100 - (cov.vibeReadyPct || 0))}% not ready</div>
+          </div>
+          <div>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
+            <Bar pct={pct((totals.edmUpcoming && totals.totalUpcoming) ? (totals.edmUpcoming / totals.totalUpcoming) * 100 : 0)} color="#ff00cc" />
+            <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{(totals.edmUpcoming && totals.totalUpcoming) ? Math.round((totals.edmUpcoming / totals.totalUpcoming) * 100) : 0}%</div>
+          </div>
+          <div>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Rate limits</div>
+            <div className="text-xs" style={{color:'#8B93A6'}}>15m {rl.recentRateLimitedCount15m || 0} • 60m {rl.recentRateLimitedCount60m || 0}</div>
+          </div>
+        </div>
+        <div className="mt-3 flex items-center gap-2">
+          <button disabled={busy} onClick={()=>throttle(srcKey, 2, undefined, `${s.source} backoff x2`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x2</button>
+          <button disabled={busy} onClick={()=>throttle(srcKey, 4, undefined, `${s.source} backoff x4`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x4</button>
+          <button disabled={busy} onClick={()=>throttle(srcKey, 1, 0, `${s.source} resume normal`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Resume</button>
+          <label className="text-xs" style={{color:'#9CA3AF', marginLeft:8}}>Allocation:</label>
+          <select disabled={busy} defaultValue={s.allocationPlan?.policy || 'proportional-by-edm'} onChange={(e)=>setAllocation(srcKey, e.target.value)} className="px-2 py-1 rounded text-xs" style={{background:'#101522', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}}>
+            <option value="proportional-by-edm">proportional-by-edm</option>
+            <option value="proportional-by-total">proportional-by-total</option>
+          </select>
+          {msg && <div className="text-xs" style={{color:'#7a8aa0'}}>{msg}</div>}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <div className="max-w-6xl mx-auto p-4">
       <div className="mb-4">
@@ -142,25 +251,69 @@ export default function PipelineHealth() {
       )}
       {data && data.ok && (
         <div className="space-y-6">
+          {/* 1) Overview: last step first (vibe readiness for frontend) */}
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl" style={{color:'#DADADA'}}>Pipeline Overview</h2>
+              <HealthBadge health={data.health} />
+            </div>
+            <div className="mt-1 text-sm" style={{color:'#9CA3AF'}}>
+              Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources: {data.totals.sources}
+            </div>
+            {data?.gapKpis?.overall && (
+              <div className="mt-2 text-sm" style={{color:'#9CA3AF'}}>
+                Vibe readiness gap: {data.gapKpis.overall.gapCount} of {data.gapKpis.overall.totalUpcoming} ({data.gapKpis.overall.gapPct}%) not ready
+                {data?.health?.reason && <span> • Reason: {data.health.reason}</span>}
+              </div>
+            )}
+            {data?.quotaPlan && (
+              <details className="mt-2">
+                <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Quota plan (fair allocation)</summary>
+                <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>
+                  Safe RPM: {data.quotaPlan.safeRpm}
+                  {Array.isArray(data.quotaPlan.bySource) && data.quotaPlan.bySource.map((q,i)=> (
+                    <div key={i} className="py-1">
+                      {q.source}: {q.rpm} rpm
+                      {Array.isArray(q.cities) && q.cities.length > 0 && (
+                        <div className="mt-1 pl-2" style={{borderLeft:'2px solid rgba(0,255,255,0.08)'}}>
+                          {q.cities.slice(0,6).map((c,j)=> (<div key={j}>{c.city}: {c.rpm} rpm</div>))}
+                          {q.cities.length>6 && <div>… {q.cities.length-6} more</div>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </section>
+
+          {/* 2) Per source: same KPIs + actions at same hierarchy level */}
+          {Array.isArray(data.sourceMonitoring) && data.sourceMonitoring.length > 0 && (
+            <div className="space-y-4">
+              {([...data.sourceMonitoring]
+                .sort((a,b)=>{
+                  const ak=(a.source||'').toLowerCase(), bk=(b.source||'').toLowerCase();
+                  if (ak==='ticketmaster') return -1; if (bk==='ticketmaster') return 1;
+                  return ak.localeCompare(bk);
+                }))
+                .map((s)=> (
+                  <SourcePanel key={(s.source||'').toLowerCase()} s={s} globalRateLimit={data.rateLimit} />
+                ))}
+            </div>
+          )}
+
+          {/* 3) Worker Status: ingestion layer after source drill-down */}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status</h2>
-            {/* Monitoring summary inline, before legacy worker heartbeat */}
             {data?.citySummary && (
               <div className="mb-3 text-sm" style={{color:'#9CA3AF'}}>
                 <div className="flex items-center gap-2">
-                  {data?.health && (
-                    <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ background: 'rgba(255,255,255,0.06)', border:`1px solid ${data.health.color}`, color:data.health.color }}>
-                      <span style={{display:'inline-block',width:8,height:8,borderRadius:6,background:data.health.color,marginRight:6}} />
-                      {data.health.status}
-                    </span>
-                  )}
+                  <HealthBadge health={data.health} />
                   <span>
                     Tracked cities: {data.citySummary.totalTracked} • pending: {data.citySummary.pending || 0} • processing: {data.citySummary.processing || 0} • completed: {data.citySummary.completed || 0} • errors: {data.citySummary.error || 0}
                   </span>
                 </div>
-                {data?.health?.reason && (
-                  <div className="mt-1">Reason: {data.health.reason}</div>
-                )}
+                {data?.health?.reason && (<div className="mt-1">Reason: {data.health.reason}</div>)}
                 <div>Backlog: {data.citySummary.backlog || 0} • Stalled: {data.citySummary.stalled || 0}</div>
                 {Array.isArray(data.citySummary.topErrorReasons) && data.citySummary.topErrorReasons.length > 0 && (
                   <div>Top error reasons: {data.citySummary.topErrorReasons.map(x=>`${x.reason} (${x.count})`).join(' • ')}</div>
@@ -174,7 +327,6 @@ export default function PipelineHealth() {
                         Providers: {data.rateLimit.providers.map(p=>`${p.name}: ${p.count15}/${p.count60}`).join(' • ')} (15m/60m)
                       </div>
                     )}
-                    {/* Simple ETA: if last rate limit within cooldown window, show remaining */}
                     {data.rateLimit.lastRateLimitedAt && (
                       <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
                         Cooldown: {data.rateLimit.cooldownMinutes}m • ETA to resume: {(() => {
@@ -299,147 +451,6 @@ export default function PipelineHealth() {
               <div className="text-sm" style={{color:'#f59e0b'}}>No heartbeat found (dead). Start the worker or check logs.</div>
             )}
           </section>
-
-          {/* Readiness Gap KPIs + Fair Quota Plan */}
-          {data?.gapKpis && (
-            <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-              <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Readiness Gap</h2>
-              <div className="text-sm" style={{color:'#9CA3AF'}}>
-                Overall gap: {data.gapKpis.overall.gapCount} of {data.gapKpis.overall.totalUpcoming} ({data.gapKpis.overall.gapPct}%) not vibe-ready
-              </div>
-              <details className="mt-2">
-                <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Per-source breakdown</summary>
-                <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>
-                  {Array.isArray(data.gapKpis.bySource) && data.gapKpis.bySource.map((s,i)=> (
-                    <div key={i} className="py-1 border-t border-[rgba(0,255,255,0.08)]">
-                      {s.source}: gap {s.gapCount}/{s.totalUpcoming} ({s.gapPct}%) • EDM {s.edmUpcoming} • vibeReady {s.vibeReady}
-                    </div>
-                  ))}
-                </div>
-              </details>
-              {data?.quotaPlan && (
-                <details className="mt-2">
-                  <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Quota plan (fair allocation)</summary>
-                  <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>
-                    Safe RPM: {data.quotaPlan.safeRpm}
-                    {Array.isArray(data.quotaPlan.bySource) && data.quotaPlan.bySource.map((q,i)=> (
-                      <div key={i} className="py-1">
-                        {q.source}: {q.rpm} rpm
-                        {Array.isArray(q.cities) && q.cities.length > 0 && (
-                          <div className="mt-1 pl-2" style={{borderLeft:'2px solid rgba(0,255,255,0.08)'}}>
-                            {q.cities.slice(0,6).map((c,j)=> (
-                              <div key={j}>{c.city}: {c.rpm} rpm</div>
-                            ))}
-                            {q.cities.length>6 && <div>… {q.cities.length-6} more</div>}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </section>
-          )}
-
-          {/* Minimal EDMtrain controls (always visible; falls back if no data yet) */}
-          {data && (() => {
-              const fromSources = Array.isArray(data.sourceMonitoring) ? data.sourceMonitoring.find(s => (s.source||'').toLowerCase() === 'edmtrain') : null;
-              const prov = Array.isArray(data.rateLimit?.providers) ? data.rateLimit.providers.find(p => (p.key||'') === 'edmtrain' || /edm ?train/i.test(p.name || '')) : null;
-              const fallback = {
-                totals: { totalUpcoming: 0, edmUpcoming: 0 },
-                coverage: { vibeReadyPct: 0, vibeBestPct: 0 },
-                rateLimit: { recentRateLimitedCount15m: prov?.count15 || 0, recentRateLimitedCount60m: prov?.count60 || 0, throttleRequest: null },
-                allocationPlan: { policy: 'proportional-by-edm' }
-              };
-              const edm = fromSources || fallback;
-              return (
-                <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-                  <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>EDMtrain Controls</h2>
-                  <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
-                    Upcoming: {edm.totals?.totalUpcoming || 0} • EDM: {edm.totals?.edmUpcoming || 0} • Vibe ready: {edm.coverage?.vibeReadyPct || 0}% • Vibe best: {edm.coverage?.vibeBestPct || 0}% {fromSources ? '' : '• (no EDMtrain data yet)'}
-                  </div>
-                  <div className="text-xs mb-2" style={{color:'#8B93A6'}}>
-                    Rate limits (15m/60m): {edm.rateLimit?.recentRateLimitedCount15m || 0}/{edm.rateLimit?.recentRateLimitedCount60m || 0}
-                    {edm.rateLimit?.throttleRequest && (
-                      <>
-                        {' '}• pending throttle: factor {edm.rateLimit.throttleRequest.factor || '—'} • sleep {typeof edm.rateLimit.throttleRequest.desiredLoopSleepMs==='number' ? `${Math.round(edm.rateLimit.throttleRequest.desiredLoopSleepMs/1000)}s` : '—'} • by {edm.rateLimit.throttleRequest.requestedBy || '—'}
-                      </>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <button
-                      disabled={edmBusy}
-                      onClick={async ()=>{
-                        try {
-                          setEdmBusy(true); setEdmMsg('');
-                          const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', factor: 2, reason:'EDMtrain backoff x2' }) });
-                          const j = await r.json();
-                          if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle failed');
-                          setEdmMsg('EDMtrain throttle x2 requested');
-                          await loadData();
-                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
-                      }}
-                      className="px-2 py-1 rounded text-xs"
-                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
-                    >Backoff x2</button>
-                    <button
-                      disabled={edmBusy}
-                      onClick={async ()=>{
-                        try {
-                          setEdmBusy(true); setEdmMsg('');
-                          const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', factor: 4, reason:'EDMtrain backoff x4' }) });
-                          const j = await r.json();
-                          if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle failed');
-                          setEdmMsg('EDMtrain throttle x4 requested');
-                          await loadData();
-                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
-                      }}
-                      className="px-2 py-1 rounded text-xs"
-                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
-                    >Backoff x4</button>
-                    <button
-                      disabled={edmBusy}
-                      onClick={async ()=>{
-                        try {
-                          setEdmBusy(true); setEdmMsg('');
-                          const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', factor: 1, desiredLoopSleepMs: 0, reason:'EDMtrain resume normal' }) });
-                          const j = await r.json();
-                          if (!r.ok || !j.ok) throw new Error(j.error || 'Resume failed');
-                          setEdmMsg('EDMtrain resume requested');
-                          await loadData();
-                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
-                      }}
-                      className="px-2 py-1 rounded text-xs"
-                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
-                    >Resume</button>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs" style={{color:'#9CA3AF'}}>Allocation policy:</label>
-                    <select
-                      disabled={edmBusy}
-                      onChange={async (e)=>{
-                        const policy = e.target.value;
-                        try {
-                          setEdmBusy(true); setEdmMsg('');
-                          const r = await fetch('/api/admin/source-allocation', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', policy }) });
-                          const j = await r.json();
-                          if (!r.ok || !j.ok) throw new Error(j.error || 'Allocation update failed');
-                          setEdmMsg(`EDMtrain allocation set: ${policy}`);
-                          await loadData();
-                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
-                      }}
-                      defaultValue={edm.allocationPlan?.policy || 'proportional-by-edm'}
-                      className="px-2 py-1 rounded text-xs"
-                      style={{background:'#101522', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}}
-                    >
-                      <option value="proportional-by-edm">proportional-by-edm</option>
-                      <option value="proportional-by-total">proportional-by-total</option>
-                    </select>
-                    {edmMsg && <div className="text-xs" style={{color:'#7a8aa0'}}>{edmMsg}</div>}
-                  </div>
-                </section>
-              );
-            })()}
           {/* Expandable per-city detail under Worker Status */}
           {cityDetailOpen && cityProgress && Array.isArray(cityProgress.cities) && (
             <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
