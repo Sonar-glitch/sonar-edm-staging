@@ -16,6 +16,40 @@ const TICKETMASTER_API_KEY = process.env.TICKETMASTER_API_KEY;
 const MONGODB_URI = process.env.MONGODB_URI;
 const BASE_URL = "https://app.ticketmaster.com/discovery/v2/events.json";
 
+// Heartbeat utility
+async function upsertHeartbeat(payload = {}) {
+    try {
+        const col = mongoose.connection.db.collection('worker_status');
+        await col.updateOne(
+            { worker: 'ticketmaster-population' },
+            { $set: { 
+                worker: 'ticketmaster-population',
+                updatedAt: new Date(),
+                dbName: process.env.MONGODB_DB || 'sonar',
+                pid: process.pid,
+                ...payload
+            } },
+            { upsert: true }
+        );
+    } catch (e) {
+        console.error('⚠️ Heartbeat update failed:', e.message);
+    }
+}
+
+function classifyErrorMeta(err) {
+    const meta = { provider: 'ticketmaster', rateLimited: false };
+    if (!err) return { ...meta, errorType: 'unknown' };
+    const code = err.code || err?.response?.status;
+    if (err.response && err.response.status) {
+        if (err.response.status === 429) return { ...meta, errorType: 'rate_limit', rateLimited: true };
+        if (err.response.status >= 500) return { ...meta, errorType: 'provider' };
+        return { ...meta, errorType: 'provider' };
+    }
+    const netCodes = new Set(['ECONNABORTED','ENOTFOUND','ETIMEDOUT','EAI_AGAIN','ECONNRESET']);
+    if (netCodes.has(code)) return { ...meta, errorType: 'network' };
+    return { ...meta, errorType: 'unknown' };
+}
+
 // Database connection
 async function connectDB() {
     if (!MONGODB_URI) {
@@ -86,6 +120,7 @@ async function processQueue() {
     await connectDB();
     
     try {
+        await upsertHeartbeat({ status: 'starting' });
         // Clean up old requests
         await cleanupOldRequests();
         const queueStats = await getQueueStats();
@@ -96,6 +131,7 @@ async function processQueue() {
         
         if (pendingRequests.length === 0) {
             console.log("📭 No pending city requests to process");
+            await upsertHeartbeat({ status: 'idle', lastLoopDurationMs: 0 });
             return;
         }
         
@@ -107,12 +143,14 @@ async function processQueue() {
         let totalEvents = 0;
         let citiesProcessed = 0;
         
+        const loopStart = Date.now();
         for (const cityRequest of pendingRequests) {
             try {
                 console.log(`\n🔄 Processing: ${cityRequest.city}, ${cityRequest.country}`);
                 
                 // Mark as processing
                 markCityAsProcessing(cityRequest.city, cityRequest.country);
+                await upsertHeartbeat({ status: 'processing', lastCity: cityRequest.city, lastCitySuccess: null });
                 
                 // Fetch events for the city
                 const cityEvents = await fetchEventsForCity(
@@ -126,6 +164,7 @@ async function processQueue() {
                 
                 // Mark as completed
                 markCityAsCompleted(cityRequest.city, cityRequest.country, cityEvents.length);
+                await upsertHeartbeat({ lastCity: cityRequest.city, lastCitySuccess: true, lastCityFinishedAt: new Date() });
                 
                 totalEvents += cityEvents.length;
                 citiesProcessed++;
@@ -138,16 +177,20 @@ async function processQueue() {
                 
             } catch (error) {
                 console.error(`❌ Failed to process ${cityRequest.city}, ${cityRequest.country}:`, error.message);
-                markCityAsError(cityRequest.city, cityRequest.country, error.message);
+                const meta = classifyErrorMeta(error);
+                await upsertHeartbeat({ lastLoopError: String(error.message||error), crashed: false });
+                markCityAsError(cityRequest.city, cityRequest.country, error.message, meta);
             }
         }
         
         console.log(`\n🎯 QUEUE PROCESSING COMPLETED`);
         console.log(`📊 Total events processed: ${totalEvents}`);
         console.log(`🏙️ Cities processed: ${citiesProcessed}`);
+        await upsertHeartbeat({ status: 'completed', lastLoopDurationMs: Date.now() - loopStart });
         
     } catch (error) {
         console.error("🚨 Queue processor failed:", error);
+        await upsertHeartbeat({ crashed: true, crashMessage: String(error?.message||error) });
     } finally {
         await disconnectDB();
     }
@@ -184,12 +227,11 @@ async function fetchEventsForCity(city, countryCode, latitude, longitude) {
             try {
                 const transformedEvent = transformTicketmasterEvent(event, city, countryCode, latitude, longitude);
                 
-                // Save to MongoDB with createdAt only on insert, updatedAt always
-                const { createdAt, updatedAt, ...rest } = transformedEvent;
-                await UnifiedEvent.updateOne(
+                // Save to MongoDB
+                await UnifiedEvent.findOneAndUpdate(
                     { sourceId: transformedEvent.sourceId },
-                    { $set: { ...rest, updatedAt: new Date() }, $setOnInsert: { createdAt: createdAt || new Date() } },
-                    { upsert: true }
+                    transformedEvent,
+                    { upsert: true, new: true }
                 );
                 
                 transformedEvents.push(transformedEvent);
@@ -204,7 +246,7 @@ async function fetchEventsForCity(city, countryCode, latitude, longitude) {
         
     } catch (error) {
         console.error(`❌ Error fetching events for ${city}:`, error.message);
-        return [];
+        throw error;
     }
 }
 
