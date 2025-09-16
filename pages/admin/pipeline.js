@@ -270,10 +270,13 @@ export default function PipelineHealth() {
       )}
       {data && data.ok && (
         <div className="space-y-6">
-          {/* 1) Overview: last step first (combined readiness for frontend) */}
+          {/* Step 3 (top): Ready for score matching */}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <div className="flex items-center justify-between">
-              <h2 className="text-xl" style={{color:'#DADADA'}}>Pipeline Overview</h2>
+              <div>
+                <h2 className="text-xl" style={{color:'#DADADA'}}>Pipeline Overview</h2>
+                <div className="text-xs" style={{color:'#7a8aa0'}}>Step 3: Ready for scoring (combined)</div>
+              </div>
               <HealthBadge health={data.health} />
             </div>
             <div className="mt-1 text-sm" style={{color:'#9CA3AF'}}>
@@ -341,7 +344,9 @@ export default function PipelineHealth() {
             )}
           </section>
 
-          {/* 2) Per source: same KPIs + actions at same hierarchy level, includes mini worker + per-source actions */}
+          {/* Step 2: Per-source processing */}
+          <div className="text-xs -mb-2" style={{color:'#7a8aa0'}}>Step 2: Per-source processing</div>
+          {/* Per source: same KPIs + actions at same hierarchy level, includes mini worker + per-source actions */}
           {Array.isArray(data.sourceMonitoring) && data.sourceMonitoring.length > 0 && (
             <div className="space-y-4">
               {([...data.sourceMonitoring]
@@ -356,10 +361,10 @@ export default function PipelineHealth() {
             </div>
           )}
 
-          {/* 3) Worker Status: lower-level ingestion layer, collapsed by default */}
+          {/* Step 1: Ingestion & queues — lower-level, collapsed by default */}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <details>
-              <summary className="text-xl mb-2 cursor-pointer" style={{color:'#DADADA'}}>Worker Status (Combined)</summary>
+              <summary className="text-xl mb-2 cursor-pointer" style={{color:'#DADADA'}}>Step 1: Ingestion & queues — Worker Status (Combined)</summary>
             {data?.citySummary && (
               <div className="mb-3 text-sm" style={{color:'#9CA3AF'}}>
                 <div className="flex items-center gap-2">
@@ -546,7 +551,7 @@ export default function PipelineHealth() {
             </section>
           )}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Admin Actions</h2>
+            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Global Admin Actions</h2>
             <div className="flex items-center gap-2">
               <button
                 disabled={busy}
