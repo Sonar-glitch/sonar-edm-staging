@@ -39,6 +39,8 @@ export default function PipelineHealth() {
   const [cityDetailOpen, setCityDetailOpen] = useState(false);
   const [cityProgress, setCityProgress] = useState(null);
   const [throttleBusy, setThrottleBusy] = useState(false);
+  const [edmBusy, setEdmBusy] = useState(false);
+  const [edmMsg, setEdmMsg] = useState('');
 
   async function runLookup(e){
     e && e.preventDefault();
@@ -297,6 +299,101 @@ export default function PipelineHealth() {
               <div className="text-sm" style={{color:'#f59e0b'}}>No heartbeat found (dead). Start the worker or check logs.</div>
             )}
           </section>
+
+          {/* Minimal EDMtrain controls */}
+          {data?.sourceMonitoring && Array.isArray(data.sourceMonitoring) && (
+            (() => {
+              const edm = data.sourceMonitoring.find(s => (s.source||'').toLowerCase() === 'edmtrain');
+              if (!edm) return null;
+              return (
+                <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+                  <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>EDMtrain Controls</h2>
+                  <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
+                    Upcoming: {edm.totals?.totalUpcoming || 0} • EDM: {edm.totals?.edmUpcoming || 0} • Vibe ready: {edm.coverage?.vibeReadyPct || 0}% • Vibe best: {edm.coverage?.vibeBestPct || 0}%
+                  </div>
+                  <div className="text-xs mb-2" style={{color:'#8B93A6'}}>
+                    Rate limits (15m/60m): {edm.rateLimit?.recentRateLimitedCount15m || 0}/{edm.rateLimit?.recentRateLimitedCount60m || 0}
+                    {edm.rateLimit?.throttleRequest && (
+                      <>
+                        {' '}• pending throttle: factor {edm.rateLimit.throttleRequest.factor || '—'} • sleep {typeof edm.rateLimit.throttleRequest.desiredLoopSleepMs==='number' ? `${Math.round(edm.rateLimit.throttleRequest.desiredLoopSleepMs/1000)}s` : '—'} • by {edm.rateLimit.throttleRequest.requestedBy || '—'}
+                      </>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <button
+                      disabled={edmBusy}
+                      onClick={async ()=>{
+                        try {
+                          setEdmBusy(true); setEdmMsg('');
+                          const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', factor: 2, reason:'EDMtrain backoff x2' }) });
+                          const j = await r.json();
+                          if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle failed');
+                          setEdmMsg('EDMtrain throttle x2 requested');
+                          await loadData();
+                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
+                      }}
+                      className="px-2 py-1 rounded text-xs"
+                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                    >Backoff x2</button>
+                    <button
+                      disabled={edmBusy}
+                      onClick={async ()=>{
+                        try {
+                          setEdmBusy(true); setEdmMsg('');
+                          const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', factor: 4, reason:'EDMtrain backoff x4' }) });
+                          const j = await r.json();
+                          if (!r.ok || !j.ok) throw new Error(j.error || 'Throttle failed');
+                          setEdmMsg('EDMtrain throttle x4 requested');
+                          await loadData();
+                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
+                      }}
+                      className="px-2 py-1 rounded text-xs"
+                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                    >Backoff x4</button>
+                    <button
+                      disabled={edmBusy}
+                      onClick={async ()=>{
+                        try {
+                          setEdmBusy(true); setEdmMsg('');
+                          const r = await fetch('/api/admin/source-throttle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', factor: 1, desiredLoopSleepMs: 0, reason:'EDMtrain resume normal' }) });
+                          const j = await r.json();
+                          if (!r.ok || !j.ok) throw new Error(j.error || 'Resume failed');
+                          setEdmMsg('EDMtrain resume requested');
+                          await loadData();
+                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
+                      }}
+                      className="px-2 py-1 rounded text-xs"
+                      style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                    >Resume</button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs" style={{color:'#9CA3AF'}}>Allocation policy:</label>
+                    <select
+                      disabled={edmBusy}
+                      onChange={async (e)=>{
+                        const policy = e.target.value;
+                        try {
+                          setEdmBusy(true); setEdmMsg('');
+                          const r = await fetch('/api/admin/source-allocation', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source:'edmtrain', policy }) });
+                          const j = await r.json();
+                          if (!r.ok || !j.ok) throw new Error(j.error || 'Allocation update failed');
+                          setEdmMsg(`EDMtrain allocation set: ${policy}`);
+                          await loadData();
+                        } catch(e) { setEdmMsg(`Error: ${e.message}`); } finally { setEdmBusy(false); }
+                      }}
+                      defaultValue={edm.allocationPlan?.policy || 'proportional-by-edm'}
+                      className="px-2 py-1 rounded text-xs"
+                      style={{background:'#101522', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}}
+                    >
+                      <option value="proportional-by-edm">proportional-by-edm</option>
+                      <option value="proportional-by-total">proportional-by-total</option>
+                    </select>
+                    {edmMsg && <div className="text-xs" style={{color:'#7a8aa0'}}>{edmMsg}</div>}
+                  </div>
+                </section>
+              );
+            })()
+          )}
           {/* Expandable per-city detail under Worker Status */}
           {cityDetailOpen && cityProgress && Array.isArray(cityProgress.cities) && (
             <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
