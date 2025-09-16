@@ -209,7 +209,7 @@ export default async function handler(req, res) {
 
     // Per-city snapshot for monitoring summary
     let citySummary = { totalTracked: 0, ok: 0, pending: 0, processing: 0, completed: 0, error: 0, stalled: 0, backlog: 0, unknown: 0, topErrorReasons: [] };
-    let errorInsights = { totalErrorCities: 0, categories: [], transientCount: 0, permanentCount: 0, canAutoResolve: false };
+  let errorInsights = { totalErrorCities: 0, categories: [], transientCount: 0, permanentCount: 0, canAutoResolve: false };
     try {
       const now = new Date();
       const eventsAgg = await eventsCol.aggregate([
@@ -253,7 +253,8 @@ export default async function handler(req, res) {
         return { category: 'unknown', transient: false };
       };
 
-      const errorRecs = qrecs.filter(q => (q.status === 'error') && q.errorMessage);
+      // classify ALL records that currently have an error message (even if status wasn't flipped to 'error')
+      const errorRecs = qrecs.filter(q => q.errorMessage);
       const catFreq = {};
       let transientCount = 0, permanentCount = 0;
       for (const r of errorRecs) {
@@ -274,17 +275,25 @@ export default async function handler(req, res) {
     const health = (() => {
       const green = '#22c55e', orange = '#f59e0b', red = '#ef4444';
       const { error = 0, stalled = 0, backlog = 0, pending = 0, totalTracked = 0 } = citySummary || {};
-      if ((error > 0) || (stalled > 0)) {
+      const rateLimitedCount = (errorInsights?.categories || []).find(c=>c.category==='rate_limited')?.count || 0;
+      const hasPermanent = (errorInsights?.permanentCount || 0) > 0;
+      const hasTransient = (errorInsights?.transientCount || 0) > 0;
+
+      if ((error > 0) || (stalled > 0) || hasPermanent) {
         const reason = [
           error > 0 ? `${error} error${error!==1?'s':''}` : null,
           stalled > 0 ? `${stalled} stalled` : null,
+          hasPermanent ? `${errorInsights.permanentCount} permanent error${errorInsights.permanentCount!==1?'s':''}` : null,
+          rateLimitedCount ? `${rateLimitedCount} rate-limited` : null,
         ].filter(Boolean).join(' • ');
         return { status: 'Critical', color: red, reason };
       }
-      if ((backlog > 5) || (pending > Math.max(2, Math.ceil(totalTracked * 0.2)))) {
+      if ((backlog > 5) || (pending > Math.max(2, Math.ceil(totalTracked * 0.2))) || hasTransient) {
         const reason = [
           backlog > 5 ? `${backlog} backlog` : null,
           pending > 0 ? `${pending} pending` : null,
+          hasTransient ? `${errorInsights.transientCount} transient error${errorInsights.transientCount!==1?'s':''}` : null,
+          rateLimitedCount ? `${rateLimitedCount} rate-limited` : null,
         ].filter(Boolean).join(' • ');
         return { status: 'Degraded', color: orange, reason };
       }

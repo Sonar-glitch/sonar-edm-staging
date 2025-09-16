@@ -155,13 +155,17 @@ export default function PipelineHealth() {
                     Tracked cities: {data.citySummary.totalTracked} • pending: {data.citySummary.pending || 0} • processing: {data.citySummary.processing || 0} • completed: {data.citySummary.completed || 0} • errors: {data.citySummary.error || 0}
                   </span>
                 </div>
+                {data?.health?.reason && (
+                  <div className="mt-1">Reason: {data.health.reason}</div>
+                )}
                 <div>Backlog: {data.citySummary.backlog || 0} • Stalled: {data.citySummary.stalled || 0}</div>
                 {Array.isArray(data.citySummary.topErrorReasons) && data.citySummary.topErrorReasons.length > 0 && (
                   <div>Top error reasons: {data.citySummary.topErrorReasons.map(x=>`${x.reason} (${x.count})`).join(' • ')}</div>
                 )}
-                {data?.errorInsights?.canAutoResolve && (
+                {(data?.errorInsights?.transientCount > 0 || data?.errorInsights?.permanentCount > 0) && (
                   <div className="mt-2 flex items-center gap-2">
-                    <button
+                    {data?.errorInsights?.canAutoResolve && (
+                      <button
                       disabled={busy}
                       onClick={async ()=>{
                         try {
@@ -176,6 +180,7 @@ export default function PipelineHealth() {
                       className="px-2 py-1 rounded text-xs"
                       style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
                     >Auto-resolve transient errors</button>
+                    )}
                     <span className="text-xs" style={{color:'#7a8aa0'}}>
                       {data.errorInsights.transientCount || 0} transient • {data.errorInsights.permanentCount || 0} permanent
                     </span>
