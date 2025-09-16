@@ -41,6 +41,9 @@ export default function PipelineHealth() {
   const [lookupResults, setLookupResults] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupErr, setLookupErr] = useState(null);
+  const [manualArtists, setManualArtists] = useState('');
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualResult, setManualResult] = useState(null);
 
   async function runLookup(e){
     e && e.preventDefault();
@@ -305,6 +308,42 @@ export default function PipelineHealth() {
                 </label>
               </div>
               <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: normalizedGenres%, EDM share%</div>
+
+              {/* Targeted Artist Enrichment */}
+              <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
+                <div>
+                  <label className="text-xs block mb-1" style={{color:'#9CA3AF'}}>Targeted artist enrichment (comma or newline separated)</label>
+                  <textarea value={manualArtists} onChange={e=>setManualArtists(e.target.value)} rows={3} placeholder="e.g. Mathame, Miss Monique" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                </div>
+                <div className="flex items-start gap-2 mt-1">
+                  <button
+                    disabled={manualBusy || !manualArtists.trim()}
+                    onClick={async ()=>{
+                      try {
+                        setManualBusy(true); setActionMsg(''); setManualResult(null);
+                        const r = await fetch('/api/admin/enrich-artist', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ names: manualArtists }) });
+                        const j = await r.json();
+                        if (!r.ok || !j.ok) throw new Error(j.error || 'Enrich failed');
+                        setManualResult(j);
+                        setActionMsg(`Enriched ${j.enriched}, notFound ${j.notFound}, seeded ${j.seeded}`);
+                        await loadData();
+                      } catch (e) {
+                        setActionMsg(`Error: ${e.message}`);
+                      } finally { setManualBusy(false); }
+                    }}
+                    className="px-3 py-2 rounded-md text-sm"
+                    style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+                  >
+                    {manualBusy ? 'Enriching…' : 'Enrich Artists Now'}
+                  </button>
+                  <div className="text-[10px]" style={{color:'#8B93A6'}}>Seeds missing artists and enriches from Spotify</div>
+                </div>
+              </div>
+              {manualResult && manualResult.results && (
+                <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                  {manualResult.results.slice(0,5).map((r,i)=>`• ${r.name}: ${r.found? 'ok' : 'not found'}`).join(' ')}{manualResult.results.length>5? ' …' : ''}
+                </div>
+              )}
 
               {/* Artist-Genre Coverage Audit */}
               <div className="flex items-center gap-2">
