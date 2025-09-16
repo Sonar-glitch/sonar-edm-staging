@@ -585,16 +585,21 @@ export default async function handler(req, res) {
       return { status: 'Healthy', color: green, reason: 'All good' };
     })();
 
-    // Global totals
+    // Global totals (active sources are those with events); also track integrated sources (from sourceMonitoring)
     const totals = sources.reduce((acc, s) => {
       acc.totalUpcoming += s.totalUpcoming;
       acc.added24h += s.added24h;
       return acc;
     }, { totalUpcoming: 0, added24h: 0, sources: sources.length });
+    try {
+      if (Array.isArray(sourceMonitoring)) {
+        totals.integratedSources = sourceMonitoring.length;
+      }
+    } catch {}
 
     // Readiness gap KPIs (overall, bySource, perSourceCities)
-    const overallVibeReady = sources.reduce((acc, s) => acc + (s.withVibeReady || 0), 0);
-    const overallVibeBest = sources.reduce((acc, s) => acc + (s.withVibeBest || 0), 0);
+  const overallVibeReady = sources.reduce((acc, s) => acc + (s.withVibeReady || 0), 0);
+  const overallVibeBest = sources.reduce((acc, s) => acc + (s.withVibeBest || 0), 0);
     const gapCount = Math.max(0, totals.totalUpcoming - overallVibeReady);
     const gapPct = totals.totalUpcoming ? Math.round((gapCount / totals.totalUpcoming) * 100) : 0;
     const bySourceGap = sources.map(s => ({
@@ -619,6 +624,31 @@ export default async function handler(req, res) {
       overall: { totalUpcoming: totals.totalUpcoming, vibeReady: overallVibeReady, vibeBest: overallVibeBest, gapCount, gapPct },
       bySource: bySourceGap,
       perSourceCities: perSourceCitiesGap,
+    };
+
+    // Collections KPIs (combined across all sources) for Overview
+    const withNormalizedGenresSum = sources.reduce((a,s)=> a + (s.withNormalizedGenres || 0), 0);
+    const withAudioProfileSum = sources.reduce((a,s)=> a + (s.withAudioProfile || 0), 0);
+    const withArtistsSum = sources.reduce((a,s)=> a + (s.withArtists || 0), 0);
+    const edmUpcomingSum = sources.reduce((a,s)=> a + (s.edmUpcoming || 0), 0);
+    const collectionsCombined = {
+      totals: {
+        totalUpcoming: totals.totalUpcoming,
+        edmUpcoming: edmUpcomingSum,
+        withNormalizedGenres: withNormalizedGenresSum,
+        withAudioProfile: withAudioProfileSum,
+        withArtists: withArtistsSum,
+        withVibeReady: overallVibeReady,
+        withVibeBest: overallVibeBest,
+      },
+      coverage: {
+        normalizedGenresPct: totals.totalUpcoming ? Math.round((withNormalizedGenresSum / totals.totalUpcoming) * 100) : 0,
+        audioProfilePct: totals.totalUpcoming ? Math.round((withAudioProfileSum / totals.totalUpcoming) * 100) : 0,
+        artistsPct: totals.totalUpcoming ? Math.round((withArtistsSum / totals.totalUpcoming) * 100) : 0,
+        vibeReadyPct: totals.totalUpcoming ? Math.round((overallVibeReady / totals.totalUpcoming) * 100) : 0,
+        vibeBestPct: totals.totalUpcoming ? Math.round((overallVibeBest / totals.totalUpcoming) * 100) : 0,
+      },
+      edmSharePct: totals.totalUpcoming ? Math.round((edmUpcomingSum / totals.totalUpcoming) * 100) : 0,
     };
 
     // Fair quota plan: distribute safe RPM across sources and cities by EDM/total weights
@@ -732,6 +762,7 @@ export default async function handler(req, res) {
       rateLimit,
       sourceMonitoring,
       gapKpis,
+      collectionsCombined,
       quotaPlan,
       profiles,
       artistCoverage,

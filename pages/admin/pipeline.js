@@ -270,14 +270,14 @@ export default function PipelineHealth() {
       )}
       {data && data.ok && (
         <div className="space-y-6">
-          {/* 1) Overview: last step first (vibe readiness for frontend) */}
+          {/* 1) Overview: last step first (combined readiness for frontend) */}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <div className="flex items-center justify-between">
               <h2 className="text-xl" style={{color:'#DADADA'}}>Pipeline Overview</h2>
               <HealthBadge health={data.health} />
             </div>
             <div className="mt-1 text-sm" style={{color:'#9CA3AF'}}>
-              Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources: {data.totals.sources}
+              Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources (active/integrated): {data.totals.sources}/{data.totals.integratedSources || data.totals.sources}
             </div>
             {data?.gapKpis?.overall && (
               <div className="mt-2 text-sm" style={{color:'#9CA3AF'}}>
@@ -285,52 +285,41 @@ export default function PipelineHealth() {
                 {data?.health?.reason && <span> • Reason: {data.health.reason}</span>}
               </div>
             )}
-            {/* Collections KPIs were moved up for combined view */}
-            <div className="mt-3 text-xs" style={{color:'#8B93A6'}}>
-              Collections KPIs (combined):
-            </div>
-            <div className="grid grid-cols-1 gap-3 mt-1">
-              {data.sources.map(src => (
-                <div key={src.source} className="rounded-md p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="text-base font-semibold" style={{color:'#DADADA'}}>{src.source}</div>
-                    <div className="text-xs" style={{color:'#9CA3AF'}}>upcoming {src.totalUpcoming} • +{src.added24h} (24h)</div>
-                  </div>
-                  <div className="grid grid-cols-6 gap-3">
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
-                      <Bar pct={src.coverage.normalizedGenresPct} color="#00FFFF" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withNormalizedGenres}/{src.totalUpcoming} ({src.coverage.normalizedGenresPct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>audioProfile</div>
-                      <Bar pct={src.coverage.audioProfilePct} color="#9bd3ff" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withAudioProfile}/{src.totalUpcoming} ({src.coverage.audioProfilePct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>artists</div>
-                      <Bar pct={src.coverage.artistsPct} color="#7affb3" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withArtists}/{src.totalUpcoming} ({src.coverage.artistsPct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
-                      <Bar pct={src.edmSharePct} color="#ff00cc" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.edmSharePct}% of upcoming{typeof src.edmShareWithinNGPct === 'number' ? ` • ${src.edmShareWithinNGPct}% within NG` : ''}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
-                      <Bar pct={src.coverage.vibeReadyPct} color="#fcbf49" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeReady}/{src.totalUpcoming} ({src.coverage.vibeReadyPct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
-                      <Bar pct={src.coverage.vibeBestPct} color="#ffd166" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeBest}/{src.totalUpcoming} ({src.coverage.vibeBestPct}%)</div>
-                    </div>
-                  </div>
+            {/* Combined Collections KPIs */}
+            {data.collectionsCombined && (
+              <div className="grid grid-cols-6 gap-3 mt-3 p-3 rounded-md" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
+                  <Bar pct={data.collectionsCombined.coverage.normalizedGenresPct} color="#00FFFF" />
+                  <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withNormalizedGenres}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.normalizedGenresPct}%)</div>
                 </div>
-              ))}
-            </div>
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>audioProfile</div>
+                  <Bar pct={data.collectionsCombined.coverage.audioProfilePct} color="#9bd3ff" />
+                  <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withAudioProfile}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.audioProfilePct}%)</div>
+                </div>
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>artists</div>
+                  <Bar pct={data.collectionsCombined.coverage.artistsPct} color="#7affb3" />
+                  <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withArtists}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.artistsPct}%)</div>
+                </div>
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
+                  <Bar pct={data.collectionsCombined.edmSharePct} color="#ff00cc" />
+                  <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.edmSharePct}% of upcoming</div>
+                </div>
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
+                  <Bar pct={data.collectionsCombined.coverage.vibeReadyPct} color="#fcbf49" />
+                  <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withVibeReady}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.vibeReadyPct}%)</div>
+                </div>
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
+                  <Bar pct={data.collectionsCombined.coverage.vibeBestPct} color="#ffd166" />
+                  <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withVibeBest}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.vibeBestPct}%)</div>
+                </div>
+              </div>
+            )}
             {data?.quotaPlan && (
               <details className="mt-2">
                 <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Quota plan (fair allocation)</summary>
@@ -367,9 +356,10 @@ export default function PipelineHealth() {
             </div>
           )}
 
-          {/* 3) Worker Status: ingestion layer after source drill-down */}
+          {/* 3) Worker Status: lower-level ingestion layer, collapsed by default */}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status (Combined)</h2>
+            <details>
+              <summary className="text-xl mb-2 cursor-pointer" style={{color:'#DADADA'}}>Worker Status (Combined)</summary>
             {data?.citySummary && (
               <div className="mb-3 text-sm" style={{color:'#9CA3AF'}}>
                 <div className="flex items-center gap-2">
@@ -515,6 +505,7 @@ export default function PipelineHealth() {
             {worker && worker.ok && worker.found === false && (
               <div className="text-sm" style={{color:'#f59e0b'}}>No heartbeat found (dead). Start the worker or check logs.</div>
             )}
+            </details>
           </section>
           {/* Expandable per-city detail under Worker Status */}
           {cityDetailOpen && cityProgress && Array.isArray(cityProgress.cities) && (
@@ -678,81 +669,7 @@ export default function PipelineHealth() {
               {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
             </div>
           </section>
-          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Collections KPIs</h2>
-            <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
-              Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources: {data.totals.sources}
-            </div>
-            <div className="grid grid-cols-1 gap-3">
-              {data.sources.map(src => (
-                <div key={src.source} className="rounded-md p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="text-base font-semibold" style={{color:'#DADADA'}}>{src.source}</div>
-                    <div className="text-xs" style={{color:'#9CA3AF'}}>upcoming {src.totalUpcoming} • +{src.added24h} (24h)</div>
-                  </div>
-                  <div className="grid grid-cols-6 gap-3">
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>normalizedGenres</div>
-                      <Bar pct={src.coverage.normalizedGenresPct} color="#00FFFF" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withNormalizedGenres}/{src.totalUpcoming} ({src.coverage.normalizedGenresPct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>audioProfile</div>
-                      <Bar pct={src.coverage.audioProfilePct} color="#9bd3ff" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withAudioProfile}/{src.totalUpcoming} ({src.coverage.audioProfilePct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>artists</div>
-                      <Bar pct={src.coverage.artistsPct} color="#7affb3" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withArtists}/{src.totalUpcoming} ({src.coverage.artistsPct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
-                      <Bar pct={src.edmSharePct} color="#ff00cc" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.edmSharePct}% of upcoming{typeof src.edmShareWithinNGPct === 'number' ? ` • ${src.edmShareWithinNGPct}% within NG` : ''}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
-                      <Bar pct={src.coverage.vibeReadyPct} color="#fcbf49" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeReady}/{src.totalUpcoming} ({src.coverage.vibeReadyPct}%)</div>
-                    </div>
-                    <div>
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
-                      <Bar pct={src.coverage.vibeBestPct} color="#ffd166" />
-                      <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{src.withVibeBest}/{src.totalUpcoming} ({src.coverage.vibeBestPct}%)</div>
-                    </div>
-                  </div>
-                  {Array.isArray(src.trend7d) && src.trend7d.length > 0 && (
-                    <div className="mt-3">
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>7-day adds</div>
-                      <div className="flex items-end gap-1" style={{height:40}}>
-                        {src.trend7d.map((d, i) => {
-                          const max = Math.max(...src.trend7d.map(x=>x.count)) || 1;
-                          const h = Math.round((d.count / max) * 40);
-                          return <div key={i} title={`${d.day}: ${d.count}`} style={{width:10, height:h, background:'#00FFFF', opacity:0.6}} />;
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  {Array.isArray(src.trend30d) && src.trend30d.length > 0 && (
-                    <div className="mt-2">
-                      <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>30-day adds</div>
-                      <div className="flex items-end gap-0.5" style={{height:36}}>
-                        {src.trend30d.map((d, i) => {
-                          const max = Math.max(...src.trend30d.map(x=>x.count)) || 1;
-                          const h = Math.round((d.count / max) * 36);
-                          return <div key={i} title={`${d.day}: ${d.count}`} style={{width:6, height:h, background:'#9bd3ff', opacity:0.5}} />;
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  <div className="mt-2 text-xs" style={{color:'#7a8aa0'}}>
-                    Last event date: {src.lastEventDate ? new Date(src.lastEventDate).toLocaleString() : '—'} • Last updated: {src.lastUpdatedAt ? new Date(src.lastUpdatedAt).toLocaleString() : '—'} ({formatAgo(src.lastUpdatedAt)})
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+          {/* Removed duplicate Collections KPIs to avoid hierarchy confusion */}
 
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h3 className="text-lg mb-2" style={{color:'#DADADA'}}>URL / Title Checker</h3>
