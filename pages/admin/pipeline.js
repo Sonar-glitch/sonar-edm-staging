@@ -249,7 +249,7 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Re-enqueue Recent Errors'}
               </button>
-              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: total upcoming, freshness</div>
+              {/* explanation moved to hover to save space */}
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -274,6 +274,7 @@ export default function PipelineHealth() {
               {/* NG Backfill with controls */}
               <div className="flex items-center gap-2">
                 <button
+                  title="Requeue all cities with backoff; KPIs: total upcoming, added (24h)"
                   disabled={busy}
                   onClick={async ()=>{
                     try {
@@ -307,7 +308,7 @@ export default function PipelineHealth() {
                   <input type="checkbox" checked={ngDryRun} onChange={e=>setNgDryRun(e.target.checked)} className="mr-1" /> dry-run
                 </label>
               </div>
-              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: normalizedGenres%, EDM share%</div>
+              {/* explanation moved to hover to save space */}
 
               {/* Targeted Artist Enrichment */}
               <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
@@ -317,6 +318,7 @@ export default function PipelineHealth() {
                 </div>
                 <div className="flex items-center gap-2 mt-1">
                   <button
+                    title="Seeds missing artists and enriches from Spotify"
                     disabled={manualBusy || !manualArtists.trim()}
                     onClick={async ()=>{
                       try {
@@ -373,7 +375,7 @@ export default function PipelineHealth() {
                   <input type="number" value={coverageDays} onChange={e=>setCoverageDays(Number(e.target.value))} className="ml-1 px-1 py-0.5 rounded" style={{width:90, background:'#0f1420', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}} />
                 </label>
               </div>
-              <div className="text-[10px]" style={{color:'#8B93A6'}}>KPIs: informs normalizedGenres%, EDM share%</div>
+              {/* explanation moved to hover to save space */}
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -562,6 +564,22 @@ export default function PipelineHealth() {
                   {lookupResults && <div className="text-xs" style={{color:'#7a8aa0'}}>{lookupResults.count} result(s)</div>}
                 </div>
               </form>
+              {/* Show parsed link summary if present */}
+              {lookupResults && lookupResults.parsed && (
+                <div className="mt-3 p-2 rounded" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.2)'}}>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Link parse</div>
+                  <div className="text-xs" style={{color:'#8B93A6'}}>
+                    {lookupResults.parsed.title ? (<div>Title: {lookupResults.parsed.title}</div>) : null}
+                    {Array.isArray(lookupResults.parsed.artistNames) && lookupResults.parsed.artistNames.length ? (
+                      <div>Artists: {lookupResults.parsed.artistNames.join(', ')}</div>
+                    ) : null}
+                    {(lookupResults.parsed.city || lookupResults.parsed.venueName) ? (
+                      <div>Venue/City: {lookupResults.parsed.venueName || '—'} {lookupResults.parsed.city ? `• ${lookupResults.parsed.city}` : ''}</div>
+                    ) : null}
+                    {lookupResults.parsed.date ? (<div>Date: {new Date(lookupResults.parsed.date).toLocaleString()}</div>) : null}
+                  </div>
+                </div>
+              )}
               {lookupResults && Array.isArray(lookupResults.results) && (
                 <div className="mt-3 space-y-2">
                   {lookupResults.results.map((r,i)=>(
