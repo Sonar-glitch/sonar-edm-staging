@@ -219,11 +219,19 @@ export default function PipelineHealth() {
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="text-sm font-semibold" style={{color:'#E6E6E6'}}>{c.city}</div>
-                        <div className="text-xs" style={{color:'#9CA3AF'}}>{c.upcomingEvents} upcoming • status: {c.queueStatus} {typeof c.hoursSinceRequest==='number' ? `• ${c.hoursSinceRequest}h` : ''} {typeof c.lastCompletedHoursAgo==='number' ? `• last completed ${c.lastCompletedHoursAgo}h ago` : ''}</div>
+                        <div className="text-xs" style={{color:'#9CA3AF'}}>{c.upcomingEvents} upcoming • status: {c.queueStatus} {typeof c.hoursSinceRequest==='number' ? `• ${c.hoursSinceRequest}h` : ''} {typeof c.lastCompletedHoursAgo==='number' ? `• last completed ${c.lastCompletedHoursAgo}h ago` : ''} {typeof c.recencyHoursAgo==='number' ? `• last upsert ${c.recencyHoursAgo}h ago` : ''}</div>
                         {c.errorMessage && <div className="text-xs" style={{color:'#d39292'}}>error: {c.errorMessage}</div>}
                         {/* Auto suggestions */}
                         <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
-                          {c.errorMessage ? 'Suggestion: Retry city; check provider & credentials.' : (c.queueStatus==='pending' ? (c.hoursSinceRequest>6 ? 'Suggestion: Likely stalled — re-enqueue with higher priority.' : 'Suggestion: In backlog — monitor or bump priority.') : 'Suggestion: Looks OK.')}
+                          {c.errorMessage
+                            ? 'Suggestion: Retry city; check provider & credentials.'
+                            : (
+                                c.queueStatus==='pending' ? (c.hoursSinceRequest>6 ? 'Suggestion: Likely stalled — re-enqueue with higher priority.' : 'Suggestion: In backlog — monitor or bump priority.') :
+                                c.queueStatus==='healthy' ? 'Suggestion: Up to date.' :
+                                c.queueStatus==='stale' ? 'Suggestion: Stale — consider re-enqueue if needed.' :
+                                c.queueStatus==='stalled?' ? 'Suggestion: Possibly stalled — re-enqueue.' :
+                                'Suggestion: Looks OK.'
+                              )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -440,44 +448,7 @@ export default function PipelineHealth() {
           </section>
 
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Ingestion Queue</h2>
-            <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
-              {Object.entries(data.queue.countsByStatus || {}).map(([k,v]) => (
-                <span key={k} className="mr-3">{k}: {v}</span>
-              ))}
-            </div>
-            {Array.isArray(data.queue.recentErrors) && data.queue.recentErrors.length > 0 && (
-              <div className="mt-2">
-                <div className="text-sm mb-1" style={{color:'#d39292'}}>Recent errors</div>
-                <div className="space-y-2">
-                  {data.queue.recentErrors.map((e,i) => (
-                    <div key={i} className="rounded p-2" style={{background:'#140c0c', border:'1px solid rgba(255,0,0,0.2)'}}>
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="text-xs" style={{color:'#E6E6E6'}}>{e.city}, {e.country} • prio {e.priority}</div>
-                          <div className="text-xs" style={{color:'#9CA3AF'}}>{e.errorMessage || 'Unknown error'}</div>
-                          <div className="text-xs" style={{color:'#7a8aa0'}}>Updated: {e.updatedAt ? new Date(e.updatedAt).toLocaleString() : '—'}</div>
-                        </div>
-                        <button
-                          onClick={async ()=>{
-                            try {
-                              await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: e.city, country: e.country, priority: Math.max(50, (e.priority||90)) }) });
-                              location.reload();
-                            } catch (err) {}
-                          }}
-                          className="px-2 py-1 rounded text-xs"
-                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
-                        >
-                          Re-enqueue
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="mt-6 pt-4 border-t" style={{borderColor:'rgba(0,255,255,0.15)'}}>
-              <h3 className="text-lg mb-2" style={{color:'#DADADA'}}>URL / Title Checker</h3>
+            <h3 className="text-lg mb-2" style={{color:'#DADADA'}}>URL / Title Checker</h3>
               <form onSubmit={runLookup} className="space-y-2">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                   <input value={lookupUrl} onChange={e=>setLookupUrl(e.target.value)} placeholder="Event URL" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
@@ -523,7 +494,6 @@ export default function PipelineHealth() {
                   ))}
                 </div>
               )}
-            </div>
           </section>
 
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>

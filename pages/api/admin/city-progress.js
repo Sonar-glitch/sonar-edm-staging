@@ -13,15 +13,19 @@ export default async function handler(req, res) {
 		const cityRequests = db.collection('cityRequests');
 		const now = new Date();
 
-		// Top cities with upcoming counts
+		// Top cities with upcoming counts + most recent upsert timestamp
 		const topCitiesAgg = await events.aggregate([
 			{ $match: { $or: [ { date: { $gte: now } }, { startUtc: { $gte: now } }, { startLocal: { $gte: now } } ] } },
-			{ $group: { _id: { city: '$venue.city' }, count: { $sum: 1 } } },
+			{ $project: {
+				city: '$venue.city',
+				ts: { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', { $ifNull: [ '$createdAt', null ] } ] } ] }
+			} },
+			{ $group: { _id: { city: '$city' }, count: { $sum: 1 }, lastUpsert: { $max: '$ts' } } },
 			{ $sort: { count: -1 } },
 			{ $limit: 50 }
 		]).toArray();
 
-		const cityNames = topCitiesAgg.map(c => c._id && c._id.city).filter(Boolean);
+	const cityNames = topCitiesAgg.map(c => c._id && c._id.city).filter(Boolean);
 
 		// Fetch queue records for these cities
 		const queueRecords = await cityRequests.find({ city: { $in: cityNames.map(n => n.toLowerCase()) } })
@@ -33,13 +37,24 @@ export default async function handler(req, res) {
 		const cities = topCitiesAgg.map(c => {
 			const name = c._id?.city || 'Unknown';
 			const q = queueByCity[name.toLowerCase()];
+			// derive a meaningful status if queue record is missing
+			const recencyHrs = hoursAgo(c.lastUpsert);
+			let derivedStatus = 'unknown';
+			if (q?.status) {
+				derivedStatus = q.status;
+			} else if (recencyHrs != null) {
+				if (recencyHrs <= 24) derivedStatus = 'healthy';
+				else if (recencyHrs <= 72) derivedStatus = 'stale';
+				else derivedStatus = 'stalled?';
+			}
 			return {
 				city: name,
 				upcomingEvents: c.count,
-				queueStatus: q?.status || 'n/a',
+				queueStatus: derivedStatus,
 				hoursSinceRequest: q ? hoursAgo(q.lastRequestedAt || q.requestedAt) : null,
 				lastCompletedHoursAgo: q?.completedAt ? hoursAgo(q.completedAt) : null,
-				errorMessage: q?.errorMessage || null
+				errorMessage: q?.errorMessage || null,
+				recencyHoursAgo: recencyHrs
 			};
 		});
 
