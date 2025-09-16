@@ -553,6 +553,32 @@ export default async function handler(req, res) {
           };
         }).sort((a,b)=> b.totals.totalUpcoming - a.totals.totalUpcoming);
 
+        // Add placeholder entries for sources that have an active heartbeat but currently no upcoming events
+        try {
+          const present = new Set(sourceMonitoring.map(x => x.source));
+          for (const src of Object.keys(heartbeatBySource || {})) {
+            const key = normalizeSourceName(src);
+            if (present.has(key)) continue;
+            const rl = { recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0 };
+            const thr = null;
+            sourceMonitoring.push({
+              source: key,
+              totals: { totalUpcoming: 0, edmUpcoming: 0 },
+              coverage: { normalizedGenresPct: 0, audioProfilePct: 0, vibeReadyPct: 0, vibeBestPct: 0 },
+              readinessGapPct: 0,
+              rateLimit: { ...rl, throttleRequest: thr },
+              allocationPlan: { policy: 'proportional-by-edm', totalWeight: 0, cities: [] },
+              worker: heartbeatBySource[key] || null,
+              cities: []
+            });
+          }
+          // Keep deterministic ordering: by totalUpcoming desc, then source name
+          sourceMonitoring.sort((a,b)=> {
+            if (b.totals.totalUpcoming !== a.totals.totalUpcoming) return b.totals.totalUpcoming - a.totals.totalUpcoming;
+            return String(a.source||'').localeCompare(String(b.source||''));
+          });
+        } catch {}
+
       } catch {}
     } catch {}
 
