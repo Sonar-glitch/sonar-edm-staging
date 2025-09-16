@@ -204,7 +204,7 @@ export default function UserProfileButton() {
             <div className="space-y-2">
               {isAdmin && (
                 <a href="/admin/submissions" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
-                  🛠️ Admin Control
+                  🛠️ Review Event Submissions
                 </a>
               )}
               <a href="/users/settings" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>

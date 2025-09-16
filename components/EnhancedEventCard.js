@@ -45,37 +45,12 @@ export default function EnhancedEventCard({ event }) {
     : (Number.isFinite(event?.matchScore) ? event.matchScore : 0);
   const normalized = base <= 1 && base >= 0 ? base * 100 : base; // handle 0-1 inputs
   const effectiveMatch = Number(Math.max(0, Math.min(100, Math.round(normalized * 10) / 10)));
-  // Determine IANA timezone from event fields (best-effort)
-  const resolveTimeZone = () => {
-    const tz = event.timeZone || event.timezone || event?.venue?.timezone || event?.venue?.timeZone;
-    if (tz) return tz;
-    const city = (typeof event.venue === 'object' ? event.venue?.city : event.city) || '';
-    const map = {
-      'toronto': 'America/Toronto',
-      'montreal': 'America/Toronto',
-      'ottawa': 'America/Toronto',
-      'vancouver': 'America/Vancouver',
-      'calgary': 'America/Edmonton',
-      'edmonton': 'America/Edmonton',
-      'winnipeg': 'America/Winnipeg',
-      'new york': 'America/New_York',
-      'los angeles': 'America/Los_Angeles',
-      'san francisco': 'America/Los_Angeles',
-      'chicago': 'America/Chicago',
-      'london': 'Europe/London'
-    };
-    const key = String(city).toLowerCase();
-    return map[key] || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  };
-
-  // Format date/time in event local time
-  const formatDateTime = (isoOrDate) => {
-    if (!isoOrDate) return { date: '', time: '' };
-    const tz = resolveTimeZone();
-    const d = new Date(isoOrDate);
-    const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }).format(d);
-    const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz }).format(d);
-    return { date, time };
+  // Format date to display as "Thu, May 1"
+  const formatDate = (dateString) => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    const options = { weekday: 'short', month: 'short', day: 'numeric' };
+    return date.toLocaleDateString('en-US', options);
   };
 
   // Extract venue type from event data
@@ -119,9 +94,8 @@ export default function EnhancedEventCard({ event }) {
     });
   };
 
-  // Choose best datetime source: startLocal > date > startUtc
-  const dtSource = event.startLocal || event.date || event.startUtc;
-  const { date: formattedDate, time: formattedTime } = formatDateTime(dtSource);
+  // Get formatted date
+  const formattedDate = formatDate(event.date);
   
   // Get venue type
   const venueType = getVenueType();
@@ -183,9 +157,9 @@ export default function EnhancedEventCard({ event }) {
         )}
         
         {/* Date and City row */}
-        <div className={styles.dateTag} title={dtSource}>
+        <div className={styles.dateTag} title={event.date}>
           <FaCalendarAlt className={styles.icon} />
-          <span>{formattedDate}{formattedTime ? `, ${formattedTime}` : ''}</span>
+          <span>{formattedDate}</span>
         </div>
         {city && (
           <div className={styles.cityTag}>

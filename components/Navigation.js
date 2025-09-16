@@ -4,9 +4,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useSession, signOut } from 'next-auth/react';
 import Image from 'next/image';
-import dynamic from 'next/dynamic';
-
-const AdminEnvBanner = dynamic(() => import('./AdminEnvBanner'), { ssr: false });
 
 const Navigation = () => {
   const router = useRouter();
@@ -32,12 +29,10 @@ const Navigation = () => {
   };
   
   return (
-    <>
-      {isAdmin && <AdminEnvBanner />}
-      <header className="p-4 flex justify-between items-center bg-black">
-        <div className="text-fuchsia-500 text-2xl font-bold">TIKO</div>
-
-        <nav className="flex items-center space-x-6">
+    <header className="p-4 flex justify-between items-center bg-black">
+      <div className="text-fuchsia-500 text-2xl font-bold">TIKO</div>
+      
+      <nav className="flex items-center space-x-6">
         <Link href="/dashboard" className={isActive('/dashboard')}>Dashboard</Link>
         <Link href="/users/music-taste" className={isActive('/users/music-taste')}>Music Taste</Link>
         <Link href="/events" className={isActive('/events')}>Events</Link>
@@ -88,9 +83,8 @@ const Navigation = () => {
               Sign In
             </Link>
         )}
-        </nav>
-      </header>
-    </>
+      </nav>
+    </header>
   );
 };
 

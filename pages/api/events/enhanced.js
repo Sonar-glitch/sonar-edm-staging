@@ -31,43 +31,12 @@ export function computeFallbackScore(event, userPrefs = {}) {
 }
 
 // --- Derived taste field helpers (per-event) ---
-async function deriveGenresFromArtists(db, ev) {
-  try {
-    const artists = Array.isArray(ev?.artists) ? ev.artists : [];
-    if (!artists.length) return [];
-    const names = artists.map(a => String(typeof a === 'object' ? (a?.name || a) : a)).filter(Boolean);
-    if (!names.length) return [];
-    const col = db.collection('artistGenres');
-    const ors = names.map(n => ({ $or: [ { name: n }, { artist: n }, { artistName: n } ] }));
-    const docs = await col.find({ $or: ors }).project({ genres: 1 }).limit(50).toArray();
-    const set = new Set();
-    docs.forEach(d => {
-      const gs = Array.isArray(d.genres) ? d.genres : (d.genres ? [d.genres] : []);
-      gs.forEach(g => { const s = String(g||'').trim().toLowerCase(); if (s) set.add(s); });
-    });
-    return Array.from(set);
-  } catch { return []; }
-}
-
 function deriveNormalizedGenres(ev) {
   try {
-    // 1) Trust precomputed normalizedGenres when present (ingestion or previous enhancement wrote it)
-    const pre = Array.isArray(ev?.normalizedGenres) ? ev.normalizedGenres : [];
-    if (pre.length) {
-      const seenPre = new Set();
-      const outPre = [];
-      pre.forEach(g => { const s = String(g||'').trim().toLowerCase(); if (s && !seenPre.has(s)) { seenPre.add(s); outPre.push(s); } });
-      return outPre;
-    }
-
-    // 2) Prefer music API derived dominantGenres when available
     const fromApi = ev?.musicApiData?.dominantGenres;
-    const list = Array.isArray(fromApi) && fromApi.length > 0 ? fromApi : [];
-
-    // IMPORTANT: Do not fall back to raw provider event.genres here.
-    // Provider tags (e.g., Ticketmaster/Ticketweb) are too generic and can pollute classification.
-    // If this returns [], the caller should attempt artistGenres-based fallback (server has DB access).
-
+    const list = Array.isArray(fromApi) && fromApi.length > 0
+      ? fromApi
+      : (Array.isArray(ev?.genres) ? ev.genres : []);
     const seen = new Set();
     const out = [];
     list.forEach(g => {
@@ -93,20 +62,6 @@ function deriveSeasonalVibes(ev) {
 }
 
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
-
-// Cosine similarity for {energy,danceability,valence,acousticness}
-function audioVectorSim(a = {}, b = {}) {
-  const keys = ['energy','danceability','valence','acousticness'];
-  let dot = 0, na = 0, nb = 0, count = 0;
-  for (const k of keys) {
-    const va = Number(a[k]); const vb = Number(b[k]);
-    if (Number.isFinite(va) && Number.isFinite(vb)) {
-      dot += va * vb; na += va * va; nb += vb * vb; count += 1;
-    }
-  }
-  if (count === 0 || na === 0 || nb === 0) return null;
-  return dot / Math.sqrt(na * nb);
-}
 
 function deriveSoundProfile(ev) {
   try {
@@ -196,10 +151,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
-  // Prefer normalized genres derived from enrichment/artistGenres only (never provider tags)
-  const genres = Array.isArray(event?.normalizedGenres) && event.normalizedGenres.length
-    ? event.normalizedGenres.map(String)
-    : (deriveNormalizedGenres(event) || []);
+  const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
@@ -241,13 +193,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   } catch {}
 
   if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
-  // Only count non-generic genres for boost; generics still inform EDM classification but not specificity
-  const genericGenres = ['edm','electronic','dance','dance/electronic','electronic dance music'];
-  const genresForBoost = genres.filter(g => {
-    const s = String(g).toLowerCase();
-    return !genericGenres.some(x => s.includes(x));
-  });
-  if (genresForBoost.length > 0) { const v = Math.min(15, genresForBoost.length * 3); score += v; breakdown.push(['genres', v]); }
+  if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
   if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
   // Bonus: overlap with user's top artists (from cached profile, if provided via userPrefs.topArtists)
   try {
@@ -257,7 +203,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     if (userTopArtists.length && artists.length) {
       const names = artists.map(a => (typeof a === 'object' ? (a.name || a) : a)).map(String).map(s => s.toLowerCase());
       const overlap = names.filter(n => userTopArtists.some(t => t === n || n.includes(t) || t.includes(n)));
-      if (overlap.length) { const v = Math.min(22, overlap.length * 7); score += v; breakdown.push(['artist-overlap', v]); }
+      if (overlap.length) { const v = Math.min(18, overlap.length * 6); score += v; breakdown.push(['artist-overlap', v]); }
     }
   } catch {}
   if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
@@ -304,12 +250,20 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     hardCap = Math.min(hardCap, 57); breakdown.push(['safety-cap-non-edm', 57]);
   }
 
-  // Timing removed from scoring per product decision
+  // Timing
+  const now = new Date();
+  const dt = event?.date ? new Date(event.date) : (event?.startUtc ? new Date(event.startUtc) : null);
+  if (dt && !isNaN(dt)) {
+    const days = Math.ceil((dt - now) / (1000*60*60*24));
+    if (days >= 0 && days <= 7) { score += 7; breakdown.push(['timing-0-7d', 7]); }
+    else if (days <= 30) { score += 4; breakdown.push(['timing-8-30d', 4]); }
+    else { score += 2; breakdown.push(['timing-30d+', 2]); }
+  }
 
   // Preferences influence (lightweight)
   if (preferredGenres.length > 0 && genres.length > 0) {
     const overlap = genres.map(g => g.toLowerCase()).filter(g => preferredGenres.includes(g));
-    if (overlap.length > 0) { const v = Math.min(12, overlap.length * 4); score += v; breakdown.push(['pref-genre-overlap', v]); }
+    if (overlap.length > 0) { const v = Math.min(10, overlap.length * 4); score += v; breakdown.push(['pref-genre-overlap', v]); }
   }
   const preferredVenues = Array.isArray(userPrefs?.preferredVenues) ? userPrefs.preferredVenues.map(String) : [];
   if (preferredVenues.length > 0 && venueName) {
@@ -326,29 +280,6 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
         score += v; breakdown.push(['recency-genre-boost', v]);
       }
     }
-  } catch {}
-
-  // Audio vector similarity (if both sides available). If missing on either side, omit and reweight remaining features implicitly.
-  try {
-    const userAudio = userPrefs?.audioProfile || userPrefs?.soundProfile || null;
-    const eventAudio = event?.musicApiData?.audioProfile || event?.soundProfile || null;
-    const sim = audioVectorSim(userAudio, eventAudio);
-    if (sim != null) {
-      // Map sim [0,1] to a boost range [0, 18]
-      const boost = Math.round(sim * 18);
-      score += boost; breakdown.push(['audio-similarity', boost]);
-    }
-  } catch {}
-
-  // If key features are missing, ensure we don't overweight sparse signals: softly normalize down if few signals present.
-  try {
-    let featureCount = 0;
-    if (genres.length) featureCount++;
-    if (artists.length) featureCount++;
-    const hasAudio = !!(event?.musicApiData?.audioProfile || event?.soundProfile);
-    const hasUserAudio = !!(userPrefs?.audioProfile || userPrefs?.soundProfile);
-    if (hasAudio && hasUserAudio) featureCount++;
-    if (featureCount <= 1 && score > 60) { const adj = -5; score += adj; breakdown.push(['sparse-safety', adj]); }
   } catch {}
 
   // Venue-type classification & user venue preferences
@@ -374,11 +305,6 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     const savedIds = Array.isArray(userPrefs?.savedEventIds) ? userPrefs.savedEventIds.map(String) : [];
     if (eventIdStr && savedIds.includes(eventIdStr)) { score += 15; breakdown.push(['saved-event', 15]); }
   } catch {}
-  // Interested event boost (lighter than saved)
-  try {
-    const interestedIds = Array.isArray(userPrefs?.interestedEventIds) ? userPrefs.interestedEventIds.map(String) : [];
-    if (eventIdStr && interestedIds.includes(eventIdStr)) { score += 8; breakdown.push(['interested-event', 8]); }
-  } catch {}
 
   // Final clamp with hardCap applied at the end
   const clamped = Math.max(10, Math.min(hardCap, Math.round(score)));
@@ -400,8 +326,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     breakdownSum,
     hardCap,
     classification: {
-    provider: (event?.source || event?.provider || null),
-    genres: Array.isArray(genres) ? genres : [],
+      provider: (event?.source || event?.provider || null),
+      genres: Array.isArray(event?.genres) ? event.genres : [],
       hasMusicHint,
       hasNonMusic,
       knownMusicProvider,
@@ -585,9 +511,6 @@ export default async function handler(req, res) {
             if (Array.isArray(cached.savedEventIds)) {
               userPrefs.savedEventIds = cached.savedEventIds.map(String);
             }
-            if (Array.isArray(cached.interestedEventIds)) {
-              userPrefs.interestedEventIds = cached.interestedEventIds.map(String);
-            }
             // venue type preferences snapshot
             if (!userPrefs.venueTypeWeights && cached.preferredVenueTypes) {
               const map = {}; cached.preferredVenueTypes.forEach(t => map[t] = 1.0);
@@ -595,12 +518,9 @@ export default async function handler(req, res) {
             }
           }
         } catch {}
-        // Saved/Interested events for boost
+        // Saved events for boost
         if (Array.isArray(profile?.savedEventIds)) {
           userPrefs.savedEventIds = profile.savedEventIds.map(String);
-        }
-        if (Array.isArray(profile?.interestedEventIds)) {
-          userPrefs.interestedEventIds = profile.interestedEventIds.map(String);
         }
         // Weekly deltas (7d liked tracks) to compute recent genre ups
         try {
@@ -636,7 +556,7 @@ export default async function handler(req, res) {
       userPrefs.venueTypeWeights = { edm_club: 1.0 };
       userPrefs.preferredVenueTypes = ['edm_club'];
     }
-  const withScores = await Promise.all(baseEvents.map(async ev => {
+  const withScores = baseEvents.map(ev => {
       // Always recompute details; ignore stale legacy personalizedScore in DB so new logic applies
       const legacy = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
       const details = computeFallbackScoreDetailed(ev, userPrefs);
@@ -647,10 +567,7 @@ export default async function handler(req, res) {
       const venueObj = typeof ev.venue === 'object' && ev.venue ? { ...ev.venue } : {};
       if (!venueObj.name && resolvedVenue) venueObj.name = resolvedVenue;
 
-      let normalizedGenres = deriveNormalizedGenres(ev);
-      if (!normalizedGenres.length) {
-        try { normalizedGenres = await deriveGenresFromArtists(db, ev); } catch {}
-      }
+      const normalizedGenres = deriveNormalizedGenres(ev);
       const seasonalVibes = deriveSeasonalVibes(ev);
       const soundProfile = deriveSoundProfile(ev);
       const vType = classifyVenueType(ev);
@@ -661,7 +578,7 @@ export default async function handler(req, res) {
         displayVenue: resolvedVenue || venueObj?.name || 'TBD',
         isSoldOut: detectSoldOut(ev),
         personalizedScore: fallback,
-  normalizedGenres,
+        normalizedGenres,
         seasonalVibes,
         soundProfile,
         venueType: vType.type,
@@ -672,7 +589,7 @@ export default async function handler(req, res) {
   _debugRawScore: details.rawScore,
   _debugBreakdownSum: details.breakdownSum
       };
-    }));
+    });
 
     // Inject synthetic Marsh sample for QA if requested and missing
     try {
@@ -749,11 +666,7 @@ export default async function handler(req, res) {
         }
       } catch {}
       if (minVibe > 0) {
-        filtered = filtered.filter(e => {
-          const scoreOk = (e.personalizedScore || 0) >= minVibe;
-          const isUser = String(e?.source || e?.provider || '').toLowerCase() === 'user';
-          return scoreOk || isUser;
-        });
+        filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
       }
       // Map legacy matchScore and sort
       filtered = filtered
@@ -1062,11 +975,7 @@ export default async function handler(req, res) {
       }
     } catch {}
     if (minVibe > 0) {
-      filtered = filtered.filter(e => {
-        const scoreOk = (e.personalizedScore || 0) >= minVibe;
-        const isUser = String(e?.source || e?.provider || '').toLowerCase() === 'user';
-        return scoreOk || isUser;
-      });
+      filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
     }
 
     // Ensure legacy consumers can use matchScore
