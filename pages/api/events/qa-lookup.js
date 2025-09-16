@@ -1,5 +1,6 @@
 import { connectToDatabase } from '../../../lib/mongodb';
 import { computeFallbackScoreDetailed, resolveVenueName, detectSoldOut } from './enhanced';
+import { validateEventLink } from '../../../lib/eventLinkValidator';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
@@ -57,6 +58,34 @@ export default async function handler(req, res) {
         genresCount: genresArr.length
       };
     });
+
+    // Fallback: if URL provided and artists missing in DB results, append parsed link details
+    try {
+      const noArtists = enriched.length === 0 || enriched.every(r => !r || !r.artistsCount);
+      if (url && noArtists) {
+        const parsed = await validateEventLink(String(url));
+        if (parsed && parsed.isValid && parsed.details) {
+          const d = parsed.details;
+          const artists = Array.isArray(d.artistNames) ? d.artistNames : (Array.isArray(d.artists) ? d.artists.map(a => (typeof a === 'string' ? a : a?.name)).filter(Boolean) : []);
+          const fallbackItem = {
+            _id: null,
+            name: d.title || '(parsed event)',
+            url: d.sourceUrl || url,
+            city: d.city || city || null,
+            date: d.dateISO || d.date || null,
+            isSoldOut: false,
+            venueName: d.venueName || null,
+            score: 0,
+            hardCap: false,
+            classification: { provider: 'link-parse', isEDM: undefined, reasons: ['parsed-from-link'] },
+            breakdown: [],
+            artistsCount: artists.length,
+            genresCount: Array.isArray(d.genres) ? d.genres.length : 0
+          };
+          enriched.push(fallbackItem);
+        }
+      }
+    } catch {/* non-fatal */}
 
     return res.status(200).json({ count: enriched.length, results: enriched, query });
   } catch (err) {
