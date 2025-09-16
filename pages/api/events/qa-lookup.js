@@ -82,6 +82,14 @@ export default async function handler(req, res) {
         const eventNamesNorm = Array.from(new Set(eventNames.map(norm).filter(Boolean)));
         matchedArtists = linkArtistsNorm.filter(n => eventNamesNorm.includes(n));
         artistMatch = matchedArtists.length > 0;
+        // Fallback: if no structured artists matched, try title/name contains the artist tokens
+        if (!artistMatch) {
+          const titleNorm = norm(d.name || d.title || '');
+          if (titleNorm) {
+            const found = linkArtistsNorm.filter(n => titleNorm.includes(n));
+            if (found.length) { artistMatch = true; matchedArtists = Array.from(new Set([...(matchedArtists||[]), ...found])); }
+          }
+        }
       }
       // Venue+date heuristic match
       try {
