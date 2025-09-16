@@ -192,6 +192,8 @@ export default async function handler(req, res) {
 
     // Queue stats and recent errors
     let queue = { countsByStatus: {}, recentErrors: [] };
+    let queueTop = [];
+    let queueProcessing = null;
     try {
       const counts = await cityReqCol.aggregate([
         { $group: { _id: { $ifNull: ['$status','unknown'] }, count: { $sum: 1 } } },
@@ -204,6 +206,15 @@ export default async function handler(req, res) {
         .sort({ updatedAt: -1 })
         .limit(10)
         .toArray();
+      // Top pending by priority and staleness
+      queueTop = await cityReqCol
+        .find({ status: { $in: ['pending','queued'] } })
+        .project({ city:1, country:1, priority:1, retries:1, updatedAt:1 })
+        .sort({ priority: -1, updatedAt: 1 })
+        .limit(5)
+        .toArray();
+      // Currently processing
+      queueProcessing = await cityReqCol.findOne({ status: 'processing' }, { projection: { city:1, country:1, attemptedAt:1, priority:1 } });
       queue = { countsByStatus, recentErrors };
     } catch {}
 
@@ -296,6 +307,8 @@ export default async function handler(req, res) {
       totals,
       sources,
       queue,
+      queueTop,
+      queueProcessing,
       profiles,
       artistCoverage,
       musicApis: musicApiConfigSummary(),

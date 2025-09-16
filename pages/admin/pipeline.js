@@ -41,9 +41,7 @@ export default function PipelineHealth() {
   const [lookupResults, setLookupResults] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupErr, setLookupErr] = useState(null);
-  const [manualArtists, setManualArtists] = useState('');
-  const [manualBusy, setManualBusy] = useState(false);
-  const [manualResult, setManualResult] = useState(null);
+  // removed manual artist enrichment UI
 
   async function runLookup(e){
     e && e.preventDefault();
@@ -142,6 +140,48 @@ export default function PipelineHealth() {
       )}
       {data && data.ok && (
         <div className="space-y-6">
+          {/* Overall Status panel */}
+          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Overall Status</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+              <div className="rounded p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Worker</div>
+                {worker && worker.ok && worker.found ? (
+                  <div style={{color:'#9CA3AF'}}>
+                    <div className="flex items-center gap-2">
+                      <span style={{display:'inline-block',width:10,height:10,borderRadius:6,background:freshnessColor(worker.freshness)}} />
+                      <span>{worker.freshness} • {formatAgo(worker.updatedAt)}</span>
+                    </div>
+                    <div className="mt-1">Last city: {worker.lastCity || '—'} {worker.lastCityFinishedAt ? `• finished ${formatAgo(worker.lastCityFinishedAt)}` : ''}</div>
+                    <div className="mt-1">Mode: {worker.mode || (worker.continuous ? 'continuous' : 'single')} • loop {typeof worker.lastLoopDurationMs==='number' ? `${Math.round(worker.lastLoopDurationMs/1000)}s` : '—'} • sleep {typeof worker.loopSleepMs==='number' ? `${Math.round(worker.loopSleepMs/1000)}s` : '—'}</div>
+                    {(worker.crashed || worker.lastLoopError) && (
+                      <div className="mt-1" style={{color:'#ef9a9a'}}>Error: {worker.crashMessage || worker.lastLoopError}</div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{color:'#f59e0b'}}>No heartbeat • worker dead/stopped</div>
+                )}
+              </div>
+              <div className="rounded p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Queue</div>
+                <div style={{color:'#9CA3AF'}}>
+                  <div>{Object.entries(data.queue.countsByStatus||{}).map(([k,v])=>`${k}:${v}`).join(' • ') || '—'}</div>
+                  {Array.isArray(data.queueTop) && data.queueTop.length>0 && (
+                    <div className="mt-1" style={{color:'#8B93A6'}}>
+                      Top pending: {data.queueTop.slice(0,3).map(q=>`${q.city} (${q.priority||0}, ${q.retries||0}r, ${q.updatedAt?formatAgo(q.updatedAt):'—'})`).join(' • ')}
+                    </div>
+                  )}
+                  {data.queueProcessing && (
+                    <div className="mt-1" style={{color:'#8B93A6'}}>Processing: {data.queueProcessing.city}, {data.queueProcessing.country} • since {data.queueProcessing.attemptedAt ? formatAgo(data.queueProcessing.attemptedAt) : '—'}</div>
+                  )}
+                </div>
+              </div>
+              <div className="rounded p-3" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Toronto snapshot</div>
+                <CityProgressInline city="Toronto" country="Canada" />
+              </div>
+            </div>
+          </section>
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
             <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Worker Status</h2>
             {!worker && !workerErr && (
@@ -314,43 +354,7 @@ export default function PipelineHealth() {
               </div>
               {/* explanation moved to hover to save space */}
 
-              {/* Targeted Artist Enrichment */}
-              <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
-                <div>
-                  <label className="text-xs block mb-1" style={{color:'#9CA3AF'}}>Targeted artist enrichment (comma or newline separated)</label>
-                  <textarea value={manualArtists} onChange={e=>setManualArtists(e.target.value)} rows={3} placeholder="e.g. Mathame, Miss Monique" className="w-full px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
-                </div>
-                <div className="flex items-center gap-2 mt-1">
-                  <button
-                    title="Seeds missing artists and enriches from Spotify"
-                    disabled={manualBusy || !manualArtists.trim()}
-                    onClick={async ()=>{
-                      try {
-                        setManualBusy(true); setActionMsg(''); setManualResult(null);
-                        const r = await fetch('/api/admin/enrich-artist', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ names: manualArtists }) });
-                        const j = await r.json();
-                        if (!r.ok || !j.ok) throw new Error(j.error || 'Enrich failed');
-                        setManualResult(j);
-                        setActionMsg(`Enriched ${j.enriched}, notFound ${j.notFound}, seeded ${j.seeded}`);
-                        await loadData();
-                      } catch (e) {
-                        setActionMsg(`Error: ${e.message}`);
-                      } finally { setManualBusy(false); }
-                    }}
-                    title="Seeds missing artists and enriches from Spotify"
-                    className="px-3 py-1.5 rounded-md text-sm"
-                    style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
-                  >
-                    {manualBusy ? 'Enriching…' : 'Enrich Artists Now'}
-                  </button>
-                  {/* explanation moved to title/hover to save space */}
-                </div>
-              </div>
-              {manualResult && manualResult.results && (
-                <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
-                  {manualResult.results.slice(0,5).map((r,i)=>`• ${r.name}: ${r.found? 'ok' : 'not found'}`).join(' ')}{manualResult.results.length>5? ' …' : ''}
-                </div>
-              )}
+              {/* Manual artist enrichment removed */}
 
               {/* Artist-Genre Coverage Audit */}
               <div className="flex items-center gap-2">
@@ -685,5 +689,36 @@ function CityProgressChip({ defaultCity, defaultCountry }) {
     <span title={tt} className="px-2 py-1 rounded text-xs" style={{border:'1px solid rgba(0,255,255,0.25)', color:'#DADADA', background:'#0f1420'}}>
       Toronto: <span style={{color}}>{st}</span> • {s.events?.upcoming||0} upcoming
     </span>
+  );
+}
+
+function CityProgressInline({ city, country }) {
+  const [s, setS] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(()=>{
+    let live = true;
+    async function load(){
+      try {
+        const p = new URLSearchParams({ city, country });
+        const r = await fetch(`/api/admin/city-progress?${p.toString()}`);
+        const j = await r.json(); if (!live) return;
+        if (!r.ok || j.ok === false) throw new Error(j.error || 'Failed');
+        setS(j); setErr(null);
+      } catch(e){ if (!live) return; setErr(e.message); }
+    }
+    load(); const id = setInterval(load, 60_000); return ()=>{ live=false; clearInterval(id); };
+  }, [city, country]);
+  if (err) return <div className="text-xs" style={{color:'#d39292'}}>Error: {err}</div>;
+  if (!s) return <div className="text-xs" style={{color:'#9CA3AF'}}>Loading…</div>;
+  const st = s.queue?.status || 'unknown';
+  const color = st==='completed'? '#86efac' : st==='processing' ? '#93c5fd' : st==='pending' ? '#fbbf24' : st==='error' ? '#f87171' : '#9CA3AF';
+  return (
+    <div className="text-xs" style={{color:'#9CA3AF'}}>
+      <div>
+        <span>{city}</span>: <span style={{color}}>{st}</span>
+      </div>
+      <div>Upcoming: {s.events?.upcoming||0} • +24h: {s.events?.added24h||0}</div>
+      <div>Last upd: {s.events?.lastUpdatedAt ? `${new Date(s.events.lastUpdatedAt).toLocaleTimeString()} (${formatAgo(s.events.lastUpdatedAt)})` : '—'}</div>
+    </div>
   );
 }
