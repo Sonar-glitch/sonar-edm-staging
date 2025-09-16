@@ -300,6 +300,47 @@ export default function PipelineHealth() {
             )}
           </section>
 
+          {/* Readiness Gap KPIs + Fair Quota Plan */}
+          {data?.gapKpis && (
+            <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
+              <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Readiness Gap</h2>
+              <div className="text-sm" style={{color:'#9CA3AF'}}>
+                Overall gap: {data.gapKpis.overall.gapCount} of {data.gapKpis.overall.totalUpcoming} ({data.gapKpis.overall.gapPct}%) not vibe-ready
+              </div>
+              <details className="mt-2">
+                <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Per-source breakdown</summary>
+                <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>
+                  {Array.isArray(data.gapKpis.bySource) && data.gapKpis.bySource.map((s,i)=> (
+                    <div key={i} className="py-1 border-t border-[rgba(0,255,255,0.08)]">
+                      {s.source}: gap {s.gapCount}/{s.totalUpcoming} ({s.gapPct}%) • EDM {s.edmUpcoming} • vibeReady {s.vibeReady}
+                    </div>
+                  ))}
+                </div>
+              </details>
+              {data?.quotaPlan && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Quota plan (fair allocation)</summary>
+                  <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>
+                    Safe RPM: {data.quotaPlan.safeRpm}
+                    {Array.isArray(data.quotaPlan.bySource) && data.quotaPlan.bySource.map((q,i)=> (
+                      <div key={i} className="py-1">
+                        {q.source}: {q.rpm} rpm
+                        {Array.isArray(q.cities) && q.cities.length > 0 && (
+                          <div className="mt-1 pl-2" style={{borderLeft:'2px solid rgba(0,255,255,0.08)'}}>
+                            {q.cities.slice(0,6).map((c,j)=> (
+                              <div key={j}>{c.city}: {c.rpm} rpm</div>
+                            ))}
+                            {q.cities.length>6 && <div>… {q.cities.length-6} more</div>}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </section>
+          )}
+
           {/* Minimal EDMtrain controls (always visible; falls back if no data yet) */}
           {data && (() => {
               const fromSources = Array.isArray(data.sourceMonitoring) ? data.sourceMonitoring.find(s => (s.source||'').toLowerCase() === 'edmtrain') : null;

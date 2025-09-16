@@ -19,6 +19,19 @@ function musicApiConfigSummary() {
   };
 }
 
+// Map a provider name (from logs/errors) or source key to a canonical source id
+function normalizeSourceName(name) {
+  const s = String(name || '').toLowerCase();
+  if (/ticket\s*master|tm\b/.test(s)) return 'ticketmaster';
+  if (/edm\s*train/.test(s)) return 'edmtrain';
+  if (/resident\s*advisor|\bra\b/.test(s)) return 'resident-advisor';
+  if (/bands\s*in\s*town/.test(s)) return 'bandsintown';
+  if (/songkick/.test(s)) return 'songkick';
+  if (/eventbrite/.test(s)) return 'eventbrite';
+  if (/get\s*-?in/.test(s)) return 'get-in';
+  return s || 'unknown';
+}
+
 // Helper expressions reused in aggregations
 const upcomingMatchExpr = (now) => ({
   $or: [
@@ -211,7 +224,9 @@ export default async function handler(req, res) {
     // Per-city snapshot for monitoring summary
     let citySummary = { totalTracked: 0, ok: 0, pending: 0, processing: 0, completed: 0, error: 0, stalled: 0, backlog: 0, unknown: 0, topErrorReasons: [] };
   let errorInsights = { totalErrorCities: 0, categories: [], transientCount: 0, permanentCount: 0, canAutoResolve: false };
-    let rateLimit = { observed: false, windowMinutes: 60, recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0, providers: [], lastRateLimitedAt: null, backoffFactors: [2,4], cooldownMinutes: 15, throttleRequest: null };
+  let rateLimit = { observed: false, windowMinutes: 60, recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0, providers: [], lastRateLimitedAt: null, backoffFactors: [2,4], cooldownMinutes: 15, throttleRequest: null, estimate: null };
+  let sourceMonitoring = [];
+  let perSourceCityData = [];
     try {
       const now = new Date();
       const eventsAgg = await eventsCol.aggregate([
@@ -281,14 +296,14 @@ export default async function handler(req, res) {
         cityReqCol.find({ errorMessage: { $regex: rateRegex }, updatedAt: { $gte: since15 } }).project({ errorMessage: 1, updatedAt: 1 }).toArray(),
       ]);
       const provPatterns = [
-        { name: 'Ticketmaster', re: /ticketmaster/i },
-        { name: 'EDMtrain', re: /edm ?train/i },
-        { name: 'Resident Advisor', re: /resident\s*advisor|ra\b/i },
-        { name: 'Bandsintown', re: /bands\s*in\s*town|bandsintown/i },
-        { name: 'Songkick', re: /songkick/i },
-        { name: 'Eventbrite', re: /eventbrite/i },
+        { name: 'Ticketmaster', re: /ticketmaster/i, key: 'ticketmaster' },
+        { name: 'EDMtrain', re: /edm ?train/i, key: 'edmtrain' },
+        { name: 'Resident Advisor', re: /resident\s*advisor|\bra\b/i, key: 'resident-advisor' },
+        { name: 'Bandsintown', re: /bands\s*in\s*town|bandsintown/i, key: 'bandsintown' },
+        { name: 'Songkick', re: /songkick/i, key: 'songkick' },
+        { name: 'Eventbrite', re: /eventbrite/i, key: 'eventbrite' },
       ];
-      const provCounts = provPatterns.map(p => ({ name: p.name, count60: 0, count15: 0 }));
+      const provCounts = provPatterns.map(p => ({ name: p.name, key: p.key, count60: 0, count15: 0 }));
       for (const e of errs60) {
         for (const pc of provCounts) { if (provPatterns.find(pp => pp.name === pc.name).re.test(String(e.errorMessage||''))) pc.count60++; }
       }
@@ -306,6 +321,7 @@ export default async function handler(req, res) {
         backoffFactors: [2,4],
         cooldownMinutes: 15,
         throttleRequest: null,
+        estimate: null,
       };
 
       // Surface any pending throttle request from control collection
@@ -321,6 +337,182 @@ export default async function handler(req, res) {
             requestedBy: reqDoc.requestedBy || null,
           };
         }
+      } catch {}
+
+      // Read worker heartbeat to estimate current RPM and propose adjustments
+      try {
+        // Prefer worker_heartbeat collection (ticketmaster worker), fallback to control
+        let hb = null;
+        try {
+          hb = await db.collection('worker_heartbeat').findOne({ _id: 'ticketmaster_worker' });
+        } catch {}
+        if (!hb) hb = await controlCol.findOne({ _id: 'workerHeartbeat' });
+        // Approximate current RPM based on loop sleep and avg request duration
+        const avgReqMs = Number(hb?.avgRequestMs || hb?.lastLoopDurationMs || 1000);
+        const loopSleepMs = Number(hb?.loopSleepMs || hb?.currentLoopSleepMs || 0);
+        const cycleMs = Math.max(1, loopSleepMs + avgReqMs);
+        const currentRpm = Math.round((60000 / cycleMs) * 10) / 10; // 1 decimal
+
+        // Cooldown ETA from last rate-limited time
+        let etaMinutesUntilClear = 0;
+        let cooldownEndsAt = null;
+        if (rateLimit.lastRateLimitedAt) {
+          const lastTs = new Date(rateLimit.lastRateLimitedAt).getTime();
+          const elapsedMin = (Date.now() - lastTs) / 60000;
+          const remain = Math.max(0, (rateLimit.cooldownMinutes || 15) - elapsedMin);
+          etaMinutesUntilClear = Math.ceil(remain);
+          if (etaMinutesUntilClear > 0) {
+            cooldownEndsAt = new Date(Date.now() + etaMinutesUntilClear * 60000).toISOString();
+          }
+        }
+
+        // Suggest a safer RPM depending on recent 429 density
+        const rl15 = rateLimit.recentRateLimitedCount15m || 0;
+        const rl60 = rateLimit.recentRateLimitedCount60m || 0;
+        let suggestedFactor = null;
+        if (rl15 > 0) suggestedFactor = 2; // halve the rate quickly
+        else if (rl60 > 0) suggestedFactor = 1.25; // slight reduction if only older incidents
+
+        let suggestedRpm = null, suggestedLoopSleepMs = null;
+        if (suggestedFactor && currentRpm) {
+          suggestedRpm = Math.max(1, Math.floor(currentRpm / suggestedFactor));
+          const desiredCycleMs = Math.ceil(60000 / suggestedRpm);
+          suggestedLoopSleepMs = Math.max(0, desiredCycleMs - avgReqMs);
+        }
+
+        rateLimit.estimate = {
+          currentRpm,
+          avgRequestMs: avgReqMs,
+          loopSleepMs,
+          etaMinutesUntilClear,
+          cooldownEndsAt,
+          suggestedFactor,
+          suggestedRpm,
+          suggestedLoopSleepMs,
+        };
+      } catch {}
+
+      // Build per-source and per-city coverage + allocation suggestions
+      try {
+  const perSourceCity = await eventsCol.aggregate([
+          { $match: upcomingMatchExpr(now) },
+          { $project: {
+            source: { $ifNull: ['$source','unknown'] },
+            city: '$venue.city',
+            hasNG: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
+            hasAP: {
+              $or: [
+                { $gt: [ { $size: { $objectToArray: { $ifNull: ['$musicApiData.audioProfile', {}] } } }, 0 ] },
+                { $gt: [ { $size: { $objectToArray: { $ifNull: ['$soundProfile', {}] } } }, 0 ] }
+              ]
+            },
+            isEDM: {
+              $anyElementTrue: {
+                $map: {
+                  input: { $ifNull: ['$normalizedGenres', []] },
+                  as: 'g',
+                  in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
+                }
+              }
+            }
+          }},
+          { $group: {
+            _id: { source: '$source', city: '$city' },
+            totalUpcoming: { $sum: 1 },
+            edmUpcoming: { $sum: { $cond: ['$isEDM', 1, 0] } },
+            withNG: { $sum: { $cond: ['$hasNG', 1, 0] } },
+            withAP: { $sum: { $cond: ['$hasAP', 1, 0] } },
+            vibeReady: { $sum: { $cond: [ { $or: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
+            vibeBest: { $sum: { $cond: [ { $and: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
+          }},
+          { $project: { _id: 0, source: '$_id.source', city: '$_id.city', totalUpcoming: 1, edmUpcoming: 1, withNG: 1, withAP: 1, vibeReady: 1, vibeBest: 1 } }
+  ]).toArray();
+  perSourceCityData = perSourceCity;
+
+        // Rate-limit counts per source
+        const rlBySource = {};
+        for (const pc of provCounts) {
+          const key = pc.key;
+          rlBySource[key] = { recentRateLimitedCount60m: pc.count60, recentRateLimitedCount15m: pc.count15 };
+        }
+
+        // Throttle requests per source
+        let throttleDocs = [];
+        try {
+          throttleDocs = await controlCol.find({ _id: { $regex: /^workerThrottle:/ } }).toArray();
+        } catch {}
+        const throttleBySource = {};
+        for (const d of throttleDocs) {
+          const src = String(d._id).split(':')[1];
+          throttleBySource[src] = {
+            desiredLoopSleepMs: d.desiredLoopSleepMs || null,
+            desiredRpm: d.desiredRpm || null,
+            factor: d.factor || null,
+            reason: d.reason || null,
+            requestedAt: d.requestedAt || null,
+            requestedBy: d.requestedBy || null,
+          };
+        }
+
+        // Organize per source
+        const bySource = {};
+        for (const r of perSourceCity) {
+          const src = normalizeSourceName(r.source);
+          if (!bySource[src]) bySource[src] = { source: src, totals: { totalUpcoming: 0, edmUpcoming: 0, withNG: 0, withAP: 0, vibeReady: 0, vibeBest: 0 }, cities: [] };
+          bySource[src].totals.totalUpcoming += r.totalUpcoming;
+          bySource[src].totals.edmUpcoming += r.edmUpcoming;
+          bySource[src].totals.withNG += r.withNG;
+          bySource[src].totals.withAP += r.withAP;
+          bySource[src].totals.vibeReady += r.vibeReady;
+          bySource[src].totals.vibeBest += r.vibeBest;
+          const coverage = {
+            normalizedGenresPct: r.totalUpcoming ? Math.round((r.withNG / r.totalUpcoming) * 100) : 0,
+            audioProfilePct: r.totalUpcoming ? Math.round((r.withAP / r.totalUpcoming) * 100) : 0,
+            vibeReadyPct: r.totalUpcoming ? Math.round((r.vibeReady / r.totalUpcoming) * 100) : 0,
+            vibeBestPct: r.totalUpcoming ? Math.round((r.vibeBest / r.totalUpcoming) * 100) : 0,
+          };
+          bySource[src].cities.push({
+            city: r.city,
+            counts: { totalUpcoming: r.totalUpcoming, edmUpcoming: r.edmUpcoming, vibeReady: r.vibeReady, vibeBest: r.vibeBest },
+            coverage,
+            readinessGapPct: 100 - coverage.vibeReadyPct,
+          });
+        }
+
+        // Build summaries + allocation plans
+  sourceMonitoring = Object.values(bySource).map(s => {
+          const t = s.totals;
+          const coverage = {
+            normalizedGenresPct: t.totalUpcoming ? Math.round((t.withNG / t.totalUpcoming) * 100) : 0,
+            audioProfilePct: t.totalUpcoming ? Math.round((t.withAP / t.totalUpcoming) * 100) : 0,
+            vibeReadyPct: t.totalUpcoming ? Math.round((t.vibeReady / t.totalUpcoming) * 100) : 0,
+            vibeBestPct: t.totalUpcoming ? Math.round((t.vibeBest / t.totalUpcoming) * 100) : 0,
+          };
+          // allocation: proportional by edmUpcoming, fallback totalUpcoming
+          const totalWeight = s.cities.reduce((acc, c) => acc + (c.counts.edmUpcoming || c.counts.totalUpcoming || 0), 0) || 0;
+          const allocationPlan = {
+            policy: 'proportional-by-edm',
+            totalWeight,
+            cities: s.cities.map(c => {
+              const w = (c.counts.edmUpcoming || c.counts.totalUpcoming || 0);
+              const percent = totalWeight ? Math.round((w / totalWeight) * 1000) / 10 : 0;
+              return { city: c.city, weight: w, percent };
+            }).sort((a,b)=>b.weight-a.weight)
+          };
+          const key = normalizeSourceName(s.source);
+          const rl = rlBySource[key] || { recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0 };
+          const thr = throttleBySource[key] || null;
+          return {
+            source: key,
+            totals: { totalUpcoming: t.totalUpcoming, edmUpcoming: t.edmUpcoming },
+            coverage,
+            readinessGapPct: 100 - coverage.vibeReadyPct,
+            rateLimit: { ...rl, throttleRequest: thr },
+            allocationPlan,
+            cities: s.cities.sort((a,b)=> (b.counts.totalUpcoming - a.counts.totalUpcoming))
+          };
+        }).sort((a,b)=> b.totals.totalUpcoming - a.totals.totalUpcoming);
+
       } catch {}
     } catch {}
 
@@ -359,6 +551,58 @@ export default async function handler(req, res) {
       acc.added24h += s.added24h;
       return acc;
     }, { totalUpcoming: 0, added24h: 0, sources: sources.length });
+
+    // Readiness gap KPIs (overall, bySource, perSourceCities)
+    const overallVibeReady = sources.reduce((acc, s) => acc + (s.withVibeReady || 0), 0);
+    const overallVibeBest = sources.reduce((acc, s) => acc + (s.withVibeBest || 0), 0);
+    const gapCount = Math.max(0, totals.totalUpcoming - overallVibeReady);
+    const gapPct = totals.totalUpcoming ? Math.round((gapCount / totals.totalUpcoming) * 100) : 0;
+    const bySourceGap = sources.map(s => ({
+      source: s.source,
+      totalUpcoming: s.totalUpcoming,
+      edmUpcoming: s.edmUpcoming,
+      vibeReady: s.withVibeReady || 0,
+      vibeBest: s.withVibeBest || 0,
+      gapCount: Math.max(0, s.totalUpcoming - (s.withVibeReady || 0)),
+      gapPct: s.totalUpcoming ? Math.round(((s.totalUpcoming - (s.withVibeReady || 0)) / s.totalUpcoming) * 100) : 0,
+    })).sort((a,b)=> b.totalUpcoming - a.totalUpcoming);
+    const perSourceCitiesGap = (perSourceCityData || []).map(r => ({
+      source: normalizeSourceName(r.source),
+      city: r.city,
+      totalUpcoming: r.totalUpcoming,
+      edmUpcoming: r.edmUpcoming,
+      enriched: { withNG: r.withNG, withAP: r.withAP, vibeReady: r.vibeReady, vibeBest: r.vibeBest },
+      gapCount: Math.max(0, r.totalUpcoming - (r.vibeReady || 0)),
+      gapPct: r.totalUpcoming ? Math.round(((r.totalUpcoming - (r.vibeReady || 0)) / r.totalUpcoming) * 100) : 0,
+    }));
+    const gapKpis = {
+      overall: { totalUpcoming: totals.totalUpcoming, vibeReady: overallVibeReady, vibeBest: overallVibeBest, gapCount, gapPct },
+      bySource: bySourceGap,
+      perSourceCities: perSourceCitiesGap,
+    };
+
+    // Fair quota plan: distribute safe RPM across sources and cities by EDM/total weights
+    let quotaPlan = null;
+    try {
+      const safeRpm = Math.max(1, Math.floor((rateLimit?.estimate?.suggestedRpm || rateLimit?.estimate?.currentRpm || 60)));
+      const weightsBySource = sourceMonitoring.map(s => ({
+        source: s.source,
+        weight: (s.totals?.edmUpcoming || s.totals?.totalUpcoming || 0) || 0,
+      })).filter(w => w.weight > 0);
+      const sumW = weightsBySource.reduce((a,b)=>a+b.weight,0) || 1;
+      const bySource = sourceMonitoring.map(s => {
+        const w = (s.totals?.edmUpcoming || s.totals?.totalUpcoming || 0) || 0;
+        const srcRpm = Math.max(0, Math.floor((w / sumW) * safeRpm));
+        const totalCityWeight = s.cities.reduce((acc,c)=> acc + (c.counts.edmUpcoming || c.counts.totalUpcoming || 0), 0) || 1;
+        const cities = s.cities.map(c => {
+          const cw = (c.counts.edmUpcoming || c.counts.totalUpcoming || 0) || 0;
+          const cityRpm = Math.max(0, Math.floor((cw / totalCityWeight) * srcRpm));
+          return { city: c.city, rpm: cityRpm };
+        }).sort((a,b)=> b.rpm - a.rpm);
+        return { source: s.source, rpm: srcRpm, cities };
+      }).sort((a,b)=> b.rpm - a.rpm);
+      quotaPlan = { safeRpm, bySource };
+    } catch {}
 
     // User profile metrics (potential personalization/enrichment blockers)
     let profiles = {
@@ -446,6 +690,9 @@ export default async function handler(req, res) {
       health,
       errorInsights,
       rateLimit,
+      sourceMonitoring,
+      gapKpis,
+      quotaPlan,
       profiles,
       artistCoverage,
       musicApis: musicApiConfigSummary(),
