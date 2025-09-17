@@ -30,6 +30,7 @@ export default function PipelineHealth() {
   const [refreshedAt, setRefreshedAt] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
+  const [version, setVersion] = useState(null);
   const [lookupUrl, setLookupUrl] = useState('');
   const [lookupTitle, setLookupTitle] = useState('');
   const [lookupCity, setLookupCity] = useState('Toronto');
@@ -122,6 +123,14 @@ export default function PipelineHealth() {
   useEffect(() => {
     const ctrl = new AbortController();
     loadData(ctrl.signal);
+    // Load version info with cache-bust
+    (async () => {
+      try {
+        const r = await fetch(`/api/version?t=${Date.now()}`, { signal: ctrl.signal });
+        const j = await r.json();
+        setVersion(j);
+      } catch {}
+    })();
     const id = setInterval(() => loadData(ctrl.signal), 60000);
     return () => { ctrl.abort(); clearInterval(id); };
   }, []);
@@ -276,6 +285,11 @@ export default function PipelineHealth() {
         <div className="flex items-center gap-3 mb-3">
           <BackLink />
           <h1 className="text-2xl font-semibold">TIKO admin control</h1>
+          {version && (
+            <span className="ml-auto px-2 py-0.5 rounded text-xs" style={{background:'rgba(255,255,255,0.06)', border:'1px solid rgba(0,255,255,0.2)', color:'#9CA3AF'}}>
+              v {version.shortSha || 'unknown'} • built {version.builtAt ? new Date(version.builtAt).toLocaleTimeString() : '—'} • started {version.startedAt ? new Date(version.startedAt).toLocaleTimeString() : '—'}
+            </span>
+          )}
         </div>
         <div className="flex gap-2">
           <a href="/admin/pipeline" className="px-3 py-2 rounded-md text-sm" style={{background:'linear-gradient(90deg, rgba(0,207,255,0.25), rgba(255,0,204,0.25))',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.25)'}}>Pipeline Health</a>
