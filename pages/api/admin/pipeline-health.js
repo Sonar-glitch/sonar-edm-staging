@@ -39,13 +39,18 @@ function normalizeSourceName(name) {
 }
 
 // Helper expressions reused in aggregations
-const upcomingMatchExpr = (now) => ({
-  $or: [
-    { startUtc: { $gte: now } },
-    { date: { $gte: now } },
-    { startLocal: { $gte: now } }
-  ]
-});
+// Treat `date` as a day-based field: include all events on the same calendar day
+// so we don't exclude "today" events that lack a start time.
+const upcomingMatchExpr = (now) => {
+  const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return {
+    $or: [
+      { startUtc: { $gte: now } },
+      { date: { $gte: startOfTodayUtc } },
+      { startLocal: { $gte: now } }
+    ]
+  };
+};
 
 export default async function handler(req, res) {
   try {
@@ -90,18 +95,18 @@ export default async function handler(req, res) {
             ]
           },
           isEDM: {
-            $anyElementTrue: {
-              $map: {
-                input: { $ifNull: ['$normalizedGenres', []] },
-                as: 'g',
-                in: {
-                  $regexMatch: {
-                    input: { $toString: '$$g' },
-                    regex: new RegExp(edmRegexList.join('|'), 'i')
+            $or: [
+              {
+                $anyElementTrue: {
+                  $map: {
+                    input: { $ifNull: ['$normalizedGenres', []] },
+                    as: 'g',
+                    in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } }
                   }
                 }
-              }
-            }
+              },
+              { $eq: [ { $toLower: { $ifNull: ['$source','unknown'] } }, 'edmtrain' ] }
+            ]
           },
           lastUpdatedAt: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] } ] },
           lastEventDate: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] }
@@ -209,6 +214,11 @@ export default async function handler(req, res) {
         artistsPct: s.totalUpcoming ? Math.round((s.withArtists / s.totalUpcoming) * 100) : 0,
         vibeReadyPct: s.totalUpcoming ? Math.round((s.withVibeReady / s.totalUpcoming) * 100) : 0,
         vibeBestPct: s.totalUpcoming ? Math.round((s.withVibeBest / s.totalUpcoming) * 100) : 0
+      },
+      notReady: {
+        missingNormalizedGenres: Math.max(0, (s.totalUpcoming || 0) - (s.withNormalizedGenres || 0)),
+        missingAudioProfile: Math.max(0, (s.totalUpcoming || 0) - (s.withAudioProfile || 0)),
+        notReadyCount: Math.max(0, (s.totalUpcoming || 0) - (s.withVibeReady || 0))
       },
       contributedUpcoming: s.contributedUpcoming || 0
     }));
@@ -489,13 +499,18 @@ export default async function handler(req, res) {
               ]
             },
             isEDM: {
-              $anyElementTrue: {
-                $map: {
-                  input: { $ifNull: ['$normalizedGenres', []] },
-                  as: 'g',
-                  in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
-                }
-              }
+              $or: [
+                {
+                  $anyElementTrue: {
+                    $map: {
+                      input: { $ifNull: ['$normalizedGenres', []] },
+                      as: 'g',
+                      in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
+                    }
+                  }
+                },
+                { $eq: [ { $toLower: { $ifNull: ['$source','unknown'] } }, 'edmtrain' ] }
+              ]
             }
           }},
           { $group: {
@@ -572,6 +587,11 @@ export default async function handler(req, res) {
             vibeReadyPct: t.totalUpcoming ? Math.round((t.vibeReady / t.totalUpcoming) * 100) : 0,
             vibeBestPct: t.totalUpcoming ? Math.round((t.vibeBest / t.totalUpcoming) * 100) : 0,
           };
+          const notReady = {
+            missingNormalizedGenres: Math.max(0, (t.totalUpcoming || 0) - (t.withNG || 0)),
+            missingAudioProfile: Math.max(0, (t.totalUpcoming || 0) - (t.withAP || 0)),
+            notReadyCount: Math.max(0, (t.totalUpcoming || 0) - (t.vibeReady || 0))
+          };
           // allocation: proportional by edmUpcoming, fallback totalUpcoming
           const totalWeight = s.cities.reduce((acc, c) => acc + (c.counts.edmUpcoming || c.counts.totalUpcoming || 0), 0) || 0;
           const allocationPlan = {
@@ -594,6 +614,7 @@ export default async function handler(req, res) {
             source: key,
             totals: { totalUpcoming: t.totalUpcoming, contributedUpcoming: contributedTotal, edmUpcoming: t.edmUpcoming },
             coverage,
+            notReady,
             readinessGapPct: 100 - coverage.vibeReadyPct,
             rateLimit: { ...rl, throttleRequest: thr },
             allocationPlan,

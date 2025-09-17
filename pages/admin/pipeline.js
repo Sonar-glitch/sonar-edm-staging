@@ -209,7 +209,15 @@ export default function PipelineHealth() {
           <div>
             <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Gap</div>
             <Bar pct={pct(100 - (cov.vibeReadyPct || 0))} color="#ef4444" />
-            <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{Math.max(0, 100 - (cov.vibeReadyPct || 0))}% not ready</div>
+            <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+              {Math.max(0, 100 - (cov.vibeReadyPct || 0))}% not ready
+              {s.notReady && (
+                <>
+                  {' '}• missing genres {s.notReady.missingNormalizedGenres || 0}
+                  {' '}• missing audio {s.notReady.missingAudioProfile || 0}
+                </>
+              )}
+            </div>
           </div>
           <div>
             <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>EDM share</div>
