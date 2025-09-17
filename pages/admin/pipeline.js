@@ -347,13 +347,28 @@ export default function PipelineHealth() {
               color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
             }}>
             Auto-resolve transient errors
-          </button>
-          <button
-            onClick={async ()=>{ try { setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''})); const resp=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source })}); let j=null; try{ j=await resp.json(); } catch{ const t=await resp.text(); throw new Error(t?.slice(0,120)||'Unexpected response'); } if(!resp.ok||!j?.ok) throw new Error(j?.error||'Re-enqueue failed'); setSourceMsg(x=>({...x,[srcKey]:`Queued ${j.requeued||0} error cities` })); await loadData(); } catch(e){ setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); } finally { setSourceBusy(x=>({...x,[srcKey]:false})); } }}
-            className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
-            Re-enqueue recent errors
-          </button>
-        </div>
+              <button
+                disabled={autoBusy}
+                onClick={async ()=>{
+                  try {
+                    setAutoBusy(true); setAutoMsg('');
+                    const r = await fetch('/api/admin/auto-enrich',{method:'POST'});
+                    const j = await r.json();
+                    if(!r.ok||!j.ok) throw new Error(j.error||'Auto-enrich failed');
+                    const genreList = Array.isArray(j?.summary?.invoked?.genres) && j.summary.invoked.genres.length ? j.summary.invoked.genres.join(',') : '-';
+                    const audioRan = j?.summary?.invoked?.audio ? 'yes' : 'no';
+                    setAutoMsg(`Auto-enrich ran • genres: ${genreList} • audio: ${audioRan}`);
+                    await loadData();
+                  } catch(e) {
+                    setAutoMsg(`Error: ${e.message}`);
+                  } finally {
+                    setAutoBusy(false);
+                  }
+                }}
+                className="px-2 py-1 rounded text-xs"
+                style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich'}
+              </button>
 
         {/* Per-source cities distribution */}
         {Array.isArray(s.cities) && s.cities.length>0 && (
