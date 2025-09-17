@@ -7,6 +7,31 @@ const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
 function toKey(s) { return String(s || '').trim().toLowerCase(); }
 
+// Lightweight text-based genre derivation for EDM subgenres
+function deriveGenresHeuristic(ev) {
+  try {
+    const name = toKey(ev?.name);
+    const desc = toKey(ev?.description);
+    const text = `${name} ${desc}`;
+    const out = new Set();
+    const addIf = (re, label) => { if (re.test(text)) out.add(label); };
+    // Prefer canonical forms that our pipeline regex recognizes
+    addIf(/tech\s*house|tech-house/, 'tech house');
+    addIf(/deep\s*house|deep-house/, 'deep house');
+    addIf(/house(?! of)/, 'house');
+    addIf(/techno/, 'techno');
+    addIf(/trance/, 'trance');
+    addIf(/psy\s*trance|psytrance/, 'psytrance');
+    addIf(/hardstyle/, 'hardstyle');
+    addIf(/dub\s*step|dubstep/, 'dubstep');
+    addIf(/drum\s*&?\s*bass|dnb\b/, (text.includes('dnb') ? 'dnb' : 'drum & bass'));
+    addIf(/bass\s*music|bass\b/, 'bass');
+    addIf(/electro(?!nic)/, 'electro');
+    addIf(/progressive(\s*house)?/, (text.includes('progressive house') ? 'progressive house' : 'progressive'));
+    return Array.from(out);
+  } catch { return []; }
+}
+
 export default async function handler(req, res) {
   try {
     // Support API key (multiple env var names) or admin session
@@ -33,7 +58,7 @@ export default async function handler(req, res) {
     if (!authorized) return res.status(403).json({ ok:false, error: 'Forbidden' });
     if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ ok:false, error: 'Method not allowed' });
 
-    const { client } = await sharedConnect();
+  const { client } = await sharedConnect();
     const db = client.db(DB_NAME);
     const col = db.collection('events_unified');
     const artistGenres = db.collection('artistGenres');
@@ -67,7 +92,7 @@ export default async function handler(req, res) {
     const total = await col.countDocuments(query).catch(()=>0);
     let processed = 0, updated = 0, scanned = 0;
 
-    const cursor = col.find(query).limit(max).project({ _id:1, artists:1, genres:1, normalizedGenres:1, name:1 });
+  const cursor = col.find(query).limit(max).project({ _id:1, artists:1, genres:1, normalizedGenres:1, name:1, description:1, source:1 });
     while (await cursor.hasNext()) {
       const batch = [];
       for (let i=0; i<batchSize && await cursor.hasNext(); i++) batch.push(await cursor.next());
@@ -121,7 +146,15 @@ export default async function handler(req, res) {
           const set = byLower.get(toKey(n));
           if (set) { for (const gg of set) found.add(gg); }
         }
-        const merged = Array.from(found);
+        let merged = Array.from(found);
+        // If nothing found from current fields and artists, try text-based heuristics
+        if (merged.length === 0) {
+          const heur = deriveGenresHeuristic(e);
+          if (heur.length) {
+            heur.forEach(g => found.add(toKey(g)));
+            merged = Array.from(found);
+          }
+        }
         if (overwrite) {
           if (merged.length > 0) {
             bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged, genres: Array.from(new Set(currentG.concat(merged))) } });
