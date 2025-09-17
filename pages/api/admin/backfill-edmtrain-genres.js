@@ -28,6 +28,28 @@ function deriveGenresHeuristic(ev) {
     addIf(/bass\s*music|bass\b/, 'bass');
     addIf(/electro(?!nic)/, 'electro');
     addIf(/progressive(\s*house)?/, (text.includes('progressive house') ? 'progressive house' : 'progressive'));
+    // Promoter/brand keywords (very light-touch)
+    addIf(/\bgray\s*area\b|grayarea/, 'house');
+    addIf(/\bteksupport\b/, 'techno');
+    addIf(/desert\s*hearts\b/, 'house');
+    addIf(/afterlife\b/, 'techno');
+    addIf(/elrow\b/, 'tech house');
+    return Array.from(out);
+  } catch { return []; }
+}
+
+function deriveGenresFromUrls(urls) {
+  try {
+    const out = new Set();
+    if (!Array.isArray(urls)) return [];
+    for (const u of urls) {
+      const s = String(u || '').toLowerCase();
+      if (/grayarea|gray\.area/.test(s)) { out.add('house'); out.add('tech house'); }
+      if (/teksupport/.test(s)) { out.add('techno'); out.add('house'); }
+      if (/deserthearts|desert-hearts/.test(s)) { out.add('house'); out.add('techno'); }
+      if (/afterlife\.|afterlife\b/.test(s)) { out.add('techno'); }
+      if (/elrow\./.test(s)) { out.add('tech house'); }
+    }
     return Array.from(out);
   } catch { return []; }
 }
@@ -99,7 +121,7 @@ export default async function handler(req, res) {
     const cursor = col.find(query)
       .sort({ startUtc: 1, date: 1, startLocal: 1 })
       .limit(max)
-  .project({ _id:1, artists:1, artistList:1, genres:1, normalizedGenres:1, name:1, description:1, source:1 });
+  .project({ _id:1, artists:1, artistList:1, genres:1, normalizedGenres:1, name:1, description:1, source:1, urls:1 });
     while (await cursor.hasNext()) {
       const batch = [];
       for (let i=0; i<batchSize && await cursor.hasNext(); i++) batch.push(await cursor.next());
@@ -198,6 +220,28 @@ export default async function handler(req, res) {
             heur.forEach(g => found.add(toKey(g)));
             merged = Array.from(found);
           }
+        }
+        // If still nothing, try URL-based promoter/domain hints
+        if (merged.length === 0 && Array.isArray(e?.urls) && e.urls.length) {
+          const urlHints = deriveGenresFromUrls(e.urls);
+          if (urlHints.length) {
+            urlHints.forEach(g => found.add(toKey(g)));
+            merged = Array.from(found);
+          }
+        }
+        // If still nothing, try URL correlation with other unified events sharing a link
+        if (merged.length === 0 && Array.isArray(e?.urls) && e.urls.length) {
+          try {
+            const m = await col.findOne({
+              _id: { $ne: e._id },
+              urls: { $in: e.urls },
+              $expr: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] }
+            }, { projection: { normalizedGenres: 1 } });
+            if (m && Array.isArray(m.normalizedGenres) && m.normalizedGenres.length) {
+              for (const g of m.normalizedGenres) { const s = toKey(g); if (s) found.add(s); }
+              merged = Array.from(found);
+            }
+          } catch {}
         }
         if (overwrite) {
           if (merged.length > 0) {
