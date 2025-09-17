@@ -9,8 +9,19 @@ function toKey(s) { return String(s || '').trim().toLowerCase(); }
 
 export default async function handler(req, res) {
   try {
-    const session = await getServerSession(req, res, authOptions);
-    if (!(await isAdmin(session))) return res.status(403).json({ ok:false, error: 'Forbidden' });
+    // Support API key or admin session
+    const envKey = process.env.ADMIN_API_KEY && String(process.env.ADMIN_API_KEY);
+    const hdrAuth = req.headers['authorization'];
+    const hdrKey = req.headers['x-admin-api-key'] || req.headers['x-admin-apikey'] || req.headers['x-api-key'];
+    const token = hdrKey || (hdrAuth && hdrAuth.startsWith('Bearer ') ? hdrAuth.slice(7) : null);
+    let authorized = false;
+    if (envKey && token && token === envKey) {
+      authorized = true;
+    } else {
+      const session = await getServerSession(req, res, authOptions);
+      authorized = await isAdmin(session);
+    }
+    if (!authorized) return res.status(403).json({ ok:false, error: 'Forbidden' });
     if (req.method !== 'POST') return res.status(405).json({ ok:false, error: 'Method not allowed' });
 
     const { client } = await sharedConnect();
@@ -18,12 +29,22 @@ export default async function handler(req, res) {
     const col = db.collection('events_unified');
     const artistGenres = db.collection('artistGenres');
 
-    const max = Math.max(1, Math.min(2000, Number(req.body?.limit || req.query?.limit || 1000)));
+  // Allow larger runs (up to 5000) to support deeper backfills
+  const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
     const batchSize = Math.max(10, Math.min(200, Number(req.body?.batchSize || req.query?.batchSize || 100)));
 
+    // Include events primarily from EDMtrain OR where EDMtrain is a contributor,
+    // and only those missing normalized genres
     const query = {
-      source: { $regex: /edmtrain/i },
-      $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ]
+      $and: [
+        {
+          $or: [
+            { source: { $regex: /edmtrain/i } },
+            { contributors: { $regex: /edmtrain/i } }
+          ]
+        },
+        { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] }
+      ]
     };
 
     const total = await col.countDocuments(query).catch(()=>0);
@@ -46,27 +67,28 @@ export default async function handler(req, res) {
         }
       }
       const nameArr = Array.from(names);
-      if (!nameArr.length) continue;
 
-      // Build OR conditions for case-insensitive exact matches
-      const orConds = [];
-      for (const n of nameArr) {
-        orConds.push({ artistName: { $regex: new RegExp(`^${n}$`, 'i') } });
-        orConds.push({ originalName: { $regex: new RegExp(`^${n}$`, 'i') } });
-        orConds.push({ name: { $regex: new RegExp(`^${n}$`, 'i') } });
-      }
-      const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1 });
+      // Look up artist-derived genres only when we have names; otherwise proceed with empty map
       const byLower = new Map();
-      const pushArtist = (doc) => {
-        const gs = Array.isArray(doc?.genres) ? doc.genres : [];
-        const keys = [doc?.artistName, doc?.originalName, doc?.name].map(toKey).filter(Boolean);
-        for (const k of keys) {
-          if (!byLower.has(k)) byLower.set(k, new Set());
-          const set = byLower.get(k);
-          for (const g of gs) { const s = toKey(g); if (s) set.add(s); }
+      if (nameArr.length) {
+        const orConds = [];
+        for (const n of nameArr) {
+          orConds.push({ artistName: { $regex: new RegExp(`^${n}$`, 'i') } });
+          orConds.push({ originalName: { $regex: new RegExp(`^${n}$`, 'i') } });
+          orConds.push({ name: { $regex: new RegExp(`^${n}$`, 'i') } });
         }
-      };
-      while (await cur.hasNext()) pushArtist(await cur.next());
+        const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1 });
+        const pushArtist = (doc) => {
+          const gs = Array.isArray(doc?.genres) ? doc.genres : [];
+          const keys = [doc?.artistName, doc?.originalName, doc?.name].map(toKey).filter(Boolean);
+          for (const k of keys) {
+            if (!byLower.has(k)) byLower.set(k, new Set());
+            const set = byLower.get(k);
+            for (const g of gs) { const s = toKey(g); if (s) set.add(s); }
+          }
+        };
+        while (await cur.hasNext()) pushArtist(await cur.next());
+      }
 
       // Build bulk updates
       const bulk = col.initializeUnorderedBulkOp();
