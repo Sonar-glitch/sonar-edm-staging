@@ -277,7 +277,7 @@ export default async function handler(req, res) {
       ]).toArray();
       const names = eventsAgg.map(x => String(x.city)).filter(Boolean);
       const qrecs = await cityReqCol.find({ city: { $in: names.map(n => n.toLowerCase()) } })
-        .project({ city: 1, status: 1, requestedAt: 1, lastRequestedAt: 1, processingStartedAt: 1, completedAt: 1, errorMessage: 1 })
+        .project({ city: 1, status: 1, requestedAt: 1, lastRequestedAt: 1, processingStartedAt: 1, completedAt: 1, errorMessage: 1, errorSource: 1 })
         .toArray();
       const byCity = new Map(qrecs.map(q => [String(q.city || '').toLowerCase(), q]));
       let errors = [];
@@ -294,7 +294,12 @@ export default async function handler(req, res) {
           if (hrs > 6) citySummary.stalled++;
           else if (hrs > 1) citySummary.backlog++;
         }
-        if (q.errorMessage) errors.push(q.errorMessage);
+        if (q.errorMessage) {
+          errors.push(q.errorMessage);
+          if (!citySummary.byCity) citySummary.byCity = {};
+          if (!citySummary.byCity[n]) citySummary.byCity[n] = { city: n, errors: [] };
+          citySummary.byCity[n].errors.push({ message: q.errorMessage, source: normalizeSourceName(q.errorSource || 'unknown') });
+        }
       }
       // summarize top error messages
       const freq = errors.reduce((m, e) => { const k = String(e); m[k] = (m[k]||0)+1; return m; }, {});
@@ -478,7 +483,7 @@ export default async function handler(req, res) {
           { $project: {
             source: { $ifNull: ['$source','unknown'] },
             contributors: { $ifNull: ['$contributors', []] },
-            city: '$venue.city',
+            city: { $ifNull: ['$venue.city', { $ifNull: ['$city', null] }] },
             hasNG: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
             hasAP: {
               $or: [
@@ -532,7 +537,11 @@ export default async function handler(req, res) {
           }},
           { $project: { _id: 0, source: '$_id.source', city: '$_id.city', totalUpcoming: 1, contributedUpcoming: 1, edmUpcoming: 1, withNG: 1, withAP: 1, vibeReady: 1, vibeBest: 1 } }
   ]).toArray();
-  perSourceCityData = perSourceCity;
+  // Filter out records without a usable city name (null/empty)
+  perSourceCityData = perSourceCity.filter(r => {
+    const s = String(r.city || '').trim();
+    return s && s !== 'null' && s !== 'undefined';
+  });
 
         // Rate-limit counts per source
         const rlBySource = {};
@@ -608,7 +617,7 @@ export default async function handler(req, res) {
           entry.sums.vibeBest += r.vibeBest;
         }
 
-        sourceMonitoring = Object.values(bySource).map(s => {
+  sourceMonitoring = Object.values(bySource).map(s => {
           const t = s.totals;
           const coverage = {
             normalizedGenresPct: t.totalUpcoming ? Math.round((t.withNG / t.totalUpcoming) * 100) : 0,
@@ -648,6 +657,16 @@ export default async function handler(req, res) {
           const thr = throttleBySource[key] || null;
           const contributedTotal = contributionsOverallMap[key] || t.contributedUpcoming || 0;
           const cityContribMap = contributionsBySourceCity[key] || {};
+          // Compute a recommended action hint per source
+          let recommended = null;
+          const catTop = (errorInsights.categories || [])[0]?.category;
+          if (rl.recentRateLimitedCount15m > 0 || catTop === 'rate_limited') {
+            recommended = { key: 'backoff_x2', label: 'Adjust rate ×2', reason: 'recent 429s detected' };
+          } else if ((notReady.missingNormalizedGenres || 0) > (notReady.missingAudioProfile || 0)) {
+            recommended = { key: 'backfill_genres', label: 'Backfill genres', reason: 'most events lack genres' };
+          } else if ((notReady.missingAudioProfile || 0) > 0) {
+            recommended = { key: 'recompute_audio', label: 'Recompute audio', reason: 'most events lack audio' };
+          }
           return {
             source: key,
             totals: { totalUpcoming: t.totalUpcoming, contributedUpcoming: contributedTotal, edmUpcoming: t.edmUpcoming },
@@ -655,7 +674,10 @@ export default async function handler(req, res) {
             coverage,
             notReady,
             readinessGapPct: 100 - coverage.vibeReadyPct,
+            vibeGaps: gapsBySource[key]?.gaps || null,
+            readinessPresence: gapsBySource[key]?.totals || null,
             rateLimit: { ...rl, throttleRequest: thr },
+            recommendedAction: recommended,
             allocationPlan,
             worker: heartbeatBySource[key] || null,
             cities: cityRows.map(c => ({

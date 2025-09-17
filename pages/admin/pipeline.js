@@ -48,6 +48,9 @@ export default function PipelineHealth() {
   const [sourceBusy, setSourceBusy] = useState({});
   const [sourceMsg, setSourceMsg] = useState({});
 
+  const [autoMsg, setAutoMsg] = useState('');
+  const [autoBusy, setAutoBusy] = useState(false);
+
   async function runLookup(e){
     e && e.preventDefault();
     if (!lookupUrl && !lookupTitle) { setLookupErr('Enter URL or title'); return; }
@@ -147,6 +150,16 @@ export default function PipelineHealth() {
   }
 
   function pct(n) { return Math.max(0, Math.min(100, Math.round(Number(n) || 0))); }
+
+  // Lightweight classifier mirroring API logic for city-level hints
+  function classifyError(msg) {
+    const s = String(msg || '');
+    if (/429|rate limit|Too Many Requests/i.test(s)) return { category: 'rate_limited', transient: true };
+    if (/5\d{2}\b|ECONNRESET|ETIMEDOUT|timeout|network|ENOTFOUND|ECONNREFUSED|fetch failed/i.test(s)) return { category: 'network_or_5xx', transient: true };
+    if (/403|401|unauthorized|forbidden|captcha|blocked|access denied/i.test(s)) return { category: 'auth_or_blocked', transient: false };
+    if (/404|not found|no events/i.test(s)) return { category: 'not_found', transient: false };
+    return { category: 'unknown', transient: false };
+  }
 
   // Generic, reusable panel for a data source
   function SourcePanel({ s, globalRateLimit }) {
@@ -287,10 +300,35 @@ export default function PipelineHealth() {
           </div>
         )}
 
-        <div className="mt-3 flex items-center gap-2">
-          <button disabled={busy} onClick={()=>throttle(srcKey, 2, undefined, `${s.source} backoff x2`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x2</button>
-          <button disabled={busy} onClick={()=>throttle(srcKey, 4, undefined, `${s.source} backoff x4`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x4</button>
-          <button disabled={busy} onClick={()=>throttle(srcKey, 1, 0, `${s.source} resume normal`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Resume</button>
+        {/* Suggested action hint */}
+        {s.recommendedAction && (
+          <div className="mt-2 text-xs" style={{color:'#9CA3AF'}}>
+            Suggested: <span style={{color:'#E6E6E6'}}>{s.recommendedAction.label}</span>
+            {s.recommendedAction.reason ? ` • ${s.recommendedAction.reason}` : ''}
+          </div>
+        )}
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            disabled={busy}
+            onClick={()=>throttle(srcKey, 2, undefined, `${s.source} backoff x2`)}
+            className="px-2 py-1 rounded text-xs"
+            style={{
+              background: s.recommendedAction?.key==='backoff_x2' ? 'linear-gradient(90deg,#00cfffb3,#ff00ccb3)' : '#0f1420',
+              color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
+            }}
+          >Backoff x2</button>
+          <button
+            disabled={busy}
+            onClick={()=>throttle(srcKey, 4, undefined, `${s.source} backoff x4`)}
+            className="px-2 py-1 rounded text-xs"
+            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+          >Backoff x4</button>
+          <button
+            disabled={busy}
+            onClick={()=>throttle(srcKey, 1, 0, `${s.source} resume normal`)}
+            className="px-2 py-1 rounded text-xs"
+            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+          >Resume</button>
           <label className="text-xs" style={{color:'#9CA3AF', marginLeft:8}}>Allocation:</label>
           <select disabled={busy} defaultValue={s.allocationPlan?.policy || 'proportional-by-edm'} onChange={(e)=>setAllocation(srcKey, e.target.value)} className="px-2 py-1 rounded text-xs" style={{background:'#101522', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}}>
             <option value="proportional-by-edm">proportional-by-edm</option>
@@ -303,7 +341,11 @@ export default function PipelineHealth() {
         <div className="flex items-center gap-2 mt-1">
           <button
             onClick={async ()=>{ try { setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''})); const r=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source, transientOnly: true })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Re-enqueue failed'); setSourceMsg(x=>({...x,[srcKey]:`Queued ${j.requeued||0} transient error cities` })); await loadData(); } catch(e){ setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); } finally { setSourceBusy(x=>({...x,[srcKey]:false})); } }}
-            className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+            className="px-2 py-1 rounded text-xs"
+            style={{
+              background: s.recommendedAction?.key==='requeue_transient' ? 'linear-gradient(90deg,#00cfffb3,#ff00ccb3)' : '#0f1420',
+              color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
+            }}>
             Auto-resolve transient errors
           </button>
           <button
@@ -318,7 +360,12 @@ export default function PipelineHealth() {
           <details className="mt-3">
             <summary className="cursor-pointer text-sm" style={{color:'#DADADA'}}>Top cities (by upcoming)</summary>
             <div className="mt-2 grid grid-cols-1 gap-2">
-              {s.cities.slice(0,12).map((c,i)=>(
+              {s.cities.slice(0,12).map((c,i)=>{
+                const cityErrs = data?.citySummary?.byCity?.[c.city]?.errors || [];
+                const errForThisSource = cityErrs.find(e => (e.source||'').toLowerCase()===srcKey);
+                const cat = errForThisSource ? classifyError(errForThisSource.message) : null;
+                const recKey = cat?.category==='rate_limited' ? 'backoff_x2' : (cat?.transient ? 'requeue_source' : null);
+                return (
                 <div key={i} className="rounded p-2" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.12)'}}>
                   <div className="flex items-center justify-between">
                     <div className="text-xs" style={{color:'#9CA3AF'}}>
@@ -327,7 +374,11 @@ export default function PipelineHealth() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={async ()=>{ try { setCityMsgs(x=>({...x,[c.city]:''})); const r=await fetch('/api/admin/requeue-city',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Requeue failed'); setCityMsgs(x=>({...x,[c.city]:`Queued` })); await loadData(); } catch(e){ setCityMsgs(x=>({...x,[c.city]:`Error: ${e.message}`})); } }}
-                        className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                        className="px-2 py-1 rounded text-xs"
+                        style={{
+                          background: recKey==='requeue_source' ? 'linear-gradient(90deg,#00cfffb3,#ff00ccb3)' : '#0f1420',
+                          color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
+                        }}>
                         Re-enqueue city
                       </button>
                       {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.some(e=> (e.source||'').toLowerCase()===(s.source||'').toLowerCase()) && (
@@ -337,11 +388,22 @@ export default function PipelineHealth() {
                           Re-enqueue {s.source}
                         </button>
                       )}
+                      {recKey==='backoff_x2' && (
+                        <button
+                          onClick={()=>throttle(srcKey, 2, undefined, `${s.source} backoff x2 (city hint)`)}
+                          className="px-2 py-1 rounded text-xs"
+                          style={{background:'linear-gradient(90deg,#00cfffb3,#ff00ccb3)', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                          Backoff x2
+                        </button>
+                      )}
                     </div>
                   </div>
-                  {cityMsgs[c.city] && <div className="text-xs mt-1" style={{color:'#7a8aa0'}}>{cityMsgs[c.city]}</div>}
+                  <div className="text-xs mt-1" style={{color:'#7a8aa0'}}>
+                    {cityMsgs[c.city] || (errForThisSource ? `Error: ${errForThisSource.message.slice(0,120)}` : '')}
+                    {recKey && <span> • Suggested: {recKey==='backoff_x2' ? 'Adjust rate ×2' : 'Re-enqueue'}</span>}
+                  </div>
                 </div>
-              ))}
+              );})}
             </div>
           </details>
         )}
@@ -380,6 +442,17 @@ export default function PipelineHealth() {
                 <h2 className="text-xl" style={{color:'#DADADA'}}>Pipeline Overview</h2>
               </div>
               <HealthBadge health={data.health} />
+            </div>
+            {/* Auto-enrich trigger */}
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                disabled={autoBusy}
+                onClick={async ()=>{ try{ setAutoBusy(true); setAutoMsg(''); const r=await fetch('/api/admin/auto-enrich',{method:'POST'}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Auto-enrich failed'); setAutoMsg(`Auto-enrich ran • genres: ${j.summary.invoked.genres.join(',')||'—'} • audio: ${j.summary.invoked.audio?'yes':'no'}`); await loadData(); } catch(e){ setAutoMsg(`Error: ${e.message}`);} finally{ setAutoBusy(false);} }}
+                className="px-2 py-1 rounded text-xs"
+                style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2')}}>
+                {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich' }
+              </button>
+              {autoMsg && <div className="text-xs" style={{color:'#7a8aa0'}}>{autoMsg}</div>}
             </div>
             <div className="mt-1 text-sm" style={{color:'#9CA3AF'}}>
               Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources (active/integrated): {data.totals.sources}/{data.totals.integratedSources || data.totals.sources}
@@ -650,13 +723,13 @@ export default function PipelineHealth() {
                         <button
                           onClick={async ()=>{ try { await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 }) }); await loadData(); } catch(e){} }}
                           className="px-2 py-1 rounded text-xs"
-                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2')}}
                         >Re-enqueue</button>
                         {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.length>0 && data.citySummary.byCity[c.city].errors.map((e,idx)=> (
                           <button key={idx}
                             onClick={async ()=>{ try { await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1, source: e.source }) }); await loadData(); } catch(_e){} }}
                             className="px-2 py-1 rounded text-xs"
-                            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2')}}
                           >Re-enqueue {e.source}</button>
                         ))}
                       </div>
