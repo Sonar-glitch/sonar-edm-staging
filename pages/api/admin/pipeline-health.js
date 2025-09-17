@@ -204,10 +204,66 @@ export default async function handler(req, res) {
       }, {});
     } catch {}
 
+    // Diagnose no_artists causes per source
+    let noArtistsCausesBySource = {};
+    try {
+      const causeAgg = await eventsCol.aggregate([
+        { $match: upcomingMatchExpr(now) },
+        { $project: {
+            source: { $ifNull: ['$source','unknown'] },
+            contributors: { $ifNull: ['$contributors', []] },
+            artists: 1,
+            artistList: 1,
+            name: 1,
+            venueName: '$venue.name',
+            city: '$venue.city',
+            cause: '$meta.artistGapCause'
+          }
+        },
+        { $addFields: {
+            artistObjs: {
+              $cond: [
+                { $gt: [ { $size: { $ifNull: ['$artists', []] } }, 0 ] },
+                { $ifNull: ['$artists', []] },
+                { $map: { input: { $ifNull: ['$artistList', []] }, as: 'n', in: { name: '$$n' } } }
+              ]
+            },
+            hasArtists: { $gt: [ { $size: { $ifNull: ['$artists', []] } }, 0 ] }
+          }
+        },
+        { $addFields: { hasArtists: { $gt: [ { $size: '$artistObjs' }, 0 ] } } },
+        { $match: { hasArtists: false } },
+        { $group: {
+            _id: '$source',
+            totalNoArtists: { $sum: 1 },
+            // Prefer stamped cause; fallback to heuristics on name/venue
+            stampedFestival: { $sum: { $cond: [ { $eq: ['$cause','festival_like'] }, 1, 0 ] } },
+            stampedTba: { $sum: { $cond: [ { $eq: ['$cause','tba_residency'] }, 1, 0 ] } },
+            festivalHeuristic: { $sum: { $cond: [ { $or: [
+              { $regexMatch: { input: { $ifNull: ['$name',''] }, regex: /(festival|block\s*party|weekender|weekend\s*festival|music\s*festival)/i } },
+              { $regexMatch: { input: { $ifNull: ['$venueName',''] }, regex: /(park|fairgrounds|festival|plaza|island|beach|speedway|grounds|field|site)/i } }
+            ] }, 1, 0 ] } },
+            tbaHeuristic: { $sum: { $cond: [ { $regexMatch: { input: { $ifNull: ['$name',''] }, regex: /(\bTBA\b|Residents|All\s*Night|Special\s*Guest|Open\s*Decks|Weekly)/i } }, 1, 0 ] } },
+            cityBlank: { $sum: { $cond: [ { $or: [ { $eq: ['$city', null] }, { $eq: [ { $trim: { input: { $toString: '$city' } } }, '' ] } ] }, 1, 0 ] } }
+          }
+        }
+      ]).toArray();
+      noArtistsCausesBySource = (causeAgg || []).reduce((acc, r) => {
+        const key = normalizeSourceName(r._id);
+        const festivalLike = (r.stampedFestival || 0) + Math.max(0, (r.festivalHeuristic || 0) - (r.stampedFestival || 0));
+        const tbaResidency = (r.stampedTba || 0) + Math.max(0, (r.tbaHeuristic || 0) - (r.stampedTba || 0));
+        const total = r.totalNoArtists || 0;
+        const unknown = Math.max(0, total - festivalLike - tbaResidency);
+        acc[key] = { totalNoArtists: total, festival_like: festivalLike, tba_residency: tbaResidency, unknown, cityBlank: r.cityBlank || 0 };
+        return acc;
+      }, {});
+    } catch {}
+
     const sources = sourcesBase.map(s => ({
       ...s,
       vibeGaps: gapsBySource[s.source]?.gaps || null,
       readinessPresence: gapsBySource[s.source]?.totals || null,
+      noArtistsCauses: noArtistsCausesBySource[s.source] || null,
     }));
 
     let contributionsOverallMap = {};
