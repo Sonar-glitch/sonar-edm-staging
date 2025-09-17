@@ -347,7 +347,8 @@ export default function PipelineHealth() {
               color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
             }}>
             Auto-resolve transient errors
-              <button
+          </button>
+          <button
                 disabled={autoBusy}
                 onClick={async ()=>{
                   try {
@@ -369,6 +370,7 @@ export default function PipelineHealth() {
                 style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
                 {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich'}
               </button>
+  </div>
 
         {/* Per-source cities distribution */}
         {Array.isArray(s.cities) && s.cities.length>0 && (
@@ -738,13 +740,13 @@ export default function PipelineHealth() {
                         <button
                           onClick={async ()=>{ try { await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 }) }); await loadData(); } catch(e){} }}
                           className="px-2 py-1 rounded text-xs"
-                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2')}}
+                          style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
                         >Re-enqueue</button>
                         {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.length>0 && data.citySummary.byCity[c.city].errors.map((e,idx)=> (
                           <button key={idx}
                             onClick={async ()=>{ try { await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1, source: e.source }) }); await loadData(); } catch(_e){} }}
                             className="px-2 py-1 rounded text-xs"
-                            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2')}}
+                            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
                           >Re-enqueue {e.source}</button>
                         ))}
                       </div>
