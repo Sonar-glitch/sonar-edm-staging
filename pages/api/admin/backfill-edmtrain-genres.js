@@ -101,31 +101,45 @@ export default async function handler(req, res) {
 
       // Collect artist names for this batch
       const names = new Set();
+      const spotifyIds = new Set();
       for (const e of batch) {
         const arr = Array.isArray(e?.artists) ? e.artists : [];
         for (const a of arr) {
           const n = typeof a === 'object' ? a?.name : a;
           if (n && typeof n === 'string') names.add(toKey(n));
+          const sid = (typeof a === 'object' && (a?.spotifyId || (a?.spotifyUrl && (a.spotifyUrl.match(/open\.spotify\.com\/artist\/([a-zA-Z0-9]+)/)?.[1] || a.spotifyUrl.match(/spotify:artist:([a-zA-Z0-9]+)/)?.[1])))) || null;
+          if (sid) spotifyIds.add(String(sid));
         }
       }
       const nameArr = Array.from(names);
+      const idArr = Array.from(spotifyIds);
 
       // Look up artist-derived genres only when we have names; otherwise proceed with empty map
       const byLower = new Map();
-      if (nameArr.length) {
+      const bySpotifyId = new Map();
+      if (nameArr.length || idArr.length) {
         const orConds = [];
         for (const n of nameArr) {
           orConds.push({ artistName: { $regex: new RegExp(`^${n}$`, 'i') } });
           orConds.push({ originalName: { $regex: new RegExp(`^${n}$`, 'i') } });
           orConds.push({ name: { $regex: new RegExp(`^${n}$`, 'i') } });
         }
-        const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1 });
+        if (idArr.length) {
+          orConds.push({ spotifyId: { $in: idArr } });
+        }
+        const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1, spotifyId:1 });
         const pushArtist = (doc) => {
           const gs = Array.isArray(doc?.genres) ? doc.genres : [];
           const keys = [doc?.artistName, doc?.originalName, doc?.name].map(toKey).filter(Boolean);
           for (const k of keys) {
             if (!byLower.has(k)) byLower.set(k, new Set());
             const set = byLower.get(k);
+            for (const g of gs) { const s = toKey(g); if (s) set.add(s); }
+          }
+          if (doc?.spotifyId) {
+            const k = String(doc.spotifyId);
+            if (!bySpotifyId.has(k)) bySpotifyId.set(k, new Set());
+            const set = bySpotifyId.get(k);
             for (const g of gs) { const s = toKey(g); if (s) set.add(s); }
           }
         };
@@ -145,6 +159,11 @@ export default async function handler(req, res) {
           const n = typeof a === 'object' ? a?.name : a;
           const set = byLower.get(toKey(n));
           if (set) { for (const gg of set) found.add(gg); }
+          const sid = (typeof a === 'object' && (a?.spotifyId || (a?.spotifyUrl && (a.spotifyUrl.match(/open\.spotify\.com\/artist\/([a-zA-Z0-9]+)/)?.[1] || a.spotifyUrl.match(/spotify:artist:([a-zA-Z0-9]+)/)?.[1])))) || null;
+          if (sid) {
+            const sset = bySpotifyId.get(String(sid));
+            if (sset) { for (const gg of sset) found.add(gg); }
+          }
         }
         let merged = Array.from(found);
         // If nothing found from current fields and artists, try text-based heuristics
