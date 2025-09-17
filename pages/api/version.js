@@ -15,7 +15,11 @@ function loadBuildInfo() {
     shortSha,
     fullSha: sha,
     startedAt: startedAt.toISOString(),
-    note: 'Use this endpoint to confirm the frontend/API release version.'
+    note: 'Use this endpoint to confirm the frontend/API release version.',
+    dyno: process.env.DYNO || null,
+    appName: process.env.HEROKU_APP_NAME || null,
+    releaseVersion: process.env.HEROKU_RELEASE_VERSION || null,
+    releaseCreatedAt: process.env.HEROKU_RELEASE_CREATED_AT || null
   };
   return buildInfo;
 }

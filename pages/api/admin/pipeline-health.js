@@ -73,7 +73,7 @@ export default async function handler(req, res) {
 
     // Aggregate upcoming KPIs by dynamic source, including EDM share
     const edmRegexList = [
-      'house','techno','trance','dubstep','drum','dnb','bass','electro','progressive','hardstyle','psytrance','tech house','deep house'
+      'edm','house','techno','trance','dubstep','drum','dnb','bass','electro','progressive','hardstyle','psytrance','tech house','deep house'
     ];
     const upcomingKpis = await eventsCol.aggregate([
       { $match: upcomingMatchExpr(now) },
@@ -95,17 +95,14 @@ export default async function handler(req, res) {
             ]
           },
           isEDM: {
-            $anyElementTrue: {
-              $map: {
-                input: { $ifNull: ['$normalizedGenres', []] },
-                as: 'g',
-                in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } }
-              }
-            }
+            $or: [
+              { $anyElementTrue: { $map: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
+              { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } }
+            ]
           },
           lastUpdatedAt: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] } ] },
           lastEventDate: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] }
-          }
+        }
       },
       { $group: {
           _id: '$source',
@@ -117,108 +114,22 @@ export default async function handler(req, res) {
           withVibeReady: { $sum: { $cond: [ { $or: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
           withVibeBest: { $sum: { $cond: [ { $and: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
           edmUpcoming: { $sum: { $cond: ['$isEDM', 1, 0] } },
-          lastUpdatedAt: { $max: '$lastUpdatedAt' },
-          lastEventDate: { $max: '$lastEventDate' }
-        }
-      },
-      { $project: {
-          source: '$_id', _id: 0,
-          totalUpcoming: 1,
-          withNormalizedGenres: 1,
-          withAudioProfile: 1,
-          withArtists: 1,
-          withVibeReady: 1,
-          withVibeBest: 1,
-          edmUpcoming: 1,
-          lastUpdatedAt: 1,
-          lastEventDate: 1
-        }
-      },
-      { $sort: { source: 1 } }
+          added24h: { $sum: { $cond: [ { $gte: ['$lastUpdatedAt', since24h] }, 1, 0 ] } }
+        }}
     ]).toArray();
+    const sources = (upcomingKpis || []).map(r => ({
+      source: normalizeSourceName(r._id),
+      totalUpcoming: r.totalUpcoming || 0,
+      contributedUpcoming: r.contributedUpcoming || 0,
+      withNormalizedGenres: r.withNormalizedGenres || 0,
+      withAudioProfile: r.withAudioProfile || 0,
+      withArtists: r.withArtists || 0,
+      withVibeReady: r.withVibeReady || 0,
+      withVibeBest: r.withVibeBest || 0,
+      edmUpcoming: r.edmUpcoming || 0,
+      added24h: r.added24h || 0,
+    })).sort((a,b)=> b.totalUpcoming - a.totalUpcoming);
 
-    // Recent adds in last 24h by source (coalesced timestamp in case createdAt wasn't set by older writers)
-    const recentAdds = await eventsCol.aggregate([
-      { $addFields: {
-          coalescedTs: { $ifNull: [ '$createdAt', { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', null ] } ] } ] }
-        }
-      },
-      { $match: { coalescedTs: { $gte: since24h } } },
-      { $group: { _id: { $ifNull: ['$source', 'unknown'] }, added24h: { $sum: 1 } } },
-      { $project: { source: '$_id', _id: 0, added24h: 1 } }
-    ]).toArray();
-    const addsMap = new Map(recentAdds.map(r => [r.source, r.added24h]));
-
-    // Merge adds into KPIs
-    // Build 7d trend of added events per source
-    const sevenDaysAgo = new Date(Date.now() - 7*24*60*60*1000);
-    const trend7dAgg = await eventsCol.aggregate([
-      { $addFields: {
-          coalescedTs: { $ifNull: [ '$createdAt', { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', null ] } ] } ] }
-        }
-      },
-      { $match: { coalescedTs: { $gte: sevenDaysAgo } } },
-      { $project: {
-          source: { $ifNull: ['$source','unknown'] },
-          day: { $dateToString: { format: '%Y-%m-%d', date: '$coalescedTs' } }
-        }
-      },
-      { $group: { _id: { source: '$source', day: '$day' }, count: { $sum: 1 } } },
-      { $project: { _id:0, source: '$_id.source', day: '$_id.day', count: 1 } },
-      { $sort: { day: 1 } }
-    ]).toArray();
-    const trendMap = trend7dAgg.reduce((acc, r) => {
-      if (!acc[r.source]) acc[r.source] = [];
-      acc[r.source].push({ day: r.day, count: r.count });
-      return acc;
-    }, {});
-
-    // Build 30d trend of added events per source
-    const thirtyDaysAgo = new Date(Date.now() - 30*24*60*60*1000);
-    const trend30dAgg = await eventsCol.aggregate([
-      { $addFields: {
-          coalescedTs: { $ifNull: [ '$createdAt', { $ifNull: [ '$updatedAt', { $ifNull: [ '$meta.lastUpsert', null ] } ] } ] }
-        }
-      },
-      { $match: { coalescedTs: { $gte: thirtyDaysAgo } } },
-      { $project: {
-          source: { $ifNull: ['$source','unknown'] },
-          day: { $dateToString: { format: '%Y-%m-%d', date: '$coalescedTs' } }
-        }
-      },
-      { $group: { _id: { source: '$source', day: '$day' }, count: { $sum: 1 } } },
-      { $project: { _id:0, source: '$_id.source', day: '$_id.day', count: 1 } },
-      { $sort: { day: 1 } }
-    ]).toArray();
-    const trend30Map = trend30dAgg.reduce((acc, r) => {
-      if (!acc[r.source]) acc[r.source] = [];
-      acc[r.source].push({ day: r.day, count: r.count });
-      return acc;
-    }, {});
-
-    const sources = upcomingKpis.map(s => ({
-      ...s,
-      added24h: addsMap.get(s.source) || 0,
-      edmSharePct: s.totalUpcoming ? Math.round((s.edmUpcoming / s.totalUpcoming) * 100) : 0,
-      edmShareWithinNGPct: s.withNormalizedGenres ? Math.round((s.edmUpcoming / s.withNormalizedGenres) * 100) : 0,
-      trend7d: Array.isArray(trendMap[s.source]) ? trendMap[s.source] : [],
-      trend30d: Array.isArray(trend30Map[s.source]) ? trend30Map[s.source] : [],
-      coverage: {
-        normalizedGenresPct: s.totalUpcoming ? Math.round((s.withNormalizedGenres / s.totalUpcoming) * 100) : 0,
-        audioProfilePct: s.totalUpcoming ? Math.round((s.withAudioProfile / s.totalUpcoming) * 100) : 0,
-        artistsPct: s.totalUpcoming ? Math.round((s.withArtists / s.totalUpcoming) * 100) : 0,
-        vibeReadyPct: s.totalUpcoming ? Math.round((s.withVibeReady / s.totalUpcoming) * 100) : 0,
-        vibeBestPct: s.totalUpcoming ? Math.round((s.withVibeBest / s.totalUpcoming) * 100) : 0
-      },
-      notReady: {
-        missingNormalizedGenres: Math.max(0, (s.totalUpcoming || 0) - (s.withNormalizedGenres || 0)),
-        missingAudioProfile: Math.max(0, (s.totalUpcoming || 0) - (s.withAudioProfile || 0)),
-        notReadyCount: Math.max(0, (s.totalUpcoming || 0) - (s.withVibeReady || 0))
-      },
-      contributedUpcoming: s.contributedUpcoming || 0
-    }));
-
-    // Compute contributions by contributor (overall and per city)
     let contributionsOverallMap = {};
     let contributionsBySourceCity = {};
     try {
@@ -274,6 +185,7 @@ export default async function handler(req, res) {
   let rateLimit = { observed: false, windowMinutes: 60, recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0, providers: [], lastRateLimitedAt: null, backoffFactors: [2,4], cooldownMinutes: 15, throttleRequest: null, estimate: null };
   let sourceMonitoring = [];
   let perSourceCityData = [];
+  let mergedAwayBySource = {};
   let heartbeatBySource = {};
     try {
       const now = new Date();
@@ -493,14 +405,38 @@ export default async function handler(req, res) {
                 { $gt: [ { $size: { $objectToArray: { $ifNull: ['$soundProfile', {}] } } }, 0 ] }
               ]
             },
+            // More permissive EDM detection: normalizedGenres OR raw genres OR EDMtrain provenance
             isEDM: {
-              $anyElementTrue: {
-                $map: {
-                  input: { $ifNull: ['$normalizedGenres', []] },
-                  as: 'g',
-                  in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
+              $or: [
+                {
+                  $anyElementTrue: {
+                    $map: {
+                      input: { $ifNull: ['$normalizedGenres', []] },
+                      as: 'g',
+                      in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('edm|house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
+                    }
+                  }
+                },
+                {
+                  $anyElementTrue: {
+                    $map: {
+                      input: { $ifNull: ['$genres', []] },
+                      as: 'g',
+                      in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('edm|house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
+                    }
+                  }
+                },
+                { $regexMatch: { input: { $toString: '$source' }, regex: /edm\s*train/i } },
+                {
+                  $anyElementTrue: {
+                    $map: {
+                      input: { $ifNull: ['$contributors', []] },
+                      as: 'c',
+                      in: { $regexMatch: { input: { $toString: '$$c' }, regex: /edm\s*train/i } }
+                    }
+                  }
                 }
-              }
+              ]
             }
           }},
           { $group: {
@@ -542,11 +478,28 @@ export default async function handler(req, res) {
           };
         }
 
-        // Organize per source
+        const normalizeCityName = (name) => {
+          const s = String(name || '').trim();
+          const l = s.toLowerCase();
+          const alias = {
+            'nyc': 'New York',
+            'new york city': 'New York',
+            'new york, ny': 'New York',
+            'new york, new york': 'New York',
+            'toronto, on': 'Toronto',
+            'toronto, ontario': 'Toronto',
+            'la': 'Los Angeles',
+            'los angeles, ca': 'Los Angeles',
+          };
+          if (alias[l]) return alias[l];
+          const base = s.split(',')[0].trim();
+          return base.replace(/\b\w/g, (c)=>c.toUpperCase());
+        };
+
         const bySource = {};
         for (const r of perSourceCity) {
           const src = normalizeSourceName(r.source);
-          if (!bySource[src]) bySource[src] = { source: src, totals: { totalUpcoming: 0, contributedUpcoming: 0, edmUpcoming: 0, withNG: 0, withAP: 0, vibeReady: 0, vibeBest: 0 }, cities: [] };
+          if (!bySource[src]) bySource[src] = { source: src, totals: { totalUpcoming: 0, contributedUpcoming: 0, edmUpcoming: 0, withNG: 0, withAP: 0, vibeReady: 0, vibeBest: 0 }, cityMap: new Map() };
           bySource[src].totals.totalUpcoming += r.totalUpcoming;
           bySource[src].totals.contributedUpcoming += r.contributedUpcoming || 0;
           bySource[src].totals.edmUpcoming += r.edmUpcoming;
@@ -554,22 +507,22 @@ export default async function handler(req, res) {
           bySource[src].totals.withAP += r.withAP;
           bySource[src].totals.vibeReady += r.vibeReady;
           bySource[src].totals.vibeBest += r.vibeBest;
-          const coverage = {
-            normalizedGenresPct: r.totalUpcoming ? Math.round((r.withNG / r.totalUpcoming) * 100) : 0,
-            audioProfilePct: r.totalUpcoming ? Math.round((r.withAP / r.totalUpcoming) * 100) : 0,
-            vibeReadyPct: r.totalUpcoming ? Math.round((r.vibeReady / r.totalUpcoming) * 100) : 0,
-            vibeBestPct: r.totalUpcoming ? Math.round((r.vibeBest / r.totalUpcoming) * 100) : 0,
-          };
-          bySource[src].cities.push({
-            city: r.city,
-            counts: { totalUpcoming: r.totalUpcoming, contributedUpcoming: r.contributedUpcoming || 0, edmUpcoming: r.edmUpcoming, vibeReady: r.vibeReady, vibeBest: r.vibeBest },
-            coverage,
-            readinessGapPct: 100 - coverage.vibeReadyPct,
-          });
+
+          const cityKey = normalizeCityName(r.city);
+          if (!bySource[src].cityMap.has(cityKey)) {
+            bySource[src].cityMap.set(cityKey, { city: cityKey, sums: { totalUpcoming: 0, contributedUpcoming: 0, edmUpcoming: 0, withNG: 0, withAP: 0, vibeReady: 0, vibeBest: 0 } });
+          }
+          const entry = bySource[src].cityMap.get(cityKey);
+          entry.sums.totalUpcoming += r.totalUpcoming;
+          entry.sums.contributedUpcoming += r.contributedUpcoming || 0;
+          entry.sums.edmUpcoming += r.edmUpcoming;
+          entry.sums.withNG += r.withNG;
+          entry.sums.withAP += r.withAP;
+          entry.sums.vibeReady += r.vibeReady;
+          entry.sums.vibeBest += r.vibeBest;
         }
 
-        // Build summaries + allocation plans
-  sourceMonitoring = Object.values(bySource).map(s => {
+        sourceMonitoring = Object.values(bySource).map(s => {
           const t = s.totals;
           const coverage = {
             normalizedGenresPct: t.totalUpcoming ? Math.round((t.withNG / t.totalUpcoming) * 100) : 0,
@@ -582,34 +535,44 @@ export default async function handler(req, res) {
             missingAudioProfile: Math.max(0, (t.totalUpcoming || 0) - (t.withAP || 0)),
             notReadyCount: Math.max(0, (t.totalUpcoming || 0) - (t.vibeReady || 0))
           };
-          // allocation: proportional by edmUpcoming, fallback totalUpcoming
-          const totalWeight = s.cities.reduce((acc, c) => acc + (c.counts.edmUpcoming || c.counts.totalUpcoming || 0), 0) || 0;
+
+          const cityRows = Array.from(s.cityMap.values()).map(({ city, sums }) => {
+            const cov = {
+              normalizedGenresPct: sums.totalUpcoming ? Math.round((sums.withNG / sums.totalUpcoming) * 100) : 0,
+              audioProfilePct: sums.totalUpcoming ? Math.round((sums.withAP / sums.totalUpcoming) * 100) : 0,
+              vibeReadyPct: sums.totalUpcoming ? Math.round((sums.vibeReady / sums.totalUpcoming) * 100) : 0,
+              vibeBestPct: sums.totalUpcoming ? Math.round((sums.vibeBest / sums.totalUpcoming) * 100) : 0,
+            };
+            return {
+              city,
+              counts: { totalUpcoming: sums.totalUpcoming, contributedUpcoming: sums.contributedUpcoming || 0, edmUpcoming: sums.edmUpcoming, vibeReady: sums.vibeReady, vibeBest: sums.vibeBest },
+              coverage: cov,
+              readinessGapPct: 100 - cov.vibeReadyPct,
+            };
+          });
+
+          const totalWeight = cityRows.reduce((acc, c) => acc + (c.counts.edmUpcoming || c.counts.totalUpcoming || 0), 0) || 0;
           const allocationPlan = {
             policy: 'proportional-by-edm',
             totalWeight,
-            cities: s.cities.map(c => {
-              const w = (c.counts.edmUpcoming || c.counts.totalUpcoming || 0);
-              const percent = totalWeight ? Math.round((w / totalWeight) * 1000) / 10 : 0;
-              return { city: c.city, weight: w, percent };
-            }).sort((a,b)=>b.weight-a.weight)
+            cities: cityRows.map(c => ({ city: c.city, weight: (c.counts.edmUpcoming || c.counts.totalUpcoming || 0) || 0 })).sort((a,b)=>b.weight-a.weight)
           };
           const key = normalizeSourceName(s.source);
           const rl = rlBySource[key] || { recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0 };
           const thr = throttleBySource[key] || null;
-          // Attach contributed totals from contributions map
           const contributedTotal = contributionsOverallMap[key] || t.contributedUpcoming || 0;
-          // Inject contributed counts into city breakdown where available
           const cityContribMap = contributionsBySourceCity[key] || {};
           return {
             source: key,
             totals: { totalUpcoming: t.totalUpcoming, contributedUpcoming: contributedTotal, edmUpcoming: t.edmUpcoming },
+            presence: { primaryUpcoming: t.totalUpcoming, contributedUpcoming: contributedTotal, combinedUpcoming: (t.totalUpcoming || 0) + (contributedTotal || 0) },
             coverage,
             notReady,
             readinessGapPct: 100 - coverage.vibeReadyPct,
             rateLimit: { ...rl, throttleRequest: thr },
             allocationPlan,
             worker: heartbeatBySource[key] || null,
-            cities: s.cities.map(c => ({
+            cities: cityRows.map(c => ({
               ...c,
               counts: { ...c.counts, contributedUpcoming: cityContribMap[c.city] || c.counts.contributedUpcoming || 0 }
             })).sort((a,b)=> (b.counts.totalUpcoming - a.counts.totalUpcoming))
@@ -857,6 +820,8 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
+      schemaVersion: 2,
+      signature: 'pipeline-health:v2',
       generatedAt: new Date().toISOString(),
       totals,
       sources,
@@ -871,9 +836,11 @@ export default async function handler(req, res) {
       quotaPlan,
       profiles,
       artistCoverage,
+      mergedAwayBySource,
       musicApis: musicApiConfigSummary(),
     });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
 }
+ 
