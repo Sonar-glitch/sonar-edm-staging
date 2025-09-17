@@ -140,9 +140,9 @@ export default async function handler(req, res) {
         if (idArr.length) {
           orConds.push({ spotifyId: { $in: idArr } });
         }
-        const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1, spotifyId:1 });
+        const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, normalizedGenres:1, genres:1, spotifyId:1 });
         const pushArtist = (doc) => {
-          const gs = Array.isArray(doc?.genres) ? doc.genres : [];
+          const gs = Array.isArray(doc?.normalizedGenres) ? doc.normalizedGenres : (Array.isArray(doc?.genres) ? doc.genres : []);
           const keys = [doc?.artistName, doc?.originalName, doc?.name].map(toKey).filter(Boolean);
           for (const k of keys) {
             if (!byLower.has(k)) byLower.set(k, new Set());
