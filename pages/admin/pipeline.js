@@ -151,8 +151,8 @@ export default function PipelineHealth() {
       : null;
     const rl = s.rateLimit || { recentRateLimitedCount15m: prov?.count15 || 0, recentRateLimitedCount60m: prov?.count60 || 0, throttleRequest: s.throttleRequest || null };
 
-    const cov = s.coverage || {};
-    const totals = s.totals || {};
+  const cov = s.coverage || {};
+  const totals = s.totals || {};
 
     async function throttle(source, factor, desiredLoopSleepMs, reason) {
       try {
@@ -188,6 +188,11 @@ export default function PipelineHealth() {
           <h2 className="text-xl" style={{color:'#DADADA'}}>{s.source}</h2>
           <div className="text-xs" style={{color:'#9CA3AF'}}>
             upcoming {totals.totalUpcoming || 0} • EDM {totals.edmUpcoming || 0}
+            {typeof totals.contributedUpcoming === 'number' && (
+              <>
+                {' '}• contributed {totals.contributedUpcoming}
+              </>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-6 gap-3">

@@ -74,6 +74,7 @@ export default async function handler(req, res) {
       { $match: upcomingMatchExpr(now) },
       { $project: {
           source: { $ifNull: ['$source','unknown'] },
+          contributors: { $ifNull: ['$contributors', []] },
           hasNG: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
           hasAP: {
             $or: [
@@ -104,11 +105,12 @@ export default async function handler(req, res) {
           },
           lastUpdatedAt: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] } ] },
           lastEventDate: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] }
-        }
+          }
       },
       { $group: {
           _id: '$source',
           totalUpcoming: { $sum: 1 },
+          contributedUpcoming: { $sum: { $cond: [ { $gt: [ { $size: { $ifNull: ['$contributors', []] } }, 0 ] }, 1, 0 ] } },
           withNormalizedGenres: { $sum: { $cond: ['$hasNG', 1, 0] } },
           withAudioProfile: { $sum: { $cond: ['$hasAP', 1, 0] } },
           withArtists: { $sum: { $cond: [ { $gt: ['$artistCount', 0] }, 1, 0 ] } },
@@ -207,8 +209,42 @@ export default async function handler(req, res) {
         artistsPct: s.totalUpcoming ? Math.round((s.withArtists / s.totalUpcoming) * 100) : 0,
         vibeReadyPct: s.totalUpcoming ? Math.round((s.withVibeReady / s.totalUpcoming) * 100) : 0,
         vibeBestPct: s.totalUpcoming ? Math.round((s.withVibeBest / s.totalUpcoming) * 100) : 0
-      }
+      },
+      contributedUpcoming: s.contributedUpcoming || 0
     }));
+
+    // Compute contributions by contributor (overall and per city)
+    let contributionsOverallMap = {};
+    let contributionsBySourceCity = {};
+    try {
+      const contribOverall = await eventsCol.aggregate([
+        { $match: upcomingMatchExpr(now) },
+        { $project: { contributors: { $ifNull: ['$contributors', []] } } },
+        { $unwind: '$contributors' },
+        { $group: { _id: '$contributors', count: { $sum: 1 } } },
+        { $project: { _id: 0, contributor: '$_id', count: 1 } }
+      ]).toArray();
+      contributionsOverallMap = (contribOverall || []).reduce((acc, r) => {
+        const k = normalizeSourceName(r.contributor);
+        acc[k] = (acc[k] || 0) + (r.count || 0);
+        return acc;
+      }, {});
+
+      const contribByCity = await eventsCol.aggregate([
+        { $match: upcomingMatchExpr(now) },
+        { $project: { contributors: { $ifNull: ['$contributors', []] }, city: '$venue.city' } },
+        { $unwind: '$contributors' },
+        { $group: { _id: { contributor: '$contributors', city: '$city' }, count: { $sum: 1 } } },
+        { $project: { _id: 0, contributor: '$_id.contributor', city: '$_id.city', count: 1 } }
+      ]).toArray();
+      contributionsBySourceCity = (contribByCity || []).reduce((acc, r) => {
+        const src = normalizeSourceName(r.contributor);
+        if (!acc[src]) acc[src] = {};
+        const city = r.city || null;
+        if (city) acc[src][city] = (acc[src][city] || 0) + (r.count || 0);
+        return acc;
+      }, {});
+    } catch {}
 
     // Queue stats and recent errors
     let queue = { countsByStatus: {}, recentErrors: [] };
@@ -443,6 +479,7 @@ export default async function handler(req, res) {
           { $match: upcomingMatchExpr(now) },
           { $project: {
             source: { $ifNull: ['$source','unknown'] },
+            contributors: { $ifNull: ['$contributors', []] },
             city: '$venue.city',
             hasNG: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
             hasAP: {
@@ -464,13 +501,14 @@ export default async function handler(req, res) {
           { $group: {
             _id: { source: '$source', city: '$city' },
             totalUpcoming: { $sum: 1 },
+            contributedUpcoming: { $sum: { $cond: [ { $gt: [ { $size: { $ifNull: ['$contributors', []] } }, 0 ] }, 1, 0 ] } },
             edmUpcoming: { $sum: { $cond: ['$isEDM', 1, 0] } },
             withNG: { $sum: { $cond: ['$hasNG', 1, 0] } },
             withAP: { $sum: { $cond: ['$hasAP', 1, 0] } },
             vibeReady: { $sum: { $cond: [ { $or: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
             vibeBest: { $sum: { $cond: [ { $and: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
           }},
-          { $project: { _id: 0, source: '$_id.source', city: '$_id.city', totalUpcoming: 1, edmUpcoming: 1, withNG: 1, withAP: 1, vibeReady: 1, vibeBest: 1 } }
+          { $project: { _id: 0, source: '$_id.source', city: '$_id.city', totalUpcoming: 1, contributedUpcoming: 1, edmUpcoming: 1, withNG: 1, withAP: 1, vibeReady: 1, vibeBest: 1 } }
   ]).toArray();
   perSourceCityData = perSourceCity;
 
@@ -503,8 +541,9 @@ export default async function handler(req, res) {
         const bySource = {};
         for (const r of perSourceCity) {
           const src = normalizeSourceName(r.source);
-          if (!bySource[src]) bySource[src] = { source: src, totals: { totalUpcoming: 0, edmUpcoming: 0, withNG: 0, withAP: 0, vibeReady: 0, vibeBest: 0 }, cities: [] };
+          if (!bySource[src]) bySource[src] = { source: src, totals: { totalUpcoming: 0, contributedUpcoming: 0, edmUpcoming: 0, withNG: 0, withAP: 0, vibeReady: 0, vibeBest: 0 }, cities: [] };
           bySource[src].totals.totalUpcoming += r.totalUpcoming;
+          bySource[src].totals.contributedUpcoming += r.contributedUpcoming || 0;
           bySource[src].totals.edmUpcoming += r.edmUpcoming;
           bySource[src].totals.withNG += r.withNG;
           bySource[src].totals.withAP += r.withAP;
@@ -518,7 +557,7 @@ export default async function handler(req, res) {
           };
           bySource[src].cities.push({
             city: r.city,
-            counts: { totalUpcoming: r.totalUpcoming, edmUpcoming: r.edmUpcoming, vibeReady: r.vibeReady, vibeBest: r.vibeBest },
+            counts: { totalUpcoming: r.totalUpcoming, contributedUpcoming: r.contributedUpcoming || 0, edmUpcoming: r.edmUpcoming, vibeReady: r.vibeReady, vibeBest: r.vibeBest },
             coverage,
             readinessGapPct: 100 - coverage.vibeReadyPct,
           });
@@ -547,15 +586,22 @@ export default async function handler(req, res) {
           const key = normalizeSourceName(s.source);
           const rl = rlBySource[key] || { recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0 };
           const thr = throttleBySource[key] || null;
+          // Attach contributed totals from contributions map
+          const contributedTotal = contributionsOverallMap[key] || t.contributedUpcoming || 0;
+          // Inject contributed counts into city breakdown where available
+          const cityContribMap = contributionsBySourceCity[key] || {};
           return {
             source: key,
-            totals: { totalUpcoming: t.totalUpcoming, edmUpcoming: t.edmUpcoming },
+            totals: { totalUpcoming: t.totalUpcoming, contributedUpcoming: contributedTotal, edmUpcoming: t.edmUpcoming },
             coverage,
             readinessGapPct: 100 - coverage.vibeReadyPct,
             rateLimit: { ...rl, throttleRequest: thr },
             allocationPlan,
             worker: heartbeatBySource[key] || null,
-            cities: s.cities.sort((a,b)=> (b.counts.totalUpcoming - a.counts.totalUpcoming))
+            cities: s.cities.map(c => ({
+              ...c,
+              counts: { ...c.counts, contributedUpcoming: cityContribMap[c.city] || c.counts.contributedUpcoming || 0 }
+            })).sort((a,b)=> (b.counts.totalUpcoming - a.counts.totalUpcoming))
           };
         }).sort((a,b)=> b.totals.totalUpcoming - a.totals.totalUpcoming);
 
@@ -569,10 +615,26 @@ export default async function handler(req, res) {
             const thr = null;
             sourceMonitoring.push({
               source: key,
-              totals: { totalUpcoming: 0, edmUpcoming: 0 },
+              totals: { totalUpcoming: 0, contributedUpcoming: contributionsOverallMap[key] || 0, edmUpcoming: 0 },
               coverage: { normalizedGenresPct: 0, audioProfilePct: 0, vibeReadyPct: 0, vibeBestPct: 0 },
               readinessGapPct: 0,
               rateLimit: { ...rl, throttleRequest: thr },
+              allocationPlan: { policy: 'proportional-by-edm', totalWeight: 0, cities: [] },
+              worker: heartbeatBySource[key] || null,
+              cities: []
+            });
+          }
+          // Add contributors that don't have primary-source events or heartbeat, so they still appear
+          for (const src of Object.keys(contributionsOverallMap || {})) {
+            const key = normalizeSourceName(src);
+            if (present.has(key)) continue;
+            present.add(key);
+            sourceMonitoring.push({
+              source: key,
+              totals: { totalUpcoming: 0, contributedUpcoming: contributionsOverallMap[key] || 0, edmUpcoming: 0 },
+              coverage: { normalizedGenresPct: 0, audioProfilePct: 0, vibeReadyPct: 0, vibeBestPct: 0 },
+              readinessGapPct: 0,
+              rateLimit: { recentRateLimitedCount60m: 0, recentRateLimitedCount15m: 0, throttleRequest: null },
               allocationPlan: { policy: 'proportional-by-edm', totalWeight: 0, cities: [] },
               worker: heartbeatBySource[key] || null,
               cities: []
