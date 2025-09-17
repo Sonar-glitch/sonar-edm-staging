@@ -25,8 +25,8 @@ export default async function handler(req, res) {
 
 		const { client } = await sharedConnect();
 		const db = client.db(DB_NAME);
-		const col = db.collection('events_unified');
-		const artistGenres = db.collection('artistGenres');
+	const col = db.collection('events_unified');
+	const artistGenres = db.collection('artistGenres');
 
 		const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
 		const overwrite = String(req.body?.overwrite || req.query?.overwrite || '').toLowerCase() === 'true' || String(req.body?.mode || req.query?.mode || '') === 'overwrite';
@@ -52,7 +52,7 @@ export default async function handler(req, res) {
 		const cursor = col.find(query)
 			.sort({ startUtc: 1, date: 1, startLocal: 1 })
 			.limit(max)
-			.project({ _id:1, artists:1, normalizedGenres:1 });
+			.project({ _id:1, artists:1, artistList:1, normalizedGenres:1 });
 
 		const namesToFind = new Set();
 		const batchDocs = [];
@@ -63,6 +63,18 @@ export default async function handler(req, res) {
 			for (const a of artists) {
 				const n = typeof a === 'object' ? a?.name : a;
 				if (n && typeof n === 'string') namesToFind.add(toKey(n));
+			}
+			// Fallback to artistList (array of names or comma-separated string)
+			const al = doc?.artistList;
+			if (Array.isArray(al)) {
+				for (const n of al) {
+					if (n && typeof n === 'string') namesToFind.add(toKey(n));
+				}
+			} else if (typeof al === 'string') {
+				for (const n of al.split(/[,/]|\bb2b\b|\band\b/gi)) {
+					const s = toKey(n);
+					if (s) namesToFind.add(s);
+				}
 			}
 			processed++;
 		}
@@ -99,6 +111,18 @@ export default async function handler(req, res) {
 				const n = typeof a === 'object' ? a?.name : a;
 				const set = byLower.get(toKey(n));
 				if (set) for (const g of set) found.add(g);
+			}
+			const al = e?.artistList;
+			if (Array.isArray(al)) {
+				for (const n of al) {
+					const set = byLower.get(toKey(n));
+					if (set) for (const g of set) found.add(g);
+				}
+			} else if (typeof al === 'string') {
+				for (const n of al.split(/[,/]|\bb2b\b|\band\b/gi)) {
+					const set = byLower.get(toKey(n));
+					if (set) for (const g of set) found.add(g);
+				}
 			}
 			const merged = Array.from(found);
 			if (overwrite ? merged.length > 0 : merged.length > current.length) {

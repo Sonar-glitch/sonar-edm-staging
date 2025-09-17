@@ -99,7 +99,7 @@ export default async function handler(req, res) {
     const cursor = col.find(query)
       .sort({ startUtc: 1, date: 1, startLocal: 1 })
       .limit(max)
-      .project({ _id:1, artists:1, genres:1, normalizedGenres:1, name:1, description:1, source:1 });
+  .project({ _id:1, artists:1, artistList:1, genres:1, normalizedGenres:1, name:1, description:1, source:1 });
     while (await cursor.hasNext()) {
       const batch = [];
       for (let i=0; i<batchSize && await cursor.hasNext(); i++) batch.push(await cursor.next());
@@ -116,6 +116,12 @@ export default async function handler(req, res) {
           if (n && typeof n === 'string') names.add(toKey(n));
           const sid = (typeof a === 'object' && (a?.spotifyId || (a?.spotifyUrl && (a.spotifyUrl.match(/open\.spotify\.com\/artist\/([a-zA-Z0-9]+)/)?.[1] || a.spotifyUrl.match(/spotify:artist:([a-zA-Z0-9]+)/)?.[1])))) || null;
           if (sid) spotifyIds.add(String(sid));
+        }
+        const al = e?.artistList;
+        if (Array.isArray(al)) {
+          for (const n of al) { if (n && typeof n === 'string') names.add(toKey(n)); }
+        } else if (typeof al === 'string') {
+          for (const n of al.split(/[,/]|\bb2b\b|\band\b/gi)) { const s = toKey(n); if (s) names.add(s); }
         }
       }
       const nameArr = Array.from(names);
@@ -170,6 +176,18 @@ export default async function handler(req, res) {
           if (sid) {
             const sset = bySpotifyId.get(String(sid));
             if (sset) { for (const gg of sset) found.add(gg); }
+          }
+        }
+        const al = e?.artistList;
+        if (Array.isArray(al)) {
+          for (const n of al) {
+            const set = byLower.get(toKey(n));
+            if (set) { for (const gg of set) found.add(gg); }
+          }
+        } else if (typeof al === 'string') {
+          for (const n of al.split(/[,/]|\bb2b\b|\band\b/gi)) {
+            const set = byLower.get(toKey(n));
+            if (set) { for (const gg of set) found.add(gg); }
           }
         }
         let merged = Array.from(found);
