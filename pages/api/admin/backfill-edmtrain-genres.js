@@ -58,41 +58,48 @@ export default async function handler(req, res) {
     if (!authorized) return res.status(403).json({ ok:false, error: 'Forbidden' });
     if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ ok:false, error: 'Method not allowed' });
 
-  const { client } = await sharedConnect();
+    const { client } = await sharedConnect();
     const db = client.db(DB_NAME);
     const col = db.collection('events_unified');
     const artistGenres = db.collection('artistGenres');
 
-  // Allow larger runs (up to 5000) to support deeper backfills
-  const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
+    // Allow larger runs (up to 5000) to support deeper backfills
+    const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
     const batchSize = Math.max(10, Math.min(200, Number(req.body?.batchSize || req.query?.batchSize || 100)));
-  const overwrite = String(req.body?.overwrite || req.query?.overwrite || '').toLowerCase() === 'true' || String(req.body?.mode || req.query?.mode || '') === 'overwrite';
+    const overwrite = String(req.body?.overwrite || req.query?.overwrite || '').toLowerCase() === 'true' || String(req.body?.mode || req.query?.mode || '') === 'overwrite';
+    const upcomingOnly = String(req.body?.upcomingOnly || req.query?.upcomingOnly || 'true').toLowerCase() !== 'false';
+
+    const now = new Date();
+    const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const upcomingMatch = {
+      $or: [
+        { startUtc: { $gte: now } },
+        { date: { $gte: startOfTodayUtc } },
+        { startLocal: { $gte: now } }
+      ]
+    };
 
     // Include events primarily from EDMtrain OR where EDMtrain is a contributor,
     // and only those missing normalized genres
+    const edmtrainSelector = {
+      $or: [
+        { source: { $regex: /edmtrain/i } },
+        { contributors: { $regex: /edmtrain/i } }
+      ]
+    };
+    const missingNGSelector = { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] };
     const query = overwrite
-      ? {
-          $or: [
-            { source: { $regex: /edmtrain/i } },
-            { contributors: { $regex: /edmtrain/i } }
-          ]
-        }
-      : {
-          $and: [
-            {
-              $or: [
-                { source: { $regex: /edmtrain/i } },
-                { contributors: { $regex: /edmtrain/i } }
-              ]
-            },
-            { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] }
-          ]
-        };
+      ? (upcomingOnly ? { $and: [edmtrainSelector, upcomingMatch] } : edmtrainSelector)
+      : { $and: [ edmtrainSelector, missingNGSelector, ...(upcomingOnly ? [upcomingMatch] : []) ] };
 
     const total = await col.countDocuments(query).catch(()=>0);
     let processed = 0, updated = 0, scanned = 0;
 
-  const cursor = col.find(query).limit(max).project({ _id:1, artists:1, genres:1, normalizedGenres:1, name:1, description:1, source:1 });
+    // Prioritize by nearest event date/time first
+    const cursor = col.find(query)
+      .sort({ startUtc: 1, date: 1, startLocal: 1 })
+      .limit(max)
+      .project({ _id:1, artists:1, genres:1, normalizedGenres:1, name:1, description:1, source:1 });
     while (await cursor.hasNext()) {
       const batch = [];
       for (let i=0; i<batchSize && await cursor.hasNext(); i++) batch.push(await cursor.next());

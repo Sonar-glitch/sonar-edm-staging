@@ -18,8 +18,18 @@ function upcomingMatchExpr(now) {
 
 export default async function handler(req, res) {
   try {
-    const session = await getServerSession(req, res, authOptions);
-    if (!(await isAdmin(session))) return res.status(403).json({ ok: false, error: 'Forbidden' });
+    // Auth: allow admin session OR admin key header/query
+    let authed = false;
+    try {
+      const session = await getServerSession(req, res, authOptions);
+      authed = await isAdmin(session);
+    } catch {}
+    if (!authed) {
+      const key = req.headers['x-admin-key'] || req.query?.key || req.headers['x-api-key'];
+      const envKey = process.env.ADMIN_API_KEY || process.env.ADMIN_DASHBOARD_API_KEY || process.env.NEXT_PUBLIC_ADMIN_API_KEY;
+      if (envKey && key && String(key) === String(envKey)) authed = true;
+    }
+    if (!authed) return res.status(403).json({ ok: false, error: 'Forbidden' });
 
     const { client } = await sharedConnect();
     const db = client.db(DB_NAME);
@@ -68,13 +78,14 @@ export default async function handler(req, res) {
     }));
 
     // Build plan: light budgets so we don’t overwhelm providers
-    const plan = { genres: [], audio: [] };
+    const plan = { genres: [], audio: [], artists: [] };
     for (const s of perSource) {
       if (s.missingNG > 0 && s.noArtists < s.total) {
         if (s.source.includes('edmtrain')) plan.genres.push({ type: 'edmtrain', limit: Math.min(1000, s.missingNG) });
         else plan.genres.push({ type: 'global', limit: Math.min(1000, s.missingNG) });
       }
       if (s.missingAP > 0) plan.audio.push({ limit: Math.min(400, s.missingAP) });
+      if (s.noArtists > 0) plan.artists.push({ limit: Math.min(300, s.noArtists) });
     }
 
     // Invoke existing admin backfill endpoints using the current admin cookie
@@ -83,7 +94,7 @@ export default async function handler(req, res) {
     const base = `${proto}://${host}`;
     const cookie = req.headers.cookie || '';
 
-    const results = { genres: [], audio: [] };
+  const results = { genres: [], audio: [], artists: [] };
     // Execute genre backfills (dedupe by type)
     const types = Array.from(new Set(plan.genres.map(g => g.type)));
     for (const t of types) {
@@ -91,14 +102,14 @@ export default async function handler(req, res) {
         if (t === 'edmtrain') {
           const r = await fetch(`${base}/api/admin/backfill-edmtrain-genres`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
-            body: JSON.stringify({ limit: 1000, batchSize: 100, dryRun: false })
+            body: JSON.stringify({ limit: 1000, batchSize: 100, dryRun: false, upcomingOnly: true })
           });
           const j = await r.json();
           results.genres.push({ type: t, ok: !!j?.ok, ...j });
         } else {
           const r = await fetch(`${base}/api/admin/backfill-normalized-genres`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
-            body: JSON.stringify({ limit: 1000, dryRun: false })
+            body: JSON.stringify({ limit: 1000, dryRun: false, upcomingOnly: true })
           });
           const j = await r.json();
           results.genres.push({ type: t, ok: !!j?.ok, ...j });
@@ -122,9 +133,23 @@ export default async function handler(req, res) {
       }
     }
 
+    // Enrich missing artists (name-only → IDs/genres seed)
+    if (plan.artists.length) {
+      try {
+        const r = await fetch(`${base}/api/admin/enrich-missing-artists`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
+          body: JSON.stringify({ limit: 300 })
+        });
+        const j = await r.json();
+        results.artists.push({ ok: !!j?.ok, ...j });
+      } catch (e) {
+        results.artists.push({ ok: false, error: e.message });
+      }
+    }
+
     const summary = {
       perSource,
-      invoked: { genres: types, audio: plan.audio.length > 0 },
+  invoked: { genres: types, audio: plan.audio.length > 0, artists: plan.artists.length > 0 },
       results,
       at: new Date().toISOString(),
     };

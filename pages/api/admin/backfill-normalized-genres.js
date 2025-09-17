@@ -5,168 +5,114 @@ import { connectToDatabase as sharedConnect } from '../../../lib/mongodb';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
-function normName(s) {
-  try {
-    return (s || '')
-      .toString()
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim()
-      .replace(/\s+/g, ' ');
-  } catch {
-    return (s || '').toString().trim().toLowerCase();
-  }
-}
+function toKey(s) { return String(s || '').trim().toLowerCase(); }
 
 export default async function handler(req, res) {
-  try {
-    // Support either API key header or authenticated admin session
-    const envKey = process.env.ADMIN_API_KEY && String(process.env.ADMIN_API_KEY);
-    const hdrAuth = req.headers['authorization'];
-    const hdrKey = req.headers['x-admin-api-key'] || req.headers['x-admin-apikey'] || req.headers['x-api-key'];
-    const token = hdrKey || (hdrAuth && hdrAuth.startsWith('Bearer ') ? hdrAuth.slice(7) : null);
+	try {
+		// Support admin session or ADMIN_API_KEY
+		let authorized = false;
+		try {
+			const session = await getServerSession(req, res, authOptions);
+			authorized = await isAdmin(session);
+		} catch {}
+		if (!authorized) {
+			const k = req.headers['x-admin-key'] || req.headers['x-api-key'] || req.query?.key;
+			const envKey = process.env.ADMIN_API_KEY || process.env.ADMIN_DASHBOARD_API_KEY || process.env.NEXT_PUBLIC_ADMIN_API_KEY;
+			if (envKey && k && String(k) === String(envKey)) authorized = true;
+		}
+		if (!authorized) return res.status(403).json({ ok:false, error: 'Forbidden' });
+		if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ ok:false, error: 'Method not allowed' });
 
-    let authorized = false;
-    if (envKey && token && token === envKey) {
-      authorized = true;
-    } else {
-      const session = await getServerSession(req, res, authOptions);
-      authorized = await isAdmin(session);
-    }
+		const { client } = await sharedConnect();
+		const db = client.db(DB_NAME);
+		const col = db.collection('events_unified');
+		const artistGenres = db.collection('artistGenres');
 
-    if (!authorized) return res.status(403).json({ ok: false, error: 'Forbidden' });
+		const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
+		const overwrite = String(req.body?.overwrite || req.query?.overwrite || '').toLowerCase() === 'true' || String(req.body?.mode || req.query?.mode || '') === 'overwrite';
+		const upcomingOnly = String(req.body?.upcomingOnly || req.query?.upcomingOnly || 'true').toLowerCase() !== 'false';
 
-    const { client } = await sharedConnect();
-    const db = client.db(DB_NAME);
-    const eventsCol = db.collection('events_unified');
-    const agCol = db.collection('artistGenres');
+		const now = new Date();
+		const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+		const upcomingMatch = {
+			$or: [
+				{ startUtc: { $gte: now } },
+				{ date: { $gte: startOfTodayUtc } },
+				{ startLocal: { $gte: now } }
+			]
+		};
 
-  const { limit = 0, dryRun = false } = (req.method === 'POST' ? req.body || {} : {});
-    const now = new Date();
+		const missingNGSelector = { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] };
+		const query = overwrite ? (upcomingOnly ? upcomingMatch : {}) : (upcomingOnly ? { $and: [ missingNGSelector, upcomingMatch ] } : missingNGSelector);
 
-    const upcomingMatch = {
-      $or: [
-        { startUtc: { $gte: now } },
-        { date: { $gte: now } },
-        { startLocal: { $gte: now } }
-      ]
-    };
+		const totalCandidates = await col.countDocuments(query).catch(()=>0);
+		let processed = 0, updated = 0;
 
-    // Find upcoming events missing normalizedGenres
-    const cursor = eventsCol.find(
-      { ...upcomingMatch, $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] },
-      { projection: { _id: 1, artists: 1, artistList: 1 } }
-    ).limit(Number(limit));
+		// Stream in sorted by nearest date first
+		const cursor = col.find(query)
+			.sort({ startUtc: 1, date: 1, startLocal: 1 })
+			.limit(max)
+			.project({ _id:1, artists:1, normalizedGenres:1 });
 
-    const targets = await cursor.toArray();
-    if (targets.length === 0) return res.json({ ok: true, processed: 0, updated: 0, message: 'Nothing to backfill' });
+		const namesToFind = new Set();
+		const batchDocs = [];
+		while (await cursor.hasNext()) {
+			const doc = await cursor.next();
+			batchDocs.push(doc);
+			const artists = Array.isArray(doc?.artists) ? doc.artists : [];
+			for (const a of artists) {
+				const n = typeof a === 'object' ? a?.name : a;
+				if (n && typeof n === 'string') namesToFind.add(toKey(n));
+			}
+			processed++;
+		}
 
-    // Build sets of raw and normalized artist names to look up
-    const allNamesRaw = new Set();
-    const allNamesNorm = new Set();
-    for (const ev of targets) {
-      const names = Array.isArray(ev.artists)
-        ? ev.artists.map(a => (typeof a === 'string' ? a : a?.name)).filter(Boolean)
-        : Array.isArray(ev.artistList) ? ev.artistList : [];
-      for (const n of names) {
-        const raw = (n || '').toString().trim();
-        if (!raw) continue;
-        allNamesRaw.add(raw);
-        allNamesNorm.add(normName(raw));
-      }
-    }
+		const nameArr = Array.from(namesToFind);
+		const byLower = new Map();
+		if (nameArr.length) {
+			const orConds = [];
+			for (const n of nameArr) {
+				orConds.push({ artistName: { $regex: new RegExp(`^${n}$`, 'i') } });
+				orConds.push({ originalName: { $regex: new RegExp(`^${n}$`, 'i') } });
+				orConds.push({ name: { $regex: new RegExp(`^${n}$`, 'i') } });
+			}
+			const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1 });
+			while (await cur.hasNext()) {
+				const m = await cur.next();
+				const gs = Array.isArray(m?.genres) ? m.genres : [];
+				const keys = [m?.artistName, m?.originalName, m?.name].map(toKey).filter(Boolean);
+				for (const k of keys) {
+					if (!byLower.has(k)) byLower.set(k, new Set());
+					const set = byLower.get(k);
+					for (const g of gs) { const s = toKey(g); if (s) set.add(s); }
+				}
+			}
+		}
 
-    // Fetch matching artistGenres docs using BOTH raw and normalized keys
-    const nameListRaw = Array.from(allNamesRaw).filter(Boolean);
-    const nameListNorm = Array.from(allNamesNorm).filter(Boolean);
-    const agDocs = await agCol
-      .find({ $or: [ { nameNormalized: { $in: nameListNorm } }, { name: { $in: nameListRaw } } ] })
-      .project({ nameNormalized: 1, normalizedGenres: 1, genresNormalized: 1, genres: 1, name: 1 })
-      .toArray();
-    const agMap = new Map();
-    const agRawSet = new Set();
-    const agNormSet = new Set();
-    for (const d of agDocs) {
-      const keyNorm = d.nameNormalized || (d.name && normName(d.name));
-      const keyRaw = d.name && d.name.toString().trim();
-      if (keyNorm) { agMap.set(keyNorm, d); agNormSet.add(keyNorm); }
-      if (keyRaw) { agMap.set(keyRaw, d); agRawSet.add(keyRaw); }
-    }
+		const bulk = col.initializeUnorderedBulkOp();
+		let ops = 0;
+		for (const e of batchDocs) {
+			const current = Array.isArray(e?.normalizedGenres) ? e.normalizedGenres : [];
+			const found = new Set(current.map(toKey));
+			const artists = Array.isArray(e?.artists) ? e.artists : [];
+			for (const a of artists) {
+				const n = typeof a === 'object' ? a?.name : a;
+				const set = byLower.get(toKey(n));
+				if (set) for (const g of set) found.add(g);
+			}
+			const merged = Array.from(found);
+			if (overwrite ? merged.length > 0 : merged.length > current.length) {
+				bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged } });
+				ops++;
+			}
+		}
+		if (ops) {
+			const r = await bulk.execute().catch(()=>null);
+			if (r && r.nModified != null) updated = r.nModified; else updated = ops;
+		}
 
-  let processed = 0, updated = 0;
-  let eventsWithMatch = 0, eventsNoMatch = 0;
-  const distinctGenresAdded = new Set();
-  const sampleNoMatchEvents = [];
-    const bulk = [];
-
-    for (const ev of targets) {
-      processed++;
-      const names = Array.isArray(ev.artists)
-        ? ev.artists.map(a => (typeof a === 'string' ? a : a?.name)).filter(Boolean)
-        : Array.isArray(ev.artistList) ? ev.artistList : [];
-      const found = new Set();
-      for (const n of names) {
-        const keyNorm = normName(n);
-        const keyRaw = (n || '').toString().trim();
-        const doc = agMap.get(keyNorm) || agMap.get(keyRaw);
-        if (!doc) continue;
-        const genres = doc.normalizedGenres || doc.genresNormalized || doc.genres || [];
-        for (const g of (genres || [])) {
-          if (g) found.add(typeof g === 'string' ? g : String(g));
-        }
-      }
-      const ng = Array.from(found);
-      if (ng.length === 0) {
-        eventsNoMatch++;
-        if (sampleNoMatchEvents.length < 10) {
-          sampleNoMatchEvents.push({ id: ev._id, artists: names.slice(0, 5) });
-        }
-        continue;
-      }
-      eventsWithMatch++;
-      for (const g of ng) distinctGenresAdded.add(g);
-      if (!dryRun) {
-        bulk.push({ updateOne: { filter: { _id: ev._id }, update: { $set: { normalizedGenres: ng, 'meta.ngBackfillAt': new Date(), 'meta.ngBackfillSrc': 'artistGenres' } } } });
-      }
-    }
-
-    if (!dryRun && bulk.length > 0) {
-      const r = await eventsCol.bulkWrite(bulk, { ordered: false });
-      updated = (r.modifiedCount || 0) + (r.upsertedCount || 0);
-    }
-
-    // Artist coverage stats
-    const matchedRawCount = nameListRaw.filter(n => agRawSet.has((n || '').toString().trim())).length;
-    const matchedNormCount = nameListNorm.filter(n => agNormSet.has(n)).length;
-    const unmatchedRawSample = nameListRaw.filter(n => !agRawSet.has((n || '').toString().trim())).slice(0, 25);
-    const unmatchedNormSample = nameListNorm.filter(n => !agNormSet.has(n)).slice(0, 25);
-
-    return res.json({
-      ok: true,
-      dryRun: Boolean(dryRun),
-      events: {
-        candidates: targets.length,
-        processed,
-        updated,
-        withMatch: eventsWithMatch,
-        noMatch: eventsNoMatch,
-        distinctGenresAdded: distinctGenresAdded.size,
-        sampleNoMatchEvents,
-      },
-      artists: {
-        uniqueRaw: nameListRaw.length,
-        uniqueNormalized: nameListNorm.length,
-        agDocs: agDocs.length,
-        matchedByRaw: matchedRawCount,
-        matchedByNormalized: matchedNormCount,
-        coverageRawPct: nameListRaw.length ? Math.round((matchedRawCount / nameListRaw.length) * 1000) / 10 : 0,
-        coverageNormalizedPct: nameListNorm.length ? Math.round((matchedNormCount / nameListNorm.length) * 1000) / 10 : 0,
-        unmatchedSamples: { raw: unmatchedRawSample, normalized: unmatchedNormSample },
-      },
-    });
-  } catch (e) {
-    return res.status(500).json({ ok: false, error: e.message });
-  }
+		return res.status(200).json({ ok:true, totalCandidates, processed, updated, overwrite, upcomingOnly });
+	} catch (e) {
+		return res.status(500).json({ ok:false, error: e.message });
+	}
 }
