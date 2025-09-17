@@ -161,8 +161,8 @@ export default function PipelineHealth() {
       : null;
     const rl = s.rateLimit || { recentRateLimitedCount15m: prov?.count15 || 0, recentRateLimitedCount60m: prov?.count60 || 0, throttleRequest: s.throttleRequest || null };
 
-  const cov = s.coverage || {};
-  const totals = s.totals || {};
+    const cov = s.coverage || {};
+    const totals = s.totals || {};
 
     async function throttle(source, factor, desiredLoopSleepMs, reason) {
       try {
@@ -191,6 +191,8 @@ export default function PipelineHealth() {
       } catch(e) { setSourceMsg(x=>({ ...x, [srcKey]: `Error: ${e.message}` })); }
       finally { setSourceBusy(x=>({ ...x, [srcKey]: false })); }
     }
+
+    const gap = s.vibeGaps || null;
 
     return (
       <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
@@ -258,6 +260,22 @@ export default function PipelineHealth() {
             )}
           </div>
         </div>
+
+        {/* Readiness gap breakdown */}
+        {gap && (
+          <div className="mt-3 p-2 rounded" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.12)'}}>
+            <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Readiness breakdown</div>
+            <div className="text-xs" style={{color:'#8B93A6'}}>
+              no_artists: {gap.no_artists || 0} • artists_no_ids: {gap.artists_no_ids || 0} • ids_no_genres: {gap.ids_no_genres || 0} • has_ng_no_ap: {gap.has_ng_no_ap || 0}
+              {(srcKey==='edmtrain') && (
+                <>
+                  {' '}• <a href="/api/admin/audit-edmtrain-readiness?includeMerged=true&upcomingOnly=true&limit=200" className="underline" target="_blank" rel="noreferrer">Audit details</a>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="mt-3 flex items-center gap-2">
           <button disabled={busy} onClick={()=>throttle(srcKey, 2, undefined, `${s.source} backoff x2`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x2</button>
           <button disabled={busy} onClick={()=>throttle(srcKey, 4, undefined, `${s.source} backoff x4`)} className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>Backoff x4</button>
