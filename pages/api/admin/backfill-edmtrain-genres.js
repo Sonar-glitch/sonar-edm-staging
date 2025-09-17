@@ -9,20 +9,28 @@ function toKey(s) { return String(s || '').trim().toLowerCase(); }
 
 export default async function handler(req, res) {
   try {
-    // Support API key or admin session
-    const envKey = process.env.ADMIN_API_KEY && String(process.env.ADMIN_API_KEY);
+    // Support API key (multiple env var names) or admin session
+    const envKeysRaw = [
+      process.env.ADMIN_API_KEY,
+      process.env.ADMIN_API_TOKEN,
+      process.env.API_KEY,
+      process.env.ADMIN_API,
+      process.env.X_API_KEY
+    ];
+    const envKeys = envKeysRaw.filter(Boolean).map(String);
     const hdrAuth = req.headers['authorization'];
     const hdrKey = req.headers['x-admin-api-key'] || req.headers['x-admin-apikey'] || req.headers['x-api-key'];
-    const token = hdrKey || (hdrAuth && hdrAuth.startsWith('Bearer ') ? hdrAuth.slice(7) : null);
+    const qryKey = req.query?.key || req.query?.api_key || req.query?.apikey;
+    const token = (hdrKey || qryKey || (hdrAuth && hdrAuth.startsWith('Bearer ') ? hdrAuth.slice(7) : null)) && String(hdrKey || qryKey || (hdrAuth && hdrAuth.startsWith('Bearer ') ? hdrAuth.slice(7) : ''));
     let authorized = false;
-    if (envKey && token && token === envKey) {
+    if (token && envKeys.length && envKeys.includes(token)) {
       authorized = true;
     } else {
       const session = await getServerSession(req, res, authOptions);
       authorized = await isAdmin(session);
     }
     if (!authorized) return res.status(403).json({ ok:false, error: 'Forbidden' });
-    if (req.method !== 'POST') return res.status(405).json({ ok:false, error: 'Method not allowed' });
+    if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ ok:false, error: 'Method not allowed' });
 
     const { client } = await sharedConnect();
     const db = client.db(DB_NAME);
