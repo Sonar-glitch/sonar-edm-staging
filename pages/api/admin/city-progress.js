@@ -29,7 +29,7 @@ export default async function handler(req, res) {
 
 		// Fetch queue records for these cities
 		const queueRecords = await cityRequests.find({ city: { $in: cityNames.map(n => n.toLowerCase()) } })
-			.project({ city: 1, status: 1, requestedAt: 1, lastRequestedAt: 1, processingStartedAt: 1, completedAt: 1, errorMessage: 1 })
+			.project({ city: 1, status: 1, requestedAt: 1, lastRequestedAt: 1, processingStartedAt: 1, completedAt: 1, errorMessage: 1, errorSource: 1 })
 			.toArray();
 		const queueByCity = {};
 		queueRecords.forEach(q => { queueByCity[(q.city || '').toLowerCase()] = q; });
@@ -54,6 +54,7 @@ export default async function handler(req, res) {
 				hoursSinceRequest: q ? hoursAgo(q.lastRequestedAt || q.requestedAt) : null,
 				lastCompletedHoursAgo: q?.completedAt ? hoursAgo(q.completedAt) : null,
 				errorMessage: q?.errorMessage || null,
+				errorSource: q?.errorSource || null,
 				recencyHoursAgo: recencyHrs
 			};
 		});

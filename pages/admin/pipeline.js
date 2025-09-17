@@ -291,7 +291,12 @@ export default function PipelineHealth() {
         <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>Admin Actions (this source)</div>
         <div className="flex items-center gap-2 mt-1">
           <button
-            onClick={async ()=>{ try { await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source }) }); await loadData(); } catch(e){} }}
+            onClick={async ()=>{ try { setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''})); const r=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source, transientOnly: true })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Re-enqueue failed'); setSourceMsg(x=>({...x,[srcKey]:`Queued ${j.requeued||0} transient error cities` })); await loadData(); } catch(e){ setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); } finally { setSourceBusy(x=>({...x,[srcKey]:false})); } }}
+            className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+            Auto-resolve transient errors
+          </button>
+          <button
+            onClick={async ()=>{ try { setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''})); const r=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Re-enqueue failed'); setSourceMsg(x=>({...x,[srcKey]:`Queued ${j.requeued||0} error cities` })); await loadData(); } catch(e){ setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); } finally { setSourceBusy(x=>({...x,[srcKey]:false})); } }}
             className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
             Re-enqueue recent errors
           </button>
@@ -579,6 +584,11 @@ export default function PipelineHealth() {
                         <div className="text-sm font-semibold" style={{color:'#E6E6E6'}}>{c.city}</div>
                         <div className="text-xs" style={{color:'#9CA3AF'}}>{c.upcomingEvents} upcoming • status: {c.queueStatus} {typeof c.hoursSinceRequest==='number' ? `• ${c.hoursSinceRequest}h` : ''} {typeof c.lastCompletedHoursAgo==='number' ? `• last completed ${c.lastCompletedHoursAgo}h ago` : ''} {typeof c.recencyHoursAgo==='number' ? `• last upsert ${c.recencyHoursAgo}h ago` : ''}</div>
                         {c.errorMessage && <div className="text-xs" style={{color:'#d39292'}}>error: {c.errorMessage}</div>}
+                        {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.length>0 && (
+                          <div className="text-xs mt-1" style={{color:'#9CA3AF'}}>
+                            Sources: {data.citySummary.byCity[c.city].errors.map(e => e.source || 'unknown').filter((v,i,a)=>a.indexOf(v)===i).join(', ')}
+                          </div>
+                        )}
                         {/* Auto suggestions */}
                         <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
                           {c.errorMessage
@@ -594,10 +604,17 @@ export default function PipelineHealth() {
                       </div>
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={async ()=>{ try { await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 }) }); location.reload(); } catch(e){} }}
+                          onClick={async ()=>{ try { await fetch('/api/admin/requeue-city', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 }) }); await loadData(); } catch(e){} }}
                           className="px-2 py-1 rounded text-xs"
                           style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
                         >Re-enqueue</button>
+                        {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.length>0 && data.citySummary.byCity[c.city].errors.map((e,idx)=> (
+                          <button key={idx}
+                            onClick={async ()=>{ try { await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1, source: e.source }) }); await loadData(); } catch(_e){} }}
+                            className="px-2 py-1 rounded text-xs"
+                            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}
+                          >Re-enqueue {e.source}</button>
+                        ))}
                       </div>
                     </div>
                   </div>
