@@ -314,6 +314,12 @@ export default function PipelineHealth() {
                 </>
               )}
             </div>
+            {s.noArtistsCauses && (
+              <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                no_artists causes{typeof s.noArtistsCauses.totalNoArtists==='number' ? ` (${s.noArtistsCauses.totalNoArtists})` : ''}: {' '}
+                festival_like {s.noArtistsCauses.festival_like || 0} • tba_residency {s.noArtistsCauses.tba_residency || 0} • cityBlank {s.noArtistsCauses.cityBlank || 0} • unknown {s.noArtistsCauses.unknown || 0}
+              </div>
+            )}
             {primaryGap && (
               <div className="text-xs mt-1" style={{color:'#f59e0b'}}>Primary cause: {primaryGap}</div>
             )}
