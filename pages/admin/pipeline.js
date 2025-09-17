@@ -469,9 +469,9 @@ export default function PipelineHealth() {
             <div className="mt-2 flex items-center gap-2">
               <button
                 disabled={autoBusy}
-                onClick={async ()=>{ try{ setAutoBusy(true); setAutoMsg(''); const r=await fetch('/api/admin/auto-enrich',{method:'POST'}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Auto-enrich failed'); setAutoMsg(`Auto-enrich ran • genres: ${j.summary.invoked.genres.join(',')||'—'} • audio: ${j.summary.invoked.audio?'yes':'no'}`); await loadData(); } catch(e){ setAutoMsg(`Error: ${e.message}`);} finally{ setAutoBusy(false);} }}
+                onClick={runAutoEnrich}
                 className="px-2 py-1 rounded text-xs"
-                style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2')}}>
+                style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
                 {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich' }
               </button>
               {autoMsg && <div className="text-xs" style={{color:'#7a8aa0'}}>{autoMsg}</div>}
