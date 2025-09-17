@@ -733,6 +733,27 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Backfill EDMtrain Genres 5k'}
               </button>
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/backfill-edmtrain-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 5000, batchSize: 200, overwrite: true }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'EDMtrain backfill (overwrite) failed');
+                    setActionMsg(`EDMtrain NG backfill (overwrite 5k) • total ${j.totalCandidates}, scanned ${j.scanned}, processed ${j.processed}, updated ${j.updated}`);
+                    await loadData();
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Backfill EDMtrain Genres (Overwrite 5k)'}
+              </button>
               {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
             </div>
           </section>

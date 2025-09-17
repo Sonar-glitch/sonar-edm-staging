@@ -36,7 +36,9 @@ function deriveNormalizedGenres(ev) {
     const fromApi = ev?.musicApiData?.dominantGenres;
     const list = Array.isArray(fromApi) && fromApi.length > 0
       ? fromApi
-      : (Array.isArray(ev?.genres) ? ev.genres : []);
+      : (Array.isArray(ev?.normalizedGenres) && ev.normalizedGenres.length > 0
+        ? ev.normalizedGenres
+        : (Array.isArray(ev?.genres) ? ev.genres : []));
     const seen = new Set();
     const out = [];
     list.forEach(g => {
@@ -151,7 +153,9 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
-  const genres = Array.isArray(event?.genres) ? event.genres.map(String) : [];
+  const genres = Array.isArray(event?.genres) && event.genres.length
+    ? event.genres.map(String)
+    : (Array.isArray(event?.normalizedGenres) ? event.normalizedGenres.map(String) : []);
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
@@ -411,6 +415,11 @@ export default async function handler(req, res) {
       ]
     };
 
+    // Utility to escape regex special characters in city input
+    const escapeRegExp = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const cityRegexExact = new RegExp(`^${escapeRegExp(city)}$`, 'i');
+    const cityRegexPrefix = new RegExp(`^${escapeRegExp(city)}(,|\\b)`, 'i');
+
     const locationFilter = {
       $or: [
         {
@@ -429,8 +438,11 @@ export default async function handler(req, res) {
             }
           }
         },
-        { 'venue.city': city },
-        { city: city }
+        { 'venue.city': cityRegexExact },
+        { city: cityRegexExact },
+        // Prefix match handles values like "Toronto, ON"
+        { 'venue.city': cityRegexPrefix },
+        { city: cityRegexPrefix }
       ]
     };
 
@@ -445,7 +457,7 @@ export default async function handler(req, res) {
         .toArray();
       // NEW: If near query returns zero, attempt city/date fallback before giving up
       if (!baseEvents || baseEvents.length === 0) {
-        const cityFallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': city }, { city: city } ] } ] };
+        const cityFallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
         console.log('ℹ️ Near returned 0; trying city/date fallback:', JSON.stringify(cityFallbackQuery, null, 2));
         baseEvents = await eventsCollection
           .find(cityFallbackQuery)
@@ -455,7 +467,7 @@ export default async function handler(req, res) {
     } catch (geoErr) {
       // Fallback if there is no 2dsphere index or $near not supported on fields
       console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
-      const fallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': city }, { city: city } ] } ] };
+      const fallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
       console.log('🔍 Enhanced API MongoDB Query (fallback):', JSON.stringify(fallbackQuery, null, 2));
       baseEvents = await eventsCollection
         .find(fallbackQuery)
