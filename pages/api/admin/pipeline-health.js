@@ -15,6 +15,12 @@ function musicApiConfigSummary() {
     },
     essentia: {
       configured: !!process.env.ESSENTIA_SERVICE_URL
+    },
+    soundcloud: {
+      oauthOnly: true,
+      enabled: process.env.SOUNDCLOUD_PREVIEW_ENABLED === 'true',
+      configured: false,
+      note: 'Server-side fetch disabled; requires per-user OAuth for likes/playlists'
     }
   };
 }
