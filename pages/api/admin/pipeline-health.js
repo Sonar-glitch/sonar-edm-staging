@@ -95,18 +95,13 @@ export default async function handler(req, res) {
             ]
           },
           isEDM: {
-            $or: [
-              {
-                $anyElementTrue: {
-                  $map: {
-                    input: { $ifNull: ['$normalizedGenres', []] },
-                    as: 'g',
-                    in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } }
-                  }
-                }
-              },
-              { $eq: [ { $toLower: { $ifNull: ['$source','unknown'] } }, 'edmtrain' ] }
-            ]
+            $anyElementTrue: {
+              $map: {
+                input: { $ifNull: ['$normalizedGenres', []] },
+                as: 'g',
+                in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } }
+              }
+            }
           },
           lastUpdatedAt: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] } ] },
           lastEventDate: { $ifNull: ['$startUtc', { $ifNull: ['$date', null] }] }
@@ -499,18 +494,13 @@ export default async function handler(req, res) {
               ]
             },
             isEDM: {
-              $or: [
-                {
-                  $anyElementTrue: {
-                    $map: {
-                      input: { $ifNull: ['$normalizedGenres', []] },
-                      as: 'g',
-                      in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
-                    }
-                  }
-                },
-                { $eq: [ { $toLower: { $ifNull: ['$source','unknown'] } }, 'edmtrain' ] }
-              ]
+              $anyElementTrue: {
+                $map: {
+                  input: { $ifNull: ['$normalizedGenres', []] },
+                  as: 'g',
+                  in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp('house|techno|trance|dubstep|drum|dnb|bass|electro|progressive|hardstyle|psytrance|tech house|deep house', 'i') } }
+                }
+              }
             }
           }},
           { $group: {

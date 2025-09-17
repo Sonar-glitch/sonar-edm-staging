@@ -293,6 +293,9 @@ export default function PipelineHealth() {
             <div className="mt-1 text-sm" style={{color:'#9CA3AF'}}>
               Total upcoming: {data.totals.totalUpcoming} • Added (24h): {data.totals.added24h} • Sources (active/integrated): {data.totals.sources}/{data.totals.integratedSources || data.totals.sources}
             </div>
+            <div className="mt-1 text-xs" style={{color:'#8B93A6'}}>
+              Definitions: Vibe ready = has normalized genres OR audio profile; Vibe best = has both.
+            </div>
             {data?.gapKpis?.overall && (
               <div className="mt-2 text-sm" style={{color:'#9CA3AF'}}>
                 Vibe readiness gap: {data.gapKpis.overall.gapCount} of {data.gapKpis.overall.totalUpcoming} ({data.gapKpis.overall.gapPct}%) not ready
@@ -323,12 +326,12 @@ export default function PipelineHealth() {
                   <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.edmSharePct}% of upcoming</div>
                 </div>
                 <div>
-                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe ready</div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}} title="Has normalized genres OR audio profile">Vibe ready</div>
                   <Bar pct={data.collectionsCombined.coverage.vibeReadyPct} color="#fcbf49" />
                   <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withVibeReady}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.vibeReadyPct}%)</div>
                 </div>
                 <div>
-                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Vibe best</div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}} title="Has normalized genres AND audio profile">Vibe best</div>
                   <Bar pct={data.collectionsCombined.coverage.vibeBestPct} color="#ffd166" />
                   <div className="text-xs mt-1" style={{color:'#8B93A6'}}>{data.collectionsCombined.totals.withVibeBest}/{data.collectionsCombined.totals.totalUpcoming} ({data.collectionsCombined.coverage.vibeBestPct}%)</div>
                 </div>
