@@ -117,7 +117,7 @@ export default async function handler(req, res) {
           added24h: { $sum: { $cond: [ { $gte: ['$lastUpdatedAt', since24h] }, 1, 0 ] } }
         }}
     ]).toArray();
-    const sources = (upcomingKpis || []).map(r => ({
+    const sourcesBase = (upcomingKpis || []).map(r => ({
       source: normalizeSourceName(r._id),
       totalUpcoming: r.totalUpcoming || 0,
       contributedUpcoming: r.contributedUpcoming || 0,
@@ -129,6 +129,86 @@ export default async function handler(req, res) {
       edmUpcoming: r.edmUpcoming || 0,
       added24h: r.added24h || 0,
     })).sort((a,b)=> b.totalUpcoming - a.totalUpcoming);
+
+    // Compute readiness gaps per source (no_artists, artists_no_ids, ids_no_genres, has_ng_no_ap)
+    let gapsBySource = {};
+    try {
+      const gapAgg = await eventsCol.aggregate([
+        { $match: upcomingMatchExpr(now) },
+        { $project: {
+            source: { $ifNull: ['$source','unknown'] },
+            artists: 1,
+            artistList: 1,
+            normalizedGenres: { $ifNull: ['$normalizedGenres', []] },
+            musicApiData: 1,
+            soundProfile: 1,
+          }
+        },
+        { $addFields: {
+            artistObjs: {
+              $cond: [
+                { $gt: [ { $size: { $ifNull: ['$artists', []] } }, 0 ] },
+                { $ifNull: ['$artists', []] },
+                { $map: { input: { $ifNull: ['$artistList', []] }, as: 'n', in: { name: '$$n' } } }
+              ]
+            },
+            hasNG: { $gt: [ { $size: '$normalizedGenres' }, 0 ] },
+            hasAP: {
+              $or: [
+                { $gt: [ { $size: { $objectToArray: { $ifNull: ['$musicApiData.audioProfile', {}] } } }, 0 ] },
+                { $gt: [ { $size: { $objectToArray: { $ifNull: ['$soundProfile', {}] } } }, 0 ] }
+              ]
+            }
+          }
+        },
+        { $addFields: {
+            hasArtists: { $gt: [ { $size: '$artistObjs' }, 0 ] },
+            hasStructuredIds: {
+              $gt: [
+                { $size: {
+                    $filter: {
+                      input: '$artistObjs',
+                      as: 'a',
+                      cond: { $or: [ { $ne: ['$$a.spotifyId', null] }, { $ne: ['$$a.soundcloudUrl', null] } ] }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            hasNGNoAP: { $and: [ '$hasNG', { $not: ['$hasAP'] } ] }
+          }
+        },
+        { $group: {
+            _id: '$source',
+            total: { $sum: 1 },
+            withArtists: { $sum: { $cond: [ '$hasArtists', 1, 0 ] } },
+            withIds: { $sum: { $cond: [ '$hasStructuredIds', 1, 0 ] } },
+            withNG: { $sum: { $cond: [ '$hasNG', 1, 0 ] } },
+            withAP: { $sum: { $cond: [ '$hasAP', 1, 0 ] } },
+            hasNGNoAP: { $sum: { $cond: [ '$hasNGNoAP', 1, 0 ] } }
+          }
+        }
+      ]).toArray();
+      gapsBySource = (gapAgg || []).reduce((acc, r) => {
+        const key = normalizeSourceName(r._id);
+        const no_artists = Math.max(0, (r.total || 0) - (r.withArtists || 0));
+        const artists_no_ids = Math.max(0, (r.withArtists || 0) - (r.withIds || 0));
+        const ids_no_genres = Math.max(0, (r.withIds || 0) - (r.withNG || 0));
+        const has_ng_no_ap = Math.max(0, r.hasNGNoAP || 0);
+        acc[key] = {
+          totals: { total: r.total || 0, withArtists: r.withArtists || 0, withIds: r.withIds || 0, withNG: r.withNG || 0, withAP: r.withAP || 0 },
+          gaps: { no_artists, artists_no_ids, ids_no_genres, has_ng_no_ap }
+        };
+        return acc;
+      }, {});
+    } catch {}
+
+    const sources = sourcesBase.map(s => ({
+      ...s,
+      vibeGaps: gapsBySource[s.source]?.gaps || null,
+      readinessPresence: gapsBySource[s.source]?.totals || null,
+    }));
 
     let contributionsOverallMap = {};
     let contributionsBySourceCity = {};
@@ -489,6 +569,11 @@ export default async function handler(req, res) {
             'new york, new york': 'New York',
             'toronto, on': 'Toronto',
             'toronto, ontario': 'Toronto',
+            'montreal, qc': 'Montreal',
+            'montreal, quebec': 'Montreal',
+            'montréal': 'Montreal',
+            'montréal, qc': 'Montreal',
+            'montréal, québec': 'Montreal',
             'la': 'Los Angeles',
             'los angeles, ca': 'Los Angeles',
           };
