@@ -13,6 +13,7 @@ export default async function handler(req, res) {
     const envKeysRaw = [
       process.env.ADMIN_API_KEY,
       process.env.ADMIN_API_TOKEN,
+      process.env.HEROKU_API_KEY,
       process.env.API_KEY,
       process.env.ADMIN_API,
       process.env.X_API_KEY
