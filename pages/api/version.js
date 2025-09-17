@@ -9,7 +9,28 @@ let buildInfo = null;
 function loadBuildInfo() {
   if (buildInfo) return buildInfo;
   const startedAt = new Date();
-  const sha = process.env.GIT_COMMIT || process.env.HEROKU_SLUG_COMMIT || 'unknown';
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const p = path.join(process.cwd(), 'build-info.json');
+    if (fs.existsSync(p)) {
+      const raw = fs.readFileSync(p, 'utf8');
+      const parsed = JSON.parse(raw);
+      buildInfo = {
+        shortSha: parsed.shortSha || 'unknown',
+        fullSha: parsed.sha || 'unknown',
+        builtAt: parsed.builtAt || null,
+        startedAt: startedAt.toISOString(),
+        note: 'Use this endpoint to confirm the frontend/API release version.',
+        dyno: process.env.DYNO || null,
+        appName: process.env.HEROKU_APP_NAME || parsed.heroku?.app || null,
+        releaseVersion: process.env.HEROKU_RELEASE_VERSION || parsed.heroku?.release || null,
+        releaseCreatedAt: process.env.HEROKU_RELEASE_CREATED_AT || null
+      };
+      return buildInfo;
+    }
+  } catch {}
+  const sha = process.env.GIT_COMMIT || process.env.HEROKU_SLUG_COMMIT || process.env.SOURCE_VERSION || 'unknown';
   const shortSha = sha.substring(0, 7);
   buildInfo = {
     shortSha,

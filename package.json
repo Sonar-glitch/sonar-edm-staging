@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "prebuild": "node scripts/write-build-info.js",
     "diagnose:missing-edm": "node ../scripts/find_missing_ticketmaster_edm.js --city Toronto --days 60 --app sonar-edm-staging",
     "dev": "next dev",
     "build": "next build",
