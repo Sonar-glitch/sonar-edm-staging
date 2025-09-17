@@ -51,6 +51,26 @@ export default function PipelineHealth() {
   const [autoMsg, setAutoMsg] = useState('');
   const [autoBusy, setAutoBusy] = useState(false);
 
+  // Shared Auto-Enrich trigger (used in overview + per-source panels)
+  const runAutoEnrich = async () => {
+    try {
+      setAutoBusy(true);
+      setAutoMsg('');
+      const r = await fetch('/api/admin/auto-enrich', { method: 'POST' });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || 'Auto-enrich failed');
+      const genres = Array.isArray(j?.summary?.invoked?.genres) ? j.summary.invoked.genres : [];
+      const genreList = genres.length ? genres.join(',') : '—';
+      const audioRan = j?.summary?.invoked?.audio ? 'yes' : 'no';
+      setAutoMsg(`Auto-enrich ran • genres: ${genreList} • audio: ${audioRan}`);
+      await loadData();
+    } catch (e) {
+      setAutoMsg(`Error: ${e.message}`);
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
   async function runLookup(e){
     e && e.preventDefault();
     if (!lookupUrl && !lookupTitle) { setLookupErr('Enter URL or title'); return; }
@@ -349,28 +369,13 @@ export default function PipelineHealth() {
             Auto-resolve transient errors
           </button>
           <button
-                disabled={autoBusy}
-                onClick={async ()=>{
-                  try {
-                    setAutoBusy(true); setAutoMsg('');
-                    const r = await fetch('/api/admin/auto-enrich',{method:'POST'});
-                    const j = await r.json();
-                    if(!r.ok||!j.ok) throw new Error(j.error||'Auto-enrich failed');
-                    const genreList = Array.isArray(j?.summary?.invoked?.genres) && j.summary.invoked.genres.length ? j.summary.invoked.genres.join(',') : '-';
-                    const audioRan = j?.summary?.invoked?.audio ? 'yes' : 'no';
-                    setAutoMsg(`Auto-enrich ran • genres: ${genreList} • audio: ${audioRan}`);
-                    await loadData();
-                  } catch(e) {
-                    setAutoMsg(`Error: ${e.message}`);
-                  } finally {
-                    setAutoBusy(false);
-                  }
-                }}
-                className="px-2 py-1 rounded text-xs"
-                style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
-                {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich'}
-              </button>
-  </div>
+            disabled={autoBusy}
+            onClick={runAutoEnrich}
+            className="px-2 py-1 rounded text-xs"
+            style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+            {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich' }
+          </button>
+        </div>
 
         {/* Per-source cities distribution */}
         {Array.isArray(s.cities) && s.cities.length>0 && (
