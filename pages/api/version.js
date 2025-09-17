@@ -5,10 +5,37 @@
 export const config = { runtime: 'nodejs' };
 
 let buildInfo = null;
+let bundledBuildJson = null;
+
+try {
+  // Bundle-time import so Next includes this JSON in the Lambda
+  // Path is relative to this file: pages/api/version.js -> ../../build-info.json
+  // The prebuild script writes this file before `next build` runs
+  // If missing, we'll fall back to env vars and runtime FS read
+  bundledBuildJson = require('../../build-info.json');
+} catch {}
 
 function loadBuildInfo() {
   if (buildInfo) return buildInfo;
   const startedAt = new Date();
+  // Prefer the bundled JSON so it works in serverless environment
+  if (bundledBuildJson) {
+    const parsed = bundledBuildJson || {};
+    buildInfo = {
+      shortSha: parsed.shortSha || 'unknown',
+      fullSha: parsed.sha || 'unknown',
+      builtAt: parsed.builtAt || null,
+      startedAt: startedAt.toISOString(),
+      note: 'Use this endpoint to confirm the frontend/API release version.',
+      dyno: process.env.DYNO || null,
+      appName: process.env.HEROKU_APP_NAME || parsed.heroku?.app || null,
+      releaseVersion: process.env.HEROKU_RELEASE_VERSION || parsed.heroku?.release || null,
+      releaseCreatedAt: process.env.HEROKU_RELEASE_CREATED_AT || null
+    };
+    return buildInfo;
+  }
+
+  // Fallback runtime FS read (works if file is present in dyno filesystem)
   try {
     const fs = require('fs');
     const path = require('path');
