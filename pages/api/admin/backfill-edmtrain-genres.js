@@ -32,20 +32,28 @@ export default async function handler(req, res) {
   // Allow larger runs (up to 5000) to support deeper backfills
   const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
     const batchSize = Math.max(10, Math.min(200, Number(req.body?.batchSize || req.query?.batchSize || 100)));
+  const overwrite = String(req.body?.overwrite || req.query?.overwrite || '').toLowerCase() === 'true' || String(req.body?.mode || req.query?.mode || '') === 'overwrite';
 
     // Include events primarily from EDMtrain OR where EDMtrain is a contributor,
     // and only those missing normalized genres
-    const query = {
-      $and: [
-        {
+    const query = overwrite
+      ? {
           $or: [
             { source: { $regex: /edmtrain/i } },
             { contributors: { $regex: /edmtrain/i } }
           ]
-        },
-        { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] }
-      ]
-    };
+        }
+      : {
+          $and: [
+            {
+              $or: [
+                { source: { $regex: /edmtrain/i } },
+                { contributors: { $regex: /edmtrain/i } }
+              ]
+            },
+            { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] }
+          ]
+        };
 
     const total = await col.countDocuments(query).catch(()=>0);
     let processed = 0, updated = 0, scanned = 0;
@@ -105,9 +113,16 @@ export default async function handler(req, res) {
           if (set) { for (const gg of set) found.add(gg); }
         }
         const merged = Array.from(found);
-        if (merged.length > currentNG.length) {
-          bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged, genres: Array.from(new Set(currentG.concat(merged))) } });
-          ops++;
+        if (overwrite) {
+          if (merged.length > 0) {
+            bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged, genres: Array.from(new Set(currentG.concat(merged))) } });
+            ops++;
+          }
+        } else {
+          if (merged.length > currentNG.length) {
+            bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged, genres: Array.from(new Set(currentG.concat(merged))) } });
+            ops++;
+          }
         }
       }
       if (ops) {
