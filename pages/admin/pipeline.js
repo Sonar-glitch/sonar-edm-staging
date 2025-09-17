@@ -42,6 +42,7 @@ export default function PipelineHealth() {
   const [throttleBusy, setThrottleBusy] = useState(false);
   const [edmBusy, setEdmBusy] = useState(false);
   const [edmMsg, setEdmMsg] = useState('');
+  const [cityMsgs, setCityMsgs] = useState({});
 
   // Reusable per-source busy/message map
   const [sourceBusy, setSourceBusy] = useState({});
@@ -194,6 +195,13 @@ export default function PipelineHealth() {
 
     const gap = s.vibeGaps || null;
 
+    // Derive a primary cause for low readiness
+    let primaryGap = null;
+    if (s?.vibeGaps) {
+      const entries = Object.entries(s.vibeGaps).sort((a,b)=> b[1]-a[1]);
+      if (entries.length && entries[0][1] > 0) primaryGap = `${entries[0][0]} (${entries[0][1]})`;
+    }
+
     return (
       <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
         <div className="flex items-center justify-between mb-2">
@@ -273,6 +281,9 @@ export default function PipelineHealth() {
                 </>
               )}
             </div>
+            {primaryGap && (
+              <div className="text-xs mt-1" style={{color:'#f59e0b'}}>Primary cause: {primaryGap}</div>
+            )}
           </div>
         )}
 
@@ -296,11 +307,44 @@ export default function PipelineHealth() {
             Auto-resolve transient errors
           </button>
           <button
-            onClick={async ()=>{ try { setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''})); const r=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Re-enqueue failed'); setSourceMsg(x=>({...x,[srcKey]:`Queued ${j.requeued||0} error cities` })); await loadData(); } catch(e){ setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); } finally { setSourceBusy(x=>({...x,[srcKey]:false})); } }}
+            onClick={async ()=>{ try { setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''})); const resp=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10, source: s.source })}); let j=null; try{ j=await resp.json(); } catch{ const t=await resp.text(); throw new Error(t?.slice(0,120)||'Unexpected response'); } if(!resp.ok||!j?.ok) throw new Error(j?.error||'Re-enqueue failed'); setSourceMsg(x=>({...x,[srcKey]:`Queued ${j.requeued||0} error cities` })); await loadData(); } catch(e){ setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); } finally { setSourceBusy(x=>({...x,[srcKey]:false})); } }}
             className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
             Re-enqueue recent errors
           </button>
         </div>
+
+        {/* Per-source cities distribution */}
+        {Array.isArray(s.cities) && s.cities.length>0 && (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm" style={{color:'#DADADA'}}>Top cities (by upcoming)</summary>
+            <div className="mt-2 grid grid-cols-1 gap-2">
+              {s.cities.slice(0,12).map((c,i)=>(
+                <div key={i} className="rounded p-2" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.12)'}}>
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs" style={{color:'#9CA3AF'}}>
+                      {c.city}: {c.counts.totalUpcoming} upcoming • vibe ready {c.coverage.vibeReadyPct}% • best {c.coverage.vibeBestPct}%
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={async ()=>{ try { setCityMsgs(x=>({...x,[c.city]:''})); const r=await fetch('/api/admin/requeue-city',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ city: c.city, priority: 95 })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Requeue failed'); setCityMsgs(x=>({...x,[c.city]:`Queued` })); await loadData(); } catch(e){ setCityMsgs(x=>({...x,[c.city]:`Error: ${e.message}`})); } }}
+                        className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                        Re-enqueue city
+                      </button>
+                      {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.some(e=> (e.source||'').toLowerCase()===(s.source||'').toLowerCase()) && (
+                        <button
+                          onClick={async ()=>{ try { setCityMsgs(x=>({...x,[c.city]:''})); const r=await fetch('/api/admin/requeue-recent-errors',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 3, source: s.source })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'Re-enqueue failed'); setCityMsgs(x=>({...x,[c.city]:`Queued ${j.requeued||0} error(s)` })); await loadData(); } catch(e){ setCityMsgs(x=>({...x,[c.city]:`Error: ${e.message}`})); } }}
+                          className="px-2 py-1 rounded text-xs" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                          Re-enqueue {s.source}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {cityMsgs[c.city] && <div className="text-xs mt-1" style={{color:'#7a8aa0'}}>{cityMsgs[c.city]}</div>}
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </section>
     );
   }
@@ -623,7 +667,9 @@ export default function PipelineHealth() {
             </section>
           )}
           <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-2" style={{color:'#DADADA'}}>Global Admin Actions</h2>
+            <details>
+              <summary className="text-xl mb-2 cursor-pointer" style={{color:'#DADADA'}}>Global Admin Actions (advanced)</summary>
+            <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>Use source/city actions above first. These are global tools.</div>
             <div className="flex items-center gap-2">
               <button
                 disabled={busy}
@@ -808,6 +854,7 @@ export default function PipelineHealth() {
               </button>
               {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
             </div>
+            </details>
           </section>
           {/* Removed duplicate Collections KPIs to avoid hierarchy confusion */}
 
