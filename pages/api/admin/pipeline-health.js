@@ -354,7 +354,7 @@ export default async function handler(req, res) {
 
       // Collect all worker heartbeats and map to canonical sources for per-source display
       try {
-        const hbDocs = await db.collection('worker_heartbeat').find({}).project({ _id: 1, updatedAt: 1, lastLoopDurationMs: 1, loopSleepMs: 1, lastCity: 1, lastCitySuccess: 1, lastCityFinishedAt: 1, crashed: 1, crashMessage: 1, lastLoopError: 1 }).toArray();
+  const hbDocs = await db.collection('worker_heartbeat').find({}).project({ _id: 1, updatedAt: 1, lastLoopDurationMs: 1, loopSleepMs: 1, lastCity: 1, lastCitySuccess: 1, lastCityFinishedAt: 1, crashed: 1, crashMessage: 1, lastLoopError: 1, version: 1 }).toArray();
         const toSource = (id) => {
           const s = String(id || '').toLowerCase();
           if (/ticketmaster/.test(s)) return 'ticketmaster';
@@ -386,6 +386,7 @@ export default async function handler(req, res) {
             lastLoopDurationMs: typeof d.lastLoopDurationMs === 'number' ? d.lastLoopDurationMs : null,
             crashed: !!d.crashed,
             lastLoopError: d.lastLoopError || d.crashMessage || null,
+            version: d.version || null,
           };
         }
       } catch {}

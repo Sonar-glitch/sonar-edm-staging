@@ -249,6 +249,9 @@ export default function PipelineHealth() {
             {s.worker ? (
               <div className="text-xs" style={{color:'#8B93A6'}}>
                 {s.worker.freshness} • {s.worker.updatedAt ? `${Math.round((Date.now()-new Date(s.worker.updatedAt).getTime())/60000)}m` : '—'} ago
+                {s.worker.version?.shortSha && (
+                  <div className="mt-0.5">sha {s.worker.version.shortSha} • started {s.worker.version.startedAt ? new Date(s.worker.version.startedAt).toLocaleTimeString() : '—'}</div>
+                )}
               </div>
             ) : (
               <div className="text-xs" style={{color:'#8B93A6'}}>—</div>
