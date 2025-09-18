@@ -136,6 +136,28 @@
   gap: 1rem;
 }
 
+/* Artist links row under each event card */
+.artistLinksRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+.artistLinkItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #DADADA;
+  font-size: 11px;
+}
+.artistName { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.linkIcons { display: inline-flex; gap: 6px; }
+.iconLink { text-decoration: none; font-size: 12px; filter: saturate(1.2); }
+
 /* ENHANCED GLASSMORPHIC EVENT CARDS */
 .eventCard {
   background: rgba(21, 21, 31, 0.8); /* TIKO accent section background with transparency */

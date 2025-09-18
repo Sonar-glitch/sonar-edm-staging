@@ -293,7 +293,7 @@ export default function EnhancedEventList({
   // NEW: Notice when we fall back from detected/selected location
   const [notice, setNotice] = useState(null);
   // SURGICAL ADDITION: Collapsible groups state - START COLLAPSED
-  const [collapsedGroups, setCollapsedGroups] = useState(new Set(['mustSee', 'tonight', 'tomorrow', 'thisWeekend', 'nextWeekend', 'national', 'international']));
+  const [collapsedGroups, setCollapsedGroups] = useState(new Set(['mustSee', 'tonight', 'tomorrow', 'thisWeekend', 'nextWeekend', 'national', 'international', 'later']));
   // NEW: Local saved IDs (optimistic) + toasts
   const initialSavedIds = useMemo(() => new Set(userProfile?.savedEventIds || []), [userProfile?.savedEventIds]);
   const [savedIds, setSavedIds] = useState(initialSavedIds);
@@ -864,13 +864,12 @@ export default function EnhancedEventList({
         </details>
       )}
       {/* Themed filter chips bar (mobile-friendly, horizontally scrollable) */}
-      <div style={{display:'flex',gap:8,overflowX:'auto',padding:'4px 2px 10px',margin:'-4px 0 4px 0'}}>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'auto',padding:'4px 2px 10px',margin:'-4px 0 4px 0'}}>
         <button
           onClick={() => setShowFavouritesOnly(prev => !prev)}
           aria-pressed={showFavouritesOnly}
           className="filter-chip"
           style={{
-            whiteSpace:'nowrap',
             padding:'6px 10px',
             borderRadius:999,
             background: showFavouritesOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
@@ -886,7 +885,6 @@ export default function EnhancedEventList({
           aria-pressed={showMySubmissions}
           className="filter-chip"
           style={{
-            whiteSpace:'nowrap',
             padding:'6px 10px',
             borderRadius:999,
             background: showMySubmissions ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
@@ -902,7 +900,6 @@ export default function EnhancedEventList({
           aria-pressed={groupFilter==='national'}
           className="filter-chip"
           style={{
-            whiteSpace:'nowrap',
             padding:'6px 10px',
             borderRadius:999,
             background: groupFilter==='national' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
@@ -918,7 +915,6 @@ export default function EnhancedEventList({
           aria-pressed={groupFilter==='international'}
           className="filter-chip"
           style={{
-            whiteSpace:'nowrap',
             padding:'6px 10px',
             borderRadius:999,
             background: groupFilter==='international' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
@@ -935,7 +931,6 @@ export default function EnhancedEventList({
           className="filter-chip"
           title="Toggle to include non-EDM events too"
           style={{
-            whiteSpace:'nowrap',
             padding:'6px 10px',
             borderRadius:999,
             background: showEdmOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
@@ -1189,6 +1184,46 @@ export default function EnhancedEventList({
                   {event.displayVenue || (typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBD') : (event.venue || 'Venue TBD'))}
                 </span>
               </div>
+
+              {/* Artist links row (Spotify/SoundCloud) */}
+              {Array.isArray(event.artists) && event.artists.length > 0 && (
+                <div className={styles.artistLinksRow}>
+                  {event.artists.slice(0, 3).map((a, idx) => {
+                    const name = typeof a === 'object' ? a?.name : a;
+                    const spotifyId = typeof a === 'object' ? a?.spotifyId : null;
+                    const scUrl = typeof a === 'object' ? a?.soundcloudUrl : null;
+                    return (
+                      <div key={idx} className={styles.artistLinkItem} title={name || 'Artist'}>
+                        <span className={styles.artistName}>{name}</span>
+                        <span className={styles.linkIcons}>
+                          {spotifyId && (
+                            <a
+                              href={`https://open.spotify.com/artist/${encodeURIComponent(spotifyId)}`}
+                              target="_blank" rel="noopener noreferrer"
+                              aria-label="Open Spotify artist"
+                              onClick={(e)=>e.stopPropagation()}
+                              className={styles.iconLink}
+                            >
+                              🎧
+                            </a>
+                          )}
+                          {scUrl && (
+                            <a
+                              href={scUrl}
+                              target="_blank" rel="noopener noreferrer"
+                              aria-label="Open SoundCloud artist"
+                              onClick={(e)=>e.stopPropagation()}
+                              className={styles.iconLink}
+                            >
+                              ☁️
+                            </a>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Generate "why this matches you" insights with tooltips */}
               <div className={styles.matchInsights}>
