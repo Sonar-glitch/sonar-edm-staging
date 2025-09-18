@@ -21,6 +21,9 @@ export default async function handler(req, res) {
 		const limit = Math.max(0, parseInt(body.limit ?? '500', 10) || 500);
 		const dryRun = String(body.dryRun) === 'true';
 		const source = body.source ? String(body.source).toLowerCase() : null;
+		const city = body.city ? String(body.city) : null;
+		const country = body.country ? String(body.country) : null;
+		const upcomingOnly = String(body.upcomingOnly ?? 'true').toLowerCase() !== 'false';
 
 		const now = new Date();
 		const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -32,8 +35,10 @@ export default async function handler(req, res) {
 			]
 		};
 
-		const match = { ...upcomingExpr };
+		const match = upcomingOnly ? { ...upcomingExpr } : {};
 		if (source) match.source = source;
+		if (city) match['venue.city'] = city;
+		if (country) match['venue.country'] = country;
 
 		// Find events missing artists but possibly having artistList (names)
 		const cur = eventsCol.find({
@@ -67,7 +72,7 @@ export default async function handler(req, res) {
 			await eventsCol.bulkWrite(ops, { ordered: false });
 		}
 
-		return res.status(200).json({ ok: true, missing, queued, dryRun, source });
+		return res.status(200).json({ ok: true, missing, queued, dryRun, source, city, country, upcomingOnly });
 	} catch (e) {
 		return res.status(500).json({ ok: false, error: String(e?.message || e) });
 	}
