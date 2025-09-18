@@ -54,8 +54,18 @@ const upcomingMatchExpr = (now) => {
 
 export default async function handler(req, res) {
   try {
-    const session = await getServerSession(req, res, authOptions);
-    if (!(await isAdmin(session))) return res.status(403).json({ error: 'Forbidden' });
+    // Authorize: allow admin session OR admin key header/query (mirrors other admin endpoints)
+    let authorized = false;
+    try {
+      const session = await getServerSession(req, res, authOptions);
+      authorized = await isAdmin(session);
+    } catch {}
+    if (!authorized) {
+      const hdrKey = req.headers['x-admin-api-key'] || req.headers['x-admin-apikey'] || req.headers['x-admin-key'] || req.headers['x-api-key'] || req.query?.key;
+      const envKey = process.env.ADMIN_API_KEY || process.env.ADMIN_DASHBOARD_API_KEY || process.env.NEXT_PUBLIC_ADMIN_API_KEY || process.env.ADMIN_API_TOKEN || process.env.API_KEY || process.env.X_API_KEY;
+      if (envKey && hdrKey && String(hdrKey) === String(envKey)) authorized = true;
+    }
+    if (!authorized) return res.status(403).json({ ok: false, error: 'Forbidden' });
 
     const { client } = await sharedConnect();
     const db = client.db(DB_NAME);

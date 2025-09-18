@@ -2,6 +2,7 @@ import React from 'react';
 import styles from '@/styles/EnhancedEventCard.module.css';
 import MatchPercentage from './MatchPercentage';
 import { FaCalendarAlt, FaMapMarkerAlt, FaMusic } from 'react-icons/fa';
+import ScoreBreakdownPopover from './ScoreBreakdownPopover';
 
 // Helper function to format price safely (supports number | string | {min,max,currency})
 const formatPrice = (price) => {
@@ -48,6 +49,9 @@ export default function EnhancedEventCard({ event }) {
       : (Number.isFinite(event?.matchScore) ? event.matchScore : 0));
   const normalized = base <= 1 && base >= 0 ? base * 100 : base; // handle 0-1 inputs
   const effectiveMatch = Number(Math.max(0, Math.min(100, Math.round(normalized * 10) / 10)));
+  const matchLabel = Number.isFinite(event?.vibeMatch)
+    ? '3D Vibe Match (energy • danceability • valence)'
+    : 'Match Score';
   // Format date to display as "Thu, May 1"
   const formatDate = (dateString) => {
     if (!dateString) return '';
@@ -172,10 +176,17 @@ export default function EnhancedEventCard({ event }) {
         )}
       </div>
       
-      {/* Bottom section with details button and match percentage */}
+      {/* Bottom section with details button, score breakdown popover, and match percentage */}
       <div className={styles.bottomSection}>
   <button className={styles.detailsButton}>Details</button>
-        <div className={styles.matchPercentage}>
+        <div className={styles.breakdownWrapper}>
+          <ScoreBreakdownPopover 
+            score={Number.isFinite(event?.personalizedScore) ? event.personalizedScore : (Number.isFinite(event?.matchScore)? event.matchScore : undefined)}
+            hardCap={event?.hardCap}
+            breakdown={Array.isArray(event?.scoreBreakdown) ? event.scoreBreakdown : []}
+          />
+        </div>
+        <div className={styles.matchPercentage} title={matchLabel}>
           <MatchPercentage percentage={effectiveMatch} />
         </div>
       </div>

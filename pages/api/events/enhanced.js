@@ -219,6 +219,38 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       if (overlap.length) { const v = Math.min(18, overlap.length * 6); score += v; breakdown.push(['artist-overlap', v]); }
     }
   } catch {}
+
+  // Tiered similar-artist boosts (when available):
+  // 1) Event artist vs user similar-artists (medium)
+  // 2) User artist vs event similar-artists (light)
+  try {
+    const userSimilar = new Set();
+    const userArtistNames = new Set();
+    if (Array.isArray(userPrefs?.topArtists)) {
+      userPrefs.topArtists.forEach(a => {
+        const nm = String(typeof a === 'object' ? (a.name || a.id || '') : a).toLowerCase();
+        if (nm) userArtistNames.add(nm);
+        const sims = (a && typeof a === 'object' && Array.isArray(a.similarArtists)) ? a.similarArtists : [];
+        sims.forEach(s => { const sn = String(typeof s === 'object' ? (s.name || s.id || s) : s).toLowerCase(); if (sn) userSimilar.add(sn); });
+      });
+    }
+    const eventArtistNames = [];
+    const eventSimilar = new Set();
+    if (artists.length) {
+      artists.forEach(a => {
+        const nm = String(typeof a === 'object' ? (a.name || a.id || '') : a).toLowerCase();
+        if (nm) eventArtistNames.push(nm);
+        const sims = (a && typeof a === 'object' && Array.isArray(a.similarArtists)) ? a.similarArtists : [];
+        sims.forEach(s => { const sn = String(typeof s === 'object' ? (s.name || s.id || s) : s).toLowerCase(); if (sn) eventSimilar.add(sn); });
+      });
+    }
+    // Medium: event artist in user's similar set
+    const mediumHits = eventArtistNames.filter(nm => userSimilar.has(nm)).length;
+    if (mediumHits > 0) { const v = Math.min(8, mediumHits * 4); score += v; breakdown.push(['artist-overlap', v]); }
+    // Light: user artist in event's similar set
+    const lightHits = Array.from(userArtistNames).filter(nm => eventSimilar.has(nm)).length;
+    if (lightHits > 0) { const v = Math.min(6, lightHits * 3); score += v; breakdown.push(['artist-overlap', v]); }
+  } catch {}
   if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
 
@@ -357,15 +389,16 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
 // Compute 3D vibe match between user and event sound profiles (0-100)
 function computeVibeMatch(user, ev) {
   try {
-    const u = [Number(user.energy||0.6), Number(user.danceability||0.6), Number(user.valence||0.5)];
-    const v = [Number(ev.energy||0.6), Number(ev.danceability||0.6), Number(ev.valence||0.5)];
-    // Cosine similarity
-    const dot = u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
-    const nu = Math.sqrt(u[0]*u[0] + u[1]*u[1] + u[2]*u[2]);
-    const nv = Math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+    const dims = ['energy','danceability','valence'];
+    const useDims = dims.filter(k => Number.isFinite(Number(user[k])) && Number.isFinite(Number(ev[k])));
+    if (useDims.length === 0) return 50; // no shared dims -> neutral
+    const u = useDims.map(k => Number(user[k]));
+    const v = useDims.map(k => Number(ev[k]));
+    const dot = u.reduce((s,ui,idx)=> s + ui * v[idx], 0);
+    const nu = Math.sqrt(u.reduce((s,ui)=> s + ui*ui, 0));
+    const nv = Math.sqrt(v.reduce((s,vi)=> s + vi*vi, 0));
     let sim = (nu>0 && nv>0) ? (dot / (nu*nv)) : 0.0; // [-1,1]
     if (!Number.isFinite(sim)) sim = 0.0;
-    // Map [-1,1] -> [0,100]
     const pct = Math.round(((sim + 1) / 2) * 100);
     return Math.max(0, Math.min(100, pct));
   } catch { return 50; }
@@ -778,7 +811,7 @@ export default async function handler(req, res) {
   return { topGenres, topArtists, seasonalProfile };
       };
 
-      return res.status(200).json({
+  return res.status(200).json({
   events: filtered.sort((a,b)=>(b.personalizedScore||0)-(a.personalizedScore||0)),
         enhanced: false,
         message: background === 'true' ? 'Background mode - enhancement skipped' : 'Music API enhancement disabled',
@@ -786,6 +819,7 @@ export default async function handler(req, res) {
         city,
         classificationStats,
         userProfile: buildUserProfile(filtered),
+  userSoundProfile: userSound || null,
   edmFocusApplied,
         timestamp: new Date().toISOString()
       });
@@ -1053,6 +1087,7 @@ export default async function handler(req, res) {
       },
       userPreferences,
       userProfile: normalizeUserProfile(userPreferences, allEvents),
+      userSoundProfile: userSound || null,
       classificationStats: {
         total: allEvents.length,
         edm: allEvents.filter(e => e.classification?.isEDM).length,
