@@ -111,7 +111,9 @@ export default async function handler(req, res) {
     const edmtrainSelector = {
       $or: [
         { source: { $regex: /edmtrain/i } },
-        { contributors: { $regex: /edmtrain/i } }
+        { contributors: { $regex: /edmtrain/i } },
+        { url: { $regex: /edmtrain\.com/i } },
+        { urls: { $elemMatch: { $regex: /edmtrain\.com/i } } }
       ]
     };
     const missingNGSelector = { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] };

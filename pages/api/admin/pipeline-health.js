@@ -101,8 +101,8 @@ export default async function handler(req, res) {
             $and: [
               { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
               { $or: [
-                { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|electronic)/i } } } } },
-                { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|electronic)/i } }
+                { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } } } } },
+                { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } }
               ] }
             ]
           },
@@ -113,8 +113,8 @@ export default async function handler(req, res) {
               { $and: [
                 { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
                 { $or: [
-                  { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|electronic)/i } } } } },
-                  { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|electronic)/i } }
+                  { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } } } } },
+                  { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } }
                 ] }
               ] }
             ]
