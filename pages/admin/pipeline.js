@@ -381,8 +381,26 @@ export default function PipelineHealth() {
             style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
             {autoBusy ? 'Auto-enriching…' : 'Run Auto-Enrich' }
           </button>
+          <button
+            onClick={async ()=>{
+              try {
+                setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''}));
+                const r = await fetch('/api/admin/enrich-missing-artists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source: s.source }) });
+                const j = await r.json();
+                if (!r.ok || !j.ok) throw new Error(j.error || 'Seed lineup failed');
+                setSourceMsg(x=>({...x,[srcKey]:`Seeded ${j.queued} missing lineup artists (of ${j.missing})`}));
+                await loadData();
+              } catch(e) { setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); }
+              finally { setSourceBusy(x=>({...x,[srcKey]:false})); }
+            }}
+            className="px-2 py-1 rounded text-xs"
+            style={{
+              background: (gap?.no_artists>0) ? 'linear-gradient(90deg,#3b82f68a,#9333ea8a)' : '#0f1420',
+              color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
+            }}>
+            Seed Missing Lineup
+          </button>
         </div>
-
         {/* Per-source cities distribution */}
         {Array.isArray(s.cities) && s.cities.length>0 && (
           <details className="mt-3">
