@@ -153,9 +153,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
-  const genres = Array.isArray(event?.genres) && event.genres.length
-    ? event.genres.map(String)
-    : (Array.isArray(event?.normalizedGenres) ? event.normalizedGenres.map(String) : []);
+  // Prefer enriched normalizedGenres (artist-based) over raw provider genres
+  const genres = deriveNormalizedGenres(event);
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
