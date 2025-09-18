@@ -55,7 +55,23 @@ export default async function handler(req, res) {
     const v = await validateEventLink(url);
     if (!v?.isValid) return res.status(400).json({ ok:false, error:'url_not_valid_event', detail: v?.reason || null });
     const d = v.details || {};
-    const genres = Array.isArray(d.genres) ? d.genres.map(g => String(g).toLowerCase()) : [];
+    let genres = Array.isArray(d.genres) ? d.genres.map(g => String(g).toLowerCase()) : [];
+    // Try to enrich genres from our artist index if none present
+    if (!genres.length) {
+      const names = Array.isArray(d.artistNames) ? d.artistNames : (Array.isArray(d.artists) ? d.artists.map(a => (typeof a === 'string' ? a : a?.name)).filter(Boolean) : []);
+      const unique = Array.from(new Set(names.map(n => String(n).trim()).filter(Boolean)));
+      const genreSet = new Set();
+      const baseUrl = `${(req.headers['x-forwarded-proto']||'https')}://${req.headers.host}`;
+      const getJSON = async (path) => {
+        try { const r = await fetch(new URL(path, baseUrl).toString()); if (!r.ok) return null; return await r.json(); } catch { return null; }
+      };
+      for (const name of unique.slice(0, 6)) {
+        const g = await getJSON(`/api/search/genres?q=${encodeURIComponent(name)}&mode=from-artist`);
+        const items = Array.isArray(g?.items) ? g.items : [];
+        items.slice(0, 6).forEach(x => genreSet.add(String(x).toLowerCase()))
+      }
+      if (genreSet.size) genres = Array.from(genreSet);
+    }
     const canonical = d.canonicalUrl || url;
     const contributor = detectContributor(url);
 
