@@ -385,7 +385,7 @@ export default function PipelineHealth() {
             onClick={async ()=>{
               try {
                 setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''}));
-                const r = await fetch('/api/admin/enrich-missing-artists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source: s.source }) });
+                const r = await fetch('/api/admin/enrich-missing-artists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source: s.source, limit: 5000 }) });
                 const j = await r.json();
                 if (!r.ok || !j.ok) throw new Error(j.error || 'Seed lineup failed');
                 setSourceMsg(x=>({...x,[srcKey]:`Seeded ${j.queued} missing lineup artists (of ${j.missing})`}));
