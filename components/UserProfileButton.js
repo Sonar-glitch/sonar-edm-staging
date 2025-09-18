@@ -203,9 +203,14 @@ export default function UserProfileButton() {
             {/* Action Buttons */}
             <div className="space-y-2">
               {isAdmin && (
-                <a href="/admin/submissions" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
-                  🛠️ Review Event Submissions
-                </a>
+                <>
+                  <a href="/admin/pipeline" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                    🧭 Admin Panel
+                  </a>
+                  <a href="/admin/submissions" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
+                    🛠️ Review Event Submissions
+                  </a>
+                </>
               )}
               <a href="/users/settings" className="w-full inline-block px-3 py-2 rounded text-sm transition-colors text-center" style={{background:'#0f1420', color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'}}>
                 ⚙️ Profile Settings

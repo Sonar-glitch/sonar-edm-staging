@@ -78,6 +78,9 @@ export default async function handler(req, res) {
     const eventsCol = db.collection('events_unified');
 
     const now = new Date();
+    const edmOnly = String(req.query.edmOnly || req.query.edm || 'false').toLowerCase() === 'true';
+    // TM EDM-ish classification: prioritize explicit Dance/Electronic, Electronic, or core EDM terms
+    const edmRegex = /(dance\s*\/\s*electronic|electronic|edm|house|techno|trance|dubstep|dnb|drum\s*&?\s*bass|electro|progressive|hardstyle|psytrance|tech\s*house|deep\s*house)/i;
 
     // Total upcoming TM events
     const baseMatch = {
@@ -86,13 +89,21 @@ export default async function handler(req, res) {
         { $or: [ { source: 'ticketmaster' }, { source: { $regex: /ticket\s*master|tm/i } } ] }
       ]
     };
+    if (edmOnly) {
+      baseMatch.$and.push({
+        $or: [
+          { normalizedGenres: { $elemMatch: { $regex: edmRegex } } },
+          { genres: { $elemMatch: { $regex: edmRegex } } }
+        ]
+      });
+    }
 
     const totalUpcomingTM = await eventsCol.countDocuments(baseMatch);
 
     // Upcoming TM events with no artists/artistList
     const noArtistDocs = await eventsCol.aggregate([
       { $match: baseMatch },
-      { $project: { name: 1, venue: 1, startUtc: 1, date: 1, city: '$venue.city', artists: 1, artistList: 1 } },
+      { $project: { name: 1, venue: 1, startUtc: 1, date: 1, city: '$venue.city', artists: 1, artistList: 1, genres: 1, normalizedGenres: 1 } },
       { $addFields: {
           artistCount: {
             $cond: [
@@ -137,6 +148,7 @@ export default async function handler(req, res) {
       titleHeuristicCoverage,
       percentHeuristicCoverageWithinNoArtists: noArtistsCount ? Math.round((titleHeuristicCoverage / noArtistsCount) * 1000) / 10 : 0,
       reasonBuckets,
+      edmOnly,
       examples
     };
 
