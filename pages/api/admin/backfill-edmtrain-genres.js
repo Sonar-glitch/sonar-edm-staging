@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
 import { isAdmin } from '../../../lib/admin';
 import { connectToDatabase as sharedConnect } from '../../../lib/mongodb';
+import { ObjectId } from 'mongodb';
 
 const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
@@ -86,10 +87,14 @@ export default async function handler(req, res) {
     const artistGenres = db.collection('artistGenres');
 
     // Allow larger runs (up to 5000) to support deeper backfills
-    const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
+  const max = Math.max(1, Math.min(5000, Number(req.body?.limit || req.query?.limit || 1000)));
     const batchSize = Math.max(10, Math.min(200, Number(req.body?.batchSize || req.query?.batchSize || 100)));
     const overwrite = String(req.body?.overwrite || req.query?.overwrite || '').toLowerCase() === 'true' || String(req.body?.mode || req.query?.mode || '') === 'overwrite';
     const upcomingOnly = String(req.body?.upcomingOnly || req.query?.upcomingOnly || 'true').toLowerCase() !== 'false';
+  const maxDurationMs = Math.max(5000, Math.min(25000, Number(req.body?.maxDurationMs || req.query?.maxDurationMs || 25000)));
+  const doCount = String(req.body?.doCount || req.query?.doCount || 'false').toLowerCase() === 'true';
+  const afterIdRaw = req.body?.cursor || req.query?.cursor || null;
+  const afterId = (()=>{ try { return afterIdRaw ? new ObjectId(String(afterIdRaw)) : null; } catch { return null; } })();
 
     const now = new Date();
     const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -110,23 +115,30 @@ export default async function handler(req, res) {
       ]
     };
     const missingNGSelector = { $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ] };
-    const query = overwrite
+    let query = overwrite
       ? (upcomingOnly ? { $and: [edmtrainSelector, upcomingMatch] } : edmtrainSelector)
       : { $and: [ edmtrainSelector, missingNGSelector, ...(upcomingOnly ? [upcomingMatch] : []) ] };
+    if (afterId) {
+      // Page forward by _id to keep requests under timeout
+      query = { $and: [ query, { _id: { $gt: afterId } } ] };
+    }
 
-    const total = await col.countDocuments(query).catch(()=>0);
-    let processed = 0, updated = 0, scanned = 0;
+  // Avoid expensive count by default to keep each round fast and reliable
+  const total = doCount ? await col.countDocuments(query).catch(()=>0) : null;
+    let processed = 0, updated = 0, scanned = 0; let lastId = null;
+    const endBy = Date.now() + maxDurationMs;
 
     // Prioritize by nearest event date/time first
     const cursor = col.find(query)
-      .sort({ startUtc: 1, date: 1, startLocal: 1 })
+      .sort({ _id: 1 })
       .limit(max)
-  .project({ _id:1, artists:1, artistList:1, genres:1, normalizedGenres:1, name:1, description:1, source:1, urls:1 });
+      .project({ _id:1, artists:1, artistList:1, genres:1, normalizedGenres:1, name:1, description:1, source:1, urls:1 });
     while (await cursor.hasNext()) {
       const batch = [];
       for (let i=0; i<batchSize && await cursor.hasNext(); i++) batch.push(await cursor.next());
       if (!batch.length) break;
       scanned += batch.length;
+      lastId = batch[batch.length-1]?._id || lastId;
 
       // Collect artist names for this batch
       const names = new Set();
@@ -259,9 +271,14 @@ export default async function handler(req, res) {
         const resBulk = await bulk.execute().catch(()=>null);
         if (resBulk && resBulk.nModified != null) updated += resBulk.nModified; else updated += ops; // approx
       }
+      if (Date.now() > endBy) break; // Respect time budget
     }
 
-    return res.status(200).json({ ok:true, totalCandidates: total, scanned, processed, updated });
+  // Derive hasMore without total: if we hit time budget or the per-round limit, assume more
+  let hasMore;
+  if (typeof total === 'number') hasMore = scanned < total;
+  else hasMore = (Date.now() > endBy) || (scanned >= max);
+  return res.status(200).json({ ok:true, totalCandidates: total, scanned, processed, updated, hasMore, nextCursor: lastId ? String(lastId) : null, overwrite, upcomingOnly });
   } catch (e) {
     return res.status(500).json({ ok:false, error: e.message });
   }
