@@ -173,11 +173,15 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   // EDM vs non-EDM classification using genres and common labels
   // Use specific EDM subgenres; avoid generic 'electronic'/'dance' which cause false positives when co-tagged
   const edmKeywords = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
-  const edmGeneric = ['edm','electronic','dance'];
+  const edmGeneric = ['edm','electronic','dance','dance/electronic','dance electronic'];
   const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae','world','bollywood','indian','pakistani','desi','sufi','qawwali','bhangra','punjabi','hindi','urdu','latin','alternative','singer-songwriter','punk','emo','grunge','soul','funk','gospel'];
   const genresLower = genres.map(g => String(g).toLowerCase());
   const hasEDMGenreSpecific = genresLower.some(g => edmKeywords.some(k => g.includes(k)));
-  const hasEDMGenreGeneric = genresLower.some(g => edmGeneric.some(k => g.includes(k)));
+  // Treat Ticketmaster's generic Dance/Electronic as fallback only when no artists inferred
+  const isTMDanceElectronic = provider.includes('ticketmaster') && genresLower.some(g => /dance\s*\/?\s*electronic/.test(g) || g === 'dance' || g === 'electronic');
+  const hasEDMGenreGenericRaw = genresLower.some(g => edmGeneric.some(k => g.includes(k)));
+  const allowGenericEDM = !(isTMDanceElectronic && Array.isArray(artists) && artists.length > 0);
+  const hasEDMGenreGeneric = allowGenericEDM && hasEDMGenreGenericRaw;
   // If generic EDM terms appear with explicit non-EDM genres, don't count as EDM
   const hasEDMGenre = hasEDMGenreSpecific || (hasEDMGenreGeneric && !genresLower.some(g => nonEdmKeywords.some(k => g.includes(k))));
   const hasNonEDMGenre = genresLower.some(g => nonEdmKeywords.some(k => g.includes(k)));

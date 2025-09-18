@@ -100,6 +100,8 @@ export default async function handler(req, res) {
           providerEDM_TM: {
             $and: [
               { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
+              // Only allow generic TM EDM fallback when no artists are inferred
+              { $eq: [ { $add: [ { $size: { $ifNull: ['$artists', []] } }, { $size: { $ifNull: ['$artistList', []] } } ] }, 0 ] },
               { $or: [
                 { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } } } } },
                 { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } }
@@ -112,6 +114,8 @@ export default async function handler(req, res) {
               { $anyElementTrue: { $map: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
               { $and: [
                 { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
+                // Only apply TM EDM fallback when there are no artists
+                { $eq: [ { $add: [ { $size: { $ifNull: ['$artists', []] } }, { $size: { $ifNull: ['$artistList', []] } } ] }, 0 ] },
                 { $or: [
                   { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } } } } },
                   { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|dance\s*\/\s*electronica|electronica|electronic|club\s*dance|edm)/i } }
