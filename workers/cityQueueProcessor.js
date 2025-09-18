@@ -208,6 +208,34 @@ async function fetchEventsForCity(city, countryCode, latitude, longitude) {
     }
 }
 
+// Heuristic: derive a plausible primary artist name from a Ticketmaster event title
+function derivePrimaryArtistFromTitle(title) {
+    if (!title) return null;
+    let t = String(title).trim();
+    // Remove common promoter prefixes
+    t = t.replace(/^live nation presents[:\s-]+/i, '')
+        .replace(/^collective concerts presents[:\s-]+/i, '')
+        .replace(/^embrace presents[:\s-]+/i, '')
+        .replace(/^inertia presents[:\s-]+/i, '')
+        .replace(/^.*presents[:\s-]+/i, '');
+    // Cut off venue/location parts
+    t = t.split(/\s@\s|\sat\s/i)[0];
+    // Remove tour/format suffixes
+    t = t.replace(/\s-\s.*tour.*/i, '')
+        .replace(/\s–\s.*tour.*/i, '')
+        .replace(/\s\(.*live.*\)/i, '')
+        .replace(/\s\(all ages.*\)/i, '')
+        .replace(/\swith\s.+$/i, '')
+        .replace(/\s\+\s.*$/i, '')
+        .replace(/\s\|\s.*$/i, '')
+        .trim();
+    // If delimiters like "," or "/" separate multiple names, take the first token
+    t = t.split(/[,/]|\s\bx\b/i)[0].trim();
+    // Basic length sanity
+    if (t.length < 2) return null;
+    return t;
+}
+
 // Transform Ticketmaster event to unified format
 function transformTicketmasterEvent(event, city, countryCode, latitude, longitude) {
     const venue = event._embedded?.venues?.[0];
@@ -220,7 +248,11 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
     }
     
     // Extract artists
-    const artists = attractions.map(attraction => attraction.name).filter(Boolean);
+    let artists = attractions.map(attraction => attraction.name).filter(Boolean);
+    if (!artists.length) {
+        const fallback = derivePrimaryArtistFromTitle(event.name);
+        if (fallback) artists = [fallback];
+    }
     
     // Extract genres
     const genres = [];
@@ -264,8 +296,8 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
             type: 'Point',
             coordinates: coordinates
         },
-        artists: artists,
-        artistList: artists,
+    artists: artists,
+    artistList: artists,
         genres: genres,
         url: event.url || null,
         priceRange: priceRange,

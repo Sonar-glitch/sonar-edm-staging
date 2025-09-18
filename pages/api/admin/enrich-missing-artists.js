@@ -50,11 +50,15 @@ export default async function handler(req, res) {
 			const d = await cur.next();
 			missing++;
 			if (limit && queued >= limit) continue;
-			const names = Array.isArray(d.artistList) ? d.artistList.map(x=>String(x||'').trim()).filter(Boolean) : [];
+			let names = Array.isArray(d.artistList) ? d.artistList.map(x=>String(x||'').trim()).filter(Boolean) : [];
+			if (names.length === 0) {
+				const title = String(d.name || '').trim();
+				if (title) names = [title];
+			}
 			if (names.length === 0) continue;
 			const artists = names.map(n => ({ name: n }));
 			if (!dryRun) {
-				ops.push({ updateOne: { filter: { _id: d._id }, update: { $set: { artists } } } });
+				ops.push({ updateOne: { filter: { _id: d._id }, update: { $set: { artists, artistList: names } } } });
 			}
 			queued++;
 		}
