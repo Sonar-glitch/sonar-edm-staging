@@ -255,6 +255,15 @@ export default async function handler(req, res) {
             }
           } catch {}
         }
+        // Final safety net: if overwrite and event is from EDMtrain but we still have nothing, assign 'edm'
+        if (merged.length === 0 && overwrite) {
+          const src = String(e?.source || '').toLowerCase();
+          const isEdmtrain = /edmtrain/.test(src);
+          if (isEdmtrain) {
+            found.add('edm');
+            merged = Array.from(found);
+          }
+        }
         if (overwrite) {
           if (merged.length > 0) {
             bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged, genres: Array.from(new Set(currentG.concat(merged))) } });
