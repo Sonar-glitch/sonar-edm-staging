@@ -117,8 +117,8 @@ export default async function handler(req, res) {
         const base = existingObj ? { ...existingObj } : { name: n };
         const info = byLower.get(key);
         if (info) {
+          // Only set Spotify here. Leave soundcloudUrl untouched to retain EDMtrain-provided links.
           if (overwrite || !base.spotifyId) { if (info.spotifyId) { base.spotifyId = info.spotifyId; changed = true; } }
-          if (overwrite || !base.soundcloudUrl) { if (info.soundcloudUrl) { base.soundcloudUrl = info.soundcloudUrl; changed = true; } }
         }
         return base;
       });

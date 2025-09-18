@@ -78,7 +78,7 @@ export default async function handler(req, res) {
     }));
 
     // Build plan: light budgets so we don’t overwhelm providers
-    const plan = { genres: [], audio: [], artists: [] };
+  const plan = { genres: [], audio: [], artists: [] };
     for (const s of perSource) {
       if (s.missingNG > 0 && s.noArtists < s.total) {
         if (s.source.includes('edmtrain')) plan.genres.push({ type: 'edmtrain', limit: Math.min(1000, s.missingNG) });
@@ -145,6 +145,18 @@ export default async function handler(req, res) {
       } catch (e) {
         results.artists.push({ ok: false, error: e.message });
       }
+    }
+
+    // Always add Spotify artist IDs when possible (retain existing SoundCloud from source like EDMtrain)
+    try {
+      const r = await fetch(`${base}/api/admin/backfill-artist-links`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({ limit: 1500, upcomingOnly: true, overwrite: false })
+      });
+      const j = await r.json();
+      results.artists.push({ task: 'backfill-artist-links', ok: !!j?.ok, ...j });
+    } catch (e) {
+      results.artists.push({ task: 'backfill-artist-links', ok: false, error: e.message });
     }
 
     const summary = {
