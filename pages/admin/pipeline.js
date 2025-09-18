@@ -385,6 +385,25 @@ export default function PipelineHealth() {
             onClick={async ()=>{
               try {
                 setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''}));
+                const r = await fetch('/api/admin/recompute-event-audio', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source: s.source, limit: 1200 }) });
+                const j = await r.json();
+                if (!r.ok || !j.ok) throw new Error(j.error || 'Recompute audio failed');
+                setSourceMsg(x=>({...x,[srcKey]:`Audio baseline updated ${j.updated}/${j.scanned}`}));
+                await loadData();
+              } catch(e) { setSourceMsg(x=>({...x,[srcKey]:`Error: ${e.message}`})); }
+              finally { setSourceBusy(x=>({...x,[srcKey]:false})); }
+            }}
+            className="px-2 py-1 rounded text-xs"
+            style={{
+              background: (gap?.has_ng_no_ap>0) ? 'linear-gradient(90deg,#00cfbf99,#00d1ff99)' : '#0f1420',
+              color:'#DADADA', border:'1px solid rgba(0,255,255,0.2)'
+            }}>
+            Recompute Audio
+          </button>
+          <button
+            onClick={async ()=>{
+              try {
+                setSourceBusy(x=>({...x,[srcKey]:true})); setSourceMsg(x=>({...x,[srcKey]:''}));
                 const r = await fetch('/api/admin/enrich-missing-artists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ source: s.source, limit: 5000 }) });
                 const j = await r.json();
                 if (!r.ok || !j.ok) throw new Error(j.error || 'Seed lineup failed');
