@@ -863,6 +863,27 @@ export default function PipelineHealth() {
                 onClick={async ()=>{
                   try {
                     setBusy(true); setActionMsg('');
+                    const r = await fetch('/api/admin/backfill-artist-links', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1500, upcomingOnly: true, overwrite: false, source: 'ticketmaster' }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Artist links backfill failed');
+                    setActionMsg(`Artist links backfill • scanned ${j.scanned}, considered ${j.considered}, updated ${j.updated}${j.source?` • source ${j.source}`:''}`);
+                    await loadData();
+                  } catch (e) {
+                    setActionMsg(`Error: ${e.message}`);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-md text-sm"
+                style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}
+              >
+                {busy ? 'Running…' : 'Backfill Artist Links (TM)'}
+              </button>
+              <button
+                disabled={busy}
+                onClick={async ()=>{
+                  try {
+                    setBusy(true); setActionMsg('');
                     const r = await fetch('/api/admin/requeue-recent-errors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 10 }) });
                     const j = await r.json();
                     if (!r.ok || !j.ok) throw new Error(j.error || 'Requeue failed');
