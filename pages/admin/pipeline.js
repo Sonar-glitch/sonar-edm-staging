@@ -863,7 +863,7 @@ export default function PipelineHealth() {
                 onClick={async ()=>{
                   try {
                     setBusy(true); setActionMsg('');
-                    const r = await fetch('/api/admin/backfill-artist-links', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 1500, upcomingOnly: true, overwrite: false, source: 'ticketmaster' }) });
+                    const r = await fetch('/api/admin/backfill-artist-links', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ limit: 2000, upcomingOnly: true, overwrite: false, source: 'ticketmaster', fillMissingArtists: true }) });
                     const j = await r.json();
                     if (!r.ok || !j.ok) throw new Error(j.error || 'Artist links backfill failed');
                     setActionMsg(`Artist links backfill • scanned ${j.scanned}, considered ${j.considered}, updated ${j.updated}${j.source?` • source ${j.source}`:''}`);

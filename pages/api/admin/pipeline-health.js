@@ -94,10 +94,29 @@ export default async function handler(req, res) {
               { $size: { $ifNull: ['$artistList', []] } }
             ]
           },
+          // EDM classification policy:
+          // 1) Primary signal: artistGenres-enriched normalizedGenres contains EDM terms
+          // 2) Fallback (Ticketmaster only): provider genres include "Dance/Electronic" or "Electronic"
+          providerEDM_TM: {
+            $and: [
+              { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
+              { $or: [
+                { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|electronic)/i } } } } },
+                { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|electronic)/i } }
+              ] }
+            ]
+          },
+          enrichedEDM: { $anyElementTrue: { $map: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
           isEDM: {
             $or: [
               { $anyElementTrue: { $map: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
-              { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } }
+              { $and: [
+                { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
+                { $or: [
+                  { $anyElementTrue: { $map: { input: { $ifNull: ['$genres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: /(dance\s*\/\s*electronic|electronic)/i } } } } },
+                  { $regexMatch: { input: { $toString: '$classification' }, regex: /(dance\s*\/\s*electronic|electronic)/i } }
+                ] }
+              ] }
             ]
           },
           lastUpdatedAt: { $ifNull: ['$updatedAt', { $ifNull: ['$meta.lastUpsert', { $ifNull: ['$createdAt', null] }] } ] },
@@ -114,6 +133,9 @@ export default async function handler(req, res) {
           withVibeReady: { $sum: { $cond: [ { $or: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
           withVibeBest: { $sum: { $cond: [ { $and: ['$hasNG', '$hasAP'] }, 1, 0 ] } },
           edmUpcoming: { $sum: { $cond: ['$isEDM', 1, 0] } },
+          edmByProviderTM: { $sum: { $cond: ['$providerEDM_TM', 1, 0] } },
+          vibeReadyAmongEDM: { $sum: { $cond: [ { $and: [ '$isEDM', { $or: ['$hasNG', '$hasAP'] } ] }, 1, 0 ] } },
+          vibeBestAmongEDM: { $sum: { $cond: [ { $and: [ '$isEDM', '$hasNG', '$hasAP' ] }, 1, 0 ] } },
           added24h: { $sum: { $cond: [ { $gte: ['$lastUpdatedAt', since24h] }, 1, 0 ] } }
         }}
     ]).toArray();
@@ -127,6 +149,9 @@ export default async function handler(req, res) {
       withVibeReady: r.withVibeReady || 0,
       withVibeBest: r.withVibeBest || 0,
       edmUpcoming: r.edmUpcoming || 0,
+      edmByProviderTM: r.edmByProviderTM || 0,
+      vibeReadyAmongEDM: r.vibeReadyAmongEDM || 0,
+      vibeBestAmongEDM: r.vibeBestAmongEDM || 0,
       added24h: r.added24h || 0,
     })).sort((a,b)=> b.totalUpcoming - a.totalUpcoming);
 

@@ -36,7 +36,12 @@ export default async function handler(req, res) {
     const cityFilter = { $or: [ { 'venue.city': city }, { city } ] };
 
     const query = { $and: [ baseUpcoming, cityFilter, { $or: ors } ] };
-    const docs = await col.find(query).limit(parseInt(limit) || 5).toArray();
+    let docs = await col.find(query).limit(parseInt(limit) || 5).toArray();
+    // Fallback: if searching by exact URL and nothing upcoming found, try without upcoming filter
+    if ((!docs || docs.length === 0) && url) {
+      const fallbackQuery = { $and: [ cityFilter, { $or: ors } ] };
+      docs = await col.find(fallbackQuery).limit(parseInt(limit) || 5).toArray();
+    }
 
     const enriched = docs.map(d => {
       const details = computeFallbackScoreDetailed(d, {});
@@ -54,6 +59,14 @@ export default async function handler(req, res) {
         date: d.date || d.startUtc || d.startLocal || null,
         isSoldOut: detectSoldOut(d),
         venueName: resolveVenueName(d),
+        source: d.source || null,
+        contributors: Array.isArray(d.contributors) ? d.contributors : [],
+        artists: Array.isArray(d.artists) ? d.artists.map(a => ({
+          name: (typeof a === 'object' ? a?.name : a) || null,
+          spotifyId: typeof a === 'object' ? a?.spotifyId : null,
+          soundcloudUrl: typeof a === 'object' ? a?.soundcloudUrl : null
+        })) : (Array.isArray(d.artistList) ? d.artistList.map(n => ({ name: n })) : []),
+        normalizedGenres: Array.isArray(d.normalizedGenres) ? d.normalizedGenres : (Array.isArray(d.genres) ? d.genres : []),
         score: details.score,
         hardCap: details.hardCap,
         classification: details.classification,

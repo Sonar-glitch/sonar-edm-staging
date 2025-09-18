@@ -142,10 +142,18 @@ export default async function handler(req, res) {
     // Check existence and optional upsert
     const results = [];
     for (const m of mapped) {
-      let exists = m.eventKey ? await col.findOne({ eventKey: m.eventKey }, { projection: { _id:1, eventKey:1, source:1, name:1, venue:1, date:1 } }) : null;
+      let exists = m.eventKey ? await col.findOne({ eventKey: m.eventKey }, { projection: { _id:1, eventKey:1, source:1, name:1, venue:1, date:1, url:1, urls:1 } }) : null;
       let upserted = false, updated = false;
       if (upsert && m.eventKey) {
-        // Try to correlate to an existing event on the same day+city with same normalized name if key lookup missed
+        // First: correlate by link (exact URL present on url or urls)
+        if (!exists && m.url) {
+          const byUrl = await col.findOne({ $or: [ { url: m.url }, { urls: m.url } ] }, { projection: { _id:1, eventKey:1 } });
+          if (byUrl && byUrl.eventKey) {
+            m.eventKey = byUrl.eventKey;
+            exists = byUrl;
+          }
+        }
+        // Then: if still not found, correlate by same day+city and normalized name equality
         if (!exists && m.date && m.venue?.city) {
           const dayStart = new Date(m.date); dayStart.setUTCHours(0,0,0,0);
           const dayEnd = new Date(dayStart.getTime() + 24*60*60*1000);

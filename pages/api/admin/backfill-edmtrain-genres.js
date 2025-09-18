@@ -165,11 +165,13 @@ export default async function handler(req, res) {
       const byLower = new Map();
       const bySpotifyId = new Map();
       if (nameArr.length || idArr.length) {
+        const escapeRegExp = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const orConds = [];
         for (const n of nameArr) {
-          orConds.push({ artistName: { $regex: new RegExp(`^${n}$`, 'i') } });
-          orConds.push({ originalName: { $regex: new RegExp(`^${n}$`, 'i') } });
-          orConds.push({ name: { $regex: new RegExp(`^${n}$`, 'i') } });
+          const esc = escapeRegExp(n);
+          orConds.push({ artistName: { $regex: new RegExp(`^${esc}$`, 'i') } });
+          orConds.push({ originalName: { $regex: new RegExp(`^${esc}$`, 'i') } });
+          orConds.push({ name: { $regex: new RegExp(`^${esc}$`, 'i') } });
         }
         if (idArr.length) {
           orConds.push({ spotifyId: { $in: idArr } });

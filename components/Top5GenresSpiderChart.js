@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Radar, RadarChart, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts';
+import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip } from 'recharts';
 import styles from '../styles/Top5GenresSpiderChart.module.css';
 
 export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndicator }) {
@@ -212,6 +212,13 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
             <PolarAngleAxis
               dataKey="genre"
               tick={<CustomLabel />}
+            />
+            <PolarRadiusAxis
+              domain={[0, 100]}
+              tickCount={6}
+              axisLine={false}
+              tick={{ fill: '#9CA3AF', fontSize: 10 }}
+              tickFormatter={(v) => `${v}%`}
             />
             <Radar
               name="Genre Preference"

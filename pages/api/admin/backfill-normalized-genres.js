@@ -82,11 +82,13 @@ export default async function handler(req, res) {
 		const nameArr = Array.from(namesToFind);
 		const byLower = new Map();
 		if (nameArr.length) {
+			const escapeRegExp = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 			const orConds = [];
 			for (const n of nameArr) {
-				orConds.push({ artistName: { $regex: new RegExp(`^${n}$`, 'i') } });
-				orConds.push({ originalName: { $regex: new RegExp(`^${n}$`, 'i') } });
-				orConds.push({ name: { $regex: new RegExp(`^${n}$`, 'i') } });
+				const esc = escapeRegExp(n);
+				orConds.push({ artistName: { $regex: new RegExp(`^${esc}$`, 'i') } });
+				orConds.push({ originalName: { $regex: new RegExp(`^${esc}$`, 'i') } });
+				orConds.push({ name: { $regex: new RegExp(`^${esc}$`, 'i') } });
 			}
 			const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1 });
 			while (await cur.hasNext()) {
