@@ -80,7 +80,20 @@ export default async function handler(req, res) {
     const col = db.collection('events_unified');
 
     // Find by exact url or urls match (also try canonical)
-    const doc = await col.findOne({ $or: [ { url }, { urls: url }, { url: canonical }, { urls: canonical } ] }, { projection: { _id:1, normalizedGenres:1, 'musicApiData.audioProfile':1 } });
+    let doc = await col.findOne({ $or: [ { url }, { urls: url }, { url: canonical }, { urls: canonical } ] }, { projection: { _id:1, eventKey:1, name:1, venue:1, date:1, normalizedGenres:1, 'musicApiData.audioProfile':1 } });
+    // Fallback: eventKey correlation if URL not present yet
+    if (!doc && d?.eventKey) {
+      doc = await col.findOne({ eventKey: d.eventKey }, { projection: { _id:1, eventKey:1, name:1, venue:1, date:1, normalizedGenres:1, 'musicApiData.audioProfile':1 } });
+    }
+    // Fallback: same-day + city + normalized name
+    if (!doc && d?.dayKey && d?.normalized?.title) {
+      const dayStart = new Date(d.dayKey + 'T00:00:00Z');
+      const dayEnd = new Date(new Date(dayStart).getTime() + 24*60*60*1000);
+      const candidates = await col.find({ date: { $gte: dayStart, $lt: dayEnd } }).project({ _id:1, name:1, venue:1, date:1, normalizedGenres:1, 'musicApiData.audioProfile':1 }).toArray();
+      const norm = (s)=> String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+      const hit = candidates.find(c => norm(c?.name) === d.normalized.title);
+      if (hit) doc = hit;
+    }
     if (!doc) return res.status(404).json({ ok:false, error:'event_not_found_for_url' });
 
     const $addToSet = { urls: { $each: Array.from(new Set([url, canonical].filter(Boolean))) } };
