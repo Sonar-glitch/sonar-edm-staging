@@ -45,6 +45,12 @@ function deriveNormalizedGenres(ev) {
       const s = String(g || '').trim().toLowerCase();
       if (s && !seen.has(s)) { seen.add(s); out.push(s); }
     });
+    // Ensure umbrella 'edm' tag when any EDM subgenre is present
+    try {
+      const edmSubs = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
+      const hasEdmSub = out.some(g => edmSubs.some(k => g.includes(k)));
+      if (hasEdmSub && !out.includes('edm')) out.push('edm');
+    } catch {}
     return out;
   } catch { return []; }
 }
@@ -348,6 +354,23 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   };
 }
 
+// Compute 3D vibe match between user and event sound profiles (0-100)
+function computeVibeMatch(user, ev) {
+  try {
+    const u = [Number(user.energy||0.6), Number(user.danceability||0.6), Number(user.valence||0.5)];
+    const v = [Number(ev.energy||0.6), Number(ev.danceability||0.6), Number(ev.valence||0.5)];
+    // Cosine similarity
+    const dot = u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+    const nu = Math.sqrt(u[0]*u[0] + u[1]*u[1] + u[2]*u[2]);
+    const nv = Math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+    let sim = (nu>0 && nv>0) ? (dot / (nu*nv)) : 0.0; // [-1,1]
+    if (!Number.isFinite(sim)) sim = 0.0;
+    // Map [-1,1] -> [0,100]
+    const pct = Math.round(((sim + 1) / 2) * 100);
+    return Math.max(0, Math.min(100, pct));
+  } catch { return 50; }
+}
+
 // Resolve a human-friendly venue name from multiple possible fields
 export function resolveVenueName(ev) {
   try {
@@ -571,6 +594,18 @@ export default async function handler(req, res) {
       userPrefs.venueTypeWeights = { edm_club: 1.0 };
       userPrefs.preferredVenueTypes = ['edm_club'];
     }
+  // Build a user sound profile to enable 3D vibe match
+  let userSound = null;
+  try {
+    const usp = (userPrefs && userPrefs.soundProfile) ? userPrefs.soundProfile : null;
+    if (usp && (usp.energy!=null || usp.danceability!=null || usp.valence!=null)) {
+      userSound = { energy: clamp01(Number(usp.energy ?? 0.6)), danceability: clamp01(Number(usp.danceability ?? 0.6)), valence: clamp01(Number(usp.valence ?? 0.5)) };
+    } else if (userPrefs && userPrefs.audioProfile) {
+      const ap = userPrefs.audioProfile;
+      userSound = { energy: clamp01(Number(ap.energy ?? 0.6)), danceability: clamp01(Number(ap.danceability ?? 0.6)), valence: clamp01(Number(ap.valence ?? 0.5)) };
+    }
+  } catch {}
+
   const withScores = baseEvents.map(ev => {
       // Always recompute details; ignore stale legacy personalizedScore in DB so new logic applies
       const legacy = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
@@ -587,6 +622,8 @@ export default async function handler(req, res) {
       const soundProfile = deriveSoundProfile(ev);
       const vType = classifyVenueType(ev);
 
+      const eventSound = soundProfile;
+      const vibeMatch = userSound ? computeVibeMatch(userSound, eventSound) : undefined;
       return {
         ...ev,
         venue: venueObj,
@@ -596,6 +633,7 @@ export default async function handler(req, res) {
         normalizedGenres,
         seasonalVibes,
         soundProfile,
+        vibeMatch,
         venueType: vType.type,
         venueTypeConfidence: vType.confidence,
   classification: details.classification,
@@ -639,6 +677,7 @@ export default async function handler(req, res) {
             seasonalVibes: deriveSeasonalVibes(marshEvent),
             normalizedGenres: deriveNormalizedGenres(marshEvent),
             soundProfile: deriveSoundProfile(marshEvent),
+            vibeMatch: userSound ? computeVibeMatch(userSound, deriveSoundProfile(marshEvent)) : undefined,
             isSoldOut: false,
             synthetic: true
           });

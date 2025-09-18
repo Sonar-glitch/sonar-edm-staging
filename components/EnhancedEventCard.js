@@ -40,9 +40,12 @@ const formatPrice = (price) => {
 
 export default function EnhancedEventCard({ event }) {
   // Use provided scores, normalize to 0-100 if given in 0-1 range, clamp, and round to 1-decimal
-  const base = Number.isFinite(event?.personalizedScore)
-    ? event.personalizedScore
-    : (Number.isFinite(event?.matchScore) ? event.matchScore : 0);
+  // Prefer backend-provided vibeMatch if available; else use personalizedScore
+  const base = Number.isFinite(event?.vibeMatch)
+    ? event.vibeMatch
+    : (Number.isFinite(event?.personalizedScore)
+      ? event.personalizedScore
+      : (Number.isFinite(event?.matchScore) ? event.matchScore : 0));
   const normalized = base <= 1 && base >= 0 ? base * 100 : base; // handle 0-1 inputs
   const effectiveMatch = Number(Math.max(0, Math.min(100, Math.round(normalized * 10) / 10)));
   // Format date to display as "Thu, May 1"
