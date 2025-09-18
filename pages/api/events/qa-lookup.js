@@ -40,6 +40,12 @@ export default async function handler(req, res) {
 
     const enriched = docs.map(d => {
       const details = computeFallbackScoreDetailed(d, {});
+      const artistsCount = (Array.isArray(d.artists) && d.artists.length > 0)
+        ? d.artists.length
+        : (Array.isArray(d.artistList) ? d.artistList.length : 0);
+      const genresCount = (Array.isArray(d.normalizedGenres) && d.normalizedGenres.length > 0)
+        ? d.normalizedGenres.length
+        : (Array.isArray(d.genres) ? d.genres.length : 0);
       return {
         _id: d._id,
         name: d.name || d.title,
@@ -51,7 +57,9 @@ export default async function handler(req, res) {
         score: details.score,
         hardCap: details.hardCap,
         classification: details.classification,
-        breakdown: details.breakdown
+        breakdown: details.breakdown,
+        artistsCount,
+        genresCount
       };
     });
 
