@@ -2,7 +2,7 @@
 // ADDS: Custom themed tooltips, weekly delta indicators, comprehensive data source info
 // REMOVES: Redundant red section as requested
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import styles from '../styles/EnhancedPersonalizedDashboard.module.css';
@@ -17,6 +17,265 @@ const TasteCollectionProgress = dynamic(() => import('./TasteCollectionProgress'
 const ConfidenceIndicator = dynamic(() => import('./ConfidenceIndicator'), { ssr: false });
 const UserProfileButton = dynamic(() => import('./UserProfileButton'), { ssr: false });
 const UserEventSuggestForm = dynamic(() => import('./UserEventSuggestForm'), { ssr: false });
+
+// Mobile dashboard components
+function FilterChip({ label, active, onClick }) {
+  const activeStyle = active
+    ? { background: 'linear-gradient(90deg, #00CFFF, #FF00CC)', color: '#000', boxShadow: '0 2px 8px rgba(0,0,0,0.35)', border: 'none' }
+    : { border: '1px solid rgba(0,255,255,0.2)', color: '#DADADA', background: 'transparent' };
+  return (
+    <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap: 6, padding: '6px 10px', borderRadius: 999, fontSize: 14, fontWeight: 500, whiteSpace:'nowrap', cursor: 'pointer', ...activeStyle }}>{label}</button>
+  );
+}
+
+function Section({ title, children, defaultOpen = true }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <div
+        onClick={() => setOpen(!open)}
+        style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          marginBottom: 8, cursor: 'pointer', padding: '6px 8px', borderRadius: 8,
+          background: 'linear-gradient(90deg, #00CFFF22, #FF00CC22)'
+        }}
+      >
+        <h2 style={{ fontSize: 16, fontWeight: 600, color: '#DADADA', margin: 0 }}>{title}</h2>
+        <span style={{ fontSize: 12, color: '#999999' }}>{open ? '▲' : '▼'}</span>
+      </div>
+      {open && <div style={{ display: 'grid', gap: 12 }}>{children}</div>}
+    </div>
+  );
+}
+
+function MatchCircle({ value }) {
+  const size = 80; const stroke = 7; const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(100, Number(value) || 0));
+  const dash = (pct / 100) * c;
+  return (
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ filter: 'drop-shadow(0 0 10px #FF00CC88)' }}>
+        <circle cx={size/2} cy={size/2} r={r} stroke='rgba(0,255,255,0.15)' strokeWidth={stroke} fill='none' />
+        <circle cx={size/2} cy={size/2} r={r} stroke='#FF00CC' strokeWidth={stroke} strokeLinecap='round' strokeDasharray={`${dash} ${c-dash}`} transform={`rotate(-90 ${size/2} ${size/2})`} fill='none' />
+      </svg>
+      <span style={{ position:'absolute', fontSize: 14, fontWeight: 800, color: '#DADADA' }}>{Math.round(pct)}%</span>
+    </div>
+  );
+}
+
+function GenreLabel({ text }) {
+  return <span style={{ fontSize: 14, fontWeight: 600, color: '#FFD700' }}>{text}</span>;
+}
+
+function formatPrice(priceRange) {
+  if (!priceRange) return 'Price TBA';
+  if (typeof priceRange === 'string') return priceRange;
+  const { min, max, currency = 'USD' } = priceRange;
+  if (min === 0 && max === 0) return 'Free';
+  if (min === max) return `$${min}`;
+  if (Number.isFinite(min) && Number.isFinite(max)) return `$${min} - $${max}`;
+  return 'Price TBA';
+}
+
+function toLocalParts(ev) {
+  const dt = ev?.date ? new Date(ev.date) : (ev?.startLocal ? new Date(ev.startLocal) : (ev?.startUtc ? new Date(ev.startUtc) : null));
+  if (!dt || isNaN(dt)) return { dateStr: 'Date TBD', timeStr: '' };
+  const dateStr = dt.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
+  const timeStr = dt.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', hour12:true });
+  return { dateStr, timeStr, dt };
+}
+
+function relDaysText(dt) {
+  if (!dt) return '';
+  const today = new Date();
+  const diff = Math.ceil((dt.getTime() - today.getTime()) / 86400000);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'in 1 day';
+  return `in ${diff} days`;
+}
+
+function EventCard({ ev, interested, onToggleInterest }) {
+  const { dateStr, timeStr, dt } = toLocalParts(ev);
+  const rel = relDaysText(dt);
+  const price = formatPrice(ev.priceRange);
+  const title = ev.name || ev.title || 'Untitled Event';
+  const venueName = typeof ev.venue === 'object' ? (ev.venue?.name || ev.venue?.title || ev.venue?.venue || 'Venue TBD') : (ev.venue || 'Venue TBD');
+  const match = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : 0);
+  const genres = Array.isArray(ev.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres.slice(0,2).map(g => String(g).replace(/\b\w/g, c=>c.toUpperCase())) : (Array.isArray(ev.genres) ? ev.genres.slice(0,2) : []);
+  const similar = (() => {
+    try {
+      const rec = ev.musicApiData?.recommendations?.similarArtists || [];
+      if (Array.isArray(rec) && rec.length) return rec.slice(0,2).map(r => (typeof r === 'string' ? r : (r.name||r.title||''))).filter(Boolean);
+    } catch {}
+    const arts = Array.isArray(ev.artists) ? ev.artists : [];
+    const names = arts.map(a => (typeof a === 'object' ? (a.name||'') : a)).filter(Boolean);
+    return names.slice(0,2);
+  })();
+  const ticketUrl = ev.ticketUrl || ev?.tickets?.ticketUrl || ev.url || ev.sourceUrl || '#';
+
+  return (
+    <div
+      style={{
+        position:'relative', borderRadius: 12, boxShadow: '0 6px 18px rgba(0,0,0,0.35)', padding: '12px 12px',
+        background: 'rgba(21,21,31,0.9)', backdropFilter:'blur(18px)', border: '1px solid rgba(0,255,255,0.1)'
+      }}
+    >
+      <div style={{ display:'grid', gridTemplateColumns:'1fr auto 140px', columnGap: 12, alignItems:'start' }}>
+        {/* Left */}
+        <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems: 'flex-start' }}>
+          <h3 style={{ fontSize: 19, fontWeight: 600, lineHeight: 1.1, color: '#DADADA', margin: 0 }}>{title}</h3>
+          <div style={{ display:'flex', gap: 8, flexWrap:'wrap', width:'100%', justifyContent:'flex-start' }}>
+            {genres.map(g => <GenreLabel key={g} text={g} />)}
+          </div>
+          {similar.length > 0 && (
+            <div style={{ display:'flex', gap: 8, flexWrap:'wrap', alignItems:'center' }}>
+              <span style={{ fontSize: 14, color: '#999999' }}>Similar to</span>
+              {similar.map(s => <span key={s} style={{ fontSize: 14, fontWeight: 500, color: '#00CFFF' }}>{s}</span>)}
+            </div>
+          )}
+          <span style={{ fontSize: 15, fontWeight: 600, color: price === 'Free' ? '#00CFFF' : '#999999' }}>{price}</span>
+        </div>
+
+        {/* Center */}
+        <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems:'center', justifyContent:'flex-start' }}>
+          <div style={{ display:'flex', alignItems:'center', gap: 8 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: '#DADADA' }}>{dateStr} · {timeStr} · {venueName}</div>
+            <span style={{ padding: '2px 6px', borderRadius: 999, fontSize: 11, background:'#1f293733', color: '#FFD700', border:'1px solid rgba(255,215,0,0.35)' }}>{rel}</span>
+          </div>
+          <div style={{ display:'flex', gap: 16, justifyContent:'center' }}>
+            {ev.spotifyUrl && <a href={ev.spotifyUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#1DB954' }}>Spotify</a>}
+            {ev.soundcloudUrl && <a href={ev.soundcloudUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#FF7700' }}>SoundCloud</a>}
+          </div>
+        </div>
+
+        {/* Right */}
+        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap: 8, justifyContent:'flex-start' }}>
+          <MatchCircle value={match} />
+          <div style={{ display:'flex', gap: 8, justifyContent:'flex-end' }}>
+            <button
+              onClick={onToggleInterest}
+              style={{
+                height: 28, padding: '0 10px', borderRadius: 8, fontSize: 14, fontWeight: 600,
+                display:'flex', alignItems:'center', gap: 6, cursor: 'pointer',
+                background: interested ? 'linear-gradient(90deg, #00CFFF, #FF00CC)' : 'transparent',
+                color: interested ? '#000' : '#DADADA', border: interested ? 'none' : '1px solid rgba(255,255,255,0.25)'
+              }}
+            >
+              <span style={{ marginRight: 4 }}>{interested ? '★' : '☆'}</span> Interested
+            </button>
+            <a
+              href={ticketUrl}
+              target='_blank'
+              rel='noreferrer'
+              style={{
+                height: 28, padding: '0 12px', borderRadius: 8, fontSize: 14, fontWeight: 600,
+                background: `linear-gradient(135deg, #00CFFF, #FF00CC)`, color:'#000',
+                display:'inline-flex', alignItems:'center', textDecoration:'none'
+              }}
+            >Tickets</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MobileEventSections({ userProfile, location, vibeMatch, filters, onDataSourceUpdate, onLocationResolved, onDebugUpdate }) {
+  const [events, setEvents] = useState([]);
+  const [savedIds, setSavedIds] = useState(new Set());
+
+  // Load saved favourites for interest state
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch('/api/user/profile');
+        if (r.ok) { const j = await r.json(); if (Array.isArray(j?.savedEventIds)) setSavedIds(new Set(j.savedEventIds.map(String))); }
+      } catch {}
+    })();
+  }, []);
+
+  // Fetch events
+  useEffect(() => {
+    if (!location) return;
+    (async () => {
+      const qs = new URLSearchParams({ 
+        lat: String(location.lat || location.latitude || 43.6532), 
+        lon: String(location.lon || location.longitude || -79.3832), 
+        city: location.city || 'Toronto', 
+        radius: '50', 
+        edmFocus: filters.edmOnly ? 'true' : 'false', 
+        enhance: 'false', 
+        background: 'true' 
+      });
+      const url = `/api/events/enhanced?${qs.toString()}`;
+      try { 
+        const r = await fetch(url); 
+        if (r.ok) { 
+          const j = await r.json(); 
+          setEvents(Array.isArray(j.events) ? j.events : []); 
+          onDataSourceUpdate?.({ isReal: true });
+          onLocationResolved?.(location);
+          onDebugUpdate?.(j);
+        } 
+      } catch {}
+    })();
+  }, [location, filters.edmOnly, onDataSourceUpdate, onLocationResolved, onDebugUpdate]);
+
+  // Derived filters
+  const filtered = useMemo(() => {
+    let list = events.slice();
+    if (filters.favourites) list = list.filter(e => savedIds.has(String(e._id || e.id || e.eventId || e.sourceId)));
+    if (filters.mySubmissions) list = list.filter(e => String(e.source || e.provider || '').toLowerCase() === 'user');
+    if (filters.national) list = list.filter(e => {
+      const txt = `${e?.city||''} ${(e?.venue?.city)||''}`.toLowerCase();
+      return /(montreal|vancouver|calgary|edmonton|ottawa|winnipeg|halifax|quebec city)/.test(txt);
+    });
+    if (filters.international) list = list.filter(e => {
+      const txt = `${e?.city||''} ${(e?.venue?.city)||''}`.toLowerCase();
+      return /(new york|los angeles|miami|london|berlin|amsterdam|paris|madrid|rome|barcelona|tokyo|sydney|melbourne|mexico city|chicago|las vegas|san francisco|boston|seattle|detroit|philadelphia)/.test(txt);
+    });
+    return list;
+  }, [events, savedIds, filters]);
+
+  // Grouping: Must See (score > 90) and Tomorrow (others for demo)
+  const mustSee = filtered.filter(e => (e.personalizedScore||0) > 90);
+  const tomorrow = filtered.filter(e => true);
+
+  const onToggleInterest = async (ev) => {
+    const id = String(ev._id || ev.id || ev.eventId || ev.sourceId || '');
+    if (!id) return;
+    const has = savedIds.has(id);
+    const next = new Set(savedIds);
+    try {
+      if (has) {
+        const r = await fetch(`/api/user/favourites?eventId=${encodeURIComponent(id)}`, { method:'DELETE' });
+        if (!r.ok) throw new Error('fav remove failed');
+        next.delete(id);
+      } else {
+        const r = await fetch('/api/user/favourites', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ eventId: id }) });
+        if (!r.ok) throw new Error('fav add failed');
+        next.add(id);
+      }
+      setSavedIds(next);
+    } catch {}
+  };
+
+  return (
+    <div>
+      <Section title='Must See'>
+        {mustSee.map(ev => (
+          <EventCard key={String(ev._id||ev.id)} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
+        ))}
+      </Section>
+
+      <Section title='Tomorrow'>
+        {tomorrow.map(ev => (
+          <EventCard key={`t-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
+        ))}
+      </Section>
+    </div>
+  );
+}
 
 export default function EnhancedPersonalizedDashboard() {
   const { data: session, status } = useSession();
@@ -65,7 +324,12 @@ export default function EnhancedPersonalizedDashboard() {
   const [eventFilters, setEventFilters] = useState({
   // Default vibe match set to 50% per requirements
   vibeMatch: 50,
-    location: null
+    location: null,
+    favourites: false,
+    mySubmissions: false,
+    national: false,
+    international: false,
+    edmOnly: true
   });
   // Collect debug data from EnhancedEventList for surface QA
   const [eventsDebug, setEventsDebug] = useState(null);
@@ -1419,24 +1683,32 @@ export default function EnhancedPersonalizedDashboard() {
                 )}
 
                 
+                {/* Filter chips row */}
+                <div style={{ display:'flex', gap: 8, overflowX:'auto', paddingBottom: 12, marginBottom: 20 }}>
+                  <FilterChip label='♥ favourites' active={eventFilters.favourites} onClick={() => setEventFilters(prev => ({ ...prev, favourites: !prev.favourites }))} />
+                  <FilterChip label='■ my submissions' active={eventFilters.mySubmissions} onClick={() => setEventFilters(prev => ({ ...prev, mySubmissions: !prev.mySubmissions }))} />
+                  <FilterChip label='♦ national' active={eventFilters.national} onClick={() => setEventFilters(prev => ({ ...prev, national: !prev.national }))} />
+                  <FilterChip label='● international' active={eventFilters.international} onClick={() => setEventFilters(prev => ({ ...prev, international: !prev.international }))} />
+                  <FilterChip label='■ EDM only' active={eventFilters.edmOnly} onClick={() => setEventFilters(prev => ({ ...prev, edmOnly: !prev.edmOnly }))} />
+                </div>
+
                 {eventsLoadingStatus === 'loading' ? (
                   <EventsLoadingIndicator />
                 ) : (
-                  <EnhancedEventList 
+                  <MobileEventSections 
                     userProfile={dashboardData}
                     location={eventFilters.location || userLocation}
                     vibeMatch={eventFilters.vibeMatch}
+                    filters={eventFilters}
                     onDataSourceUpdate={(dataSource) => {
                       setDataSources(prev => ({
                         ...prev,
                         events: dataSource
                       }));
-                      // Mark events as loaded when we get data
                       setEventsLoadingStatus('loaded');
                     }}
                     onLocationResolved={(resolved) => {
                       if (!resolved) return;
-                      // Sync both selectedLocation and filters to reflect the actual fetch location
                       setSelectedLocation(resolved);
                       setUserLocation(resolved);
                       setEventFilters(prev => ({ ...prev, location: resolved }));
