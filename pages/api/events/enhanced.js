@@ -166,7 +166,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const eventIdStr = String(event?._id || '');
 
   const breakdown = [];
-  let score = 35; breakdown.push(['base', 35]);
+  let score = 25; breakdown.push(['base', 25]); // Reduced from 35 to 25
 
   // Music heuristics
   const musicHints = ['dj','music','concert','festival','electronic','house','techno','edm','dance','club','live','artist'];
@@ -205,7 +205,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     }
   } catch {}
 
-  if (hasMusicHint || knownMusicProvider) { score += 20; breakdown.push(['music-signal', 20]); }
+  if (hasMusicHint || knownMusicProvider) { score += 12; breakdown.push(['music-signal', 12]); } // Reduced from 20 to 12
   if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
   if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
   // Bonus: overlap with user's top artists (from cached profile, if provided via userPrefs.topArtists)
@@ -216,7 +216,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     if (userTopArtists.length && artists.length) {
       const names = artists.map(a => (typeof a === 'object' ? (a.name || a) : a)).map(String).map(s => s.toLowerCase());
       const overlap = names.filter(n => userTopArtists.some(t => t === n || n.includes(t) || t.includes(n)));
-      if (overlap.length) { const v = Math.min(18, overlap.length * 6); score += v; breakdown.push(['artist-overlap', v]); }
+      if (overlap.length) { const v = Math.min(25, overlap.length * 8); score += v; breakdown.push(['artist-overlap', v]); } // Increased from 18/6 to 25/8
     }
   } catch {}
 
@@ -308,7 +308,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   // Preferences influence (lightweight)
   if (preferredGenres.length > 0 && genres.length > 0) {
     const overlap = genres.map(g => g.toLowerCase()).filter(g => preferredGenres.includes(g));
-    if (overlap.length > 0) { const v = Math.min(10, overlap.length * 4); score += v; breakdown.push(['pref-genre-overlap', v]); }
+    if (overlap.length > 0) { const v = Math.min(15, overlap.length * 5); score += v; breakdown.push(['pref-genre-overlap', v]); } // Increased from 10/4 to 15/5
   }
   const preferredVenues = Array.isArray(userPrefs?.preferredVenues) ? userPrefs.preferredVenues.map(String) : [];
   if (preferredVenues.length > 0 && venueName) {
@@ -349,6 +349,20 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   try {
     const savedIds = Array.isArray(userPrefs?.savedEventIds) ? userPrefs.savedEventIds.map(String) : [];
     if (eventIdStr && savedIds.includes(eventIdStr)) { score += 15; breakdown.push(['saved-event', 15]); }
+  } catch {}
+
+  // NEW: Penalty for events with no user preference indicators
+  try {
+    const hasUserArtistMatch = breakdown.some(([key]) => key === 'artist-overlap');
+    const hasUserGenreMatch = breakdown.some(([key]) => key === 'pref-genre-overlap');
+    const hasUserVenueMatch = breakdown.some(([key]) => key.includes('venue-bonus'));
+    const hasUserSavedMatch = breakdown.some(([key]) => key === 'saved-event');
+    const hasRecentGenreMatch = breakdown.some(([key]) => key === 'recency-genre-boost');
+    
+    if (!hasUserArtistMatch && !hasUserGenreMatch && !hasUserVenueMatch && !hasUserSavedMatch && !hasRecentGenreMatch) {
+      // No user preference indicators found - apply penalty to reduce generic high scores
+      score -= 8; breakdown.push(['no-user-match-penalty', -8]);
+    }
   } catch {}
 
   // Final clamp with hardCap applied at the end
