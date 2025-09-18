@@ -60,6 +60,8 @@ const eventSchema = new mongoose.Schema({
     artists: [String],
     artistList: [String],
     genres: [String],
+    urls: [String],
+    contributors: [String],
     url: String,
     priceRange: {
         min: Number,
@@ -296,9 +298,11 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
             type: 'Point',
             coordinates: coordinates
         },
-    artists: artists,
-    artistList: artists,
+        artists: artists,
+        artistList: artists,
         genres: genres,
+        urls: Array.from(new Set([event.url].filter(Boolean))),
+        contributors: ['ticketmaster'],
         url: event.url || null,
         priceRange: priceRange,
         source: 'ticketmaster',
