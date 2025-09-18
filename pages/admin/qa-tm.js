@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../api/auth/[...nextauth]';
 import { isAdmin } from '../../lib/admin';
-import BackLink from '../../components/BackLink';
+import AdminTabs from '../../components/AdminTabs';
 
 export async function getServerSideProps(ctx) {
 	const session = await getServerSession(ctx.req, ctx.res, authOptions);
@@ -32,10 +32,8 @@ export default function QATicketmaster() {
 
 	return (
 		<div className="max-w-3xl mx-auto p-4">
-			<div className="mb-4 flex items-center gap-3">
-				<BackLink />
-				<h1 className="text-2xl font-semibold">QA: Ticketmaster URL Checker</h1>
-			</div>
+			<AdminTabs />
+			<h1 className="text-2xl font-semibold mb-4">QA: Ticketmaster URL Checker</h1>
 			<div className="rounded p-4 mb-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
 				<div className="flex gap-2 items-center">
 					<input value={url} onChange={e=>setUrl(e.target.value)} placeholder="Paste Ticketmaster event URL" className="flex-1 px-3 py-2 rounded" style={{background:'#0f1420', color:'#E6E6E6', border:'1px solid rgba(0,255,255,0.2)'}} />

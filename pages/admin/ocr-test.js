@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../api/auth/[...nextauth]';
 import { isAdmin } from '../../lib/admin';
 import { useState } from 'react';
+import AdminTabs from '../../components/AdminTabs';
 
 export async function getServerSideProps(ctx) {
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
@@ -31,6 +32,7 @@ export default function OcrTestPage() {
 
   return (
     <div className="max-w-3xl mx-auto p-4">
+      <AdminTabs />
       <h1 className="text-2xl font-semibold mb-4">OCR test (per-use)</h1>
       <form onSubmit={run} className="space-y-3">
         <input className="input input-bordered w-full" placeholder="Poster image URL" value={imageUrl} onChange={e=>setImageUrl(e.target.value)} />
