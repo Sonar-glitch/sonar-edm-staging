@@ -940,19 +940,25 @@ export default function PipelineHealth() {
                     let cursor = null; let total=0, scanned=0, processed=0, updated=0; let rounds=0;
                     for (;;) {
                       rounds++;
-                      const body = { limit: 1000, batchSize: 150, overwrite: true, maxDurationMs: 22000 };
-                      if (cursor) body.cursor = cursor;
-                      const r = await fetch('/api/admin/backfill-edmtrain-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
-                      const text = await r.text();
-                      let j = null; try { j = JSON.parse(text); } catch { throw new Error(`Unexpected response (round ${rounds})`); }
-                      if (!r.ok || !j.ok) throw new Error(j.error || `Round ${rounds} failed`);
+                      const q = new URLSearchParams();
+                      q.set('limit','600');
+                      q.set('batchSize','80');
+                      q.set('overwrite','true');
+                      q.set('maxDurationMs','12000');
+                      if (cursor) q.set('cursor', cursor);
+                      const url = `/api/admin/backfill-edmtrain-genres?${q.toString()}`;
+                      const r = await fetch(url, { method:'GET' });
+                      const ct = r.headers.get('content-type') || '';
+                      let j = null;
+                      if (ct.includes('application/json')) j = await r.json();
+                      else { const text = await r.text(); try { j = JSON.parse(text); } catch { throw new Error(`Unexpected response (round ${rounds})`); } }
+                      if (!r.ok || !j?.ok) throw new Error(j?.error || `Round ${rounds} failed`);
                       total = j.totalCandidates || total; scanned += (j.scanned||0); processed += (j.processed||0); updated += (j.updated||0);
                       setActionMsg(`Overwrite backfill: rounds ${rounds}, scanned ${scanned}/${total}, processed ${processed}, updated ${updated}`);
                       await loadData();
                       if (!j.hasMore || !j.nextCursor) break;
                       cursor = j.nextCursor;
-                      // brief pause between rounds
-                      await new Promise(res=>setTimeout(res, 400));
+                      await new Promise(res=>setTimeout(res, 300));
                     }
                     setActionMsg(`EDMtrain NG backfill (overwrite) done • total ${total}, scanned ${scanned}, processed ${processed}, updated ${updated}`);
                   } catch (e) {
