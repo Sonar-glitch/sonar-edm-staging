@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import ScoreBreakdownPopover from './ScoreBreakdownPopover';
 
 // Lightweight helpers (no external deps)
 const colors = {
@@ -31,17 +32,24 @@ function Section({ title, children, defaultOpen = true }) {
   );
 }
 
-function MatchCircle({ value }) {
+function MatchCircle({ value, breakdown, hardCap }) {
   const size = 80; const stroke = 7; const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
   const dash = (pct / 100) * c;
   return (
-    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ filter: 'drop-shadow(0 0 10px #FF00CC88)' }}>
-        <circle cx={size/2} cy={size/2} r={r} stroke='rgba(0,255,255,0.15)' strokeWidth={stroke} fill='none' />
-        <circle cx={size/2} cy={size/2} r={r} stroke={colors.cta} strokeWidth={stroke} strokeLinecap='round' strokeDasharray={`${dash} ${c-dash}`} transform={`rotate(-90 ${size/2} ${size/2})`} fill='none' />
-      </svg>
-      <span style={{ position:'absolute', fontSize: 14, fontWeight: 800, color: colors.primaryText }}>{Math.round(pct)}%</span>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: size, height: size }}>
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ filter: 'drop-shadow(0 0 10px #FF00CC88)' }}>
+          <circle cx={size/2} cy={size/2} r={r} stroke='rgba(0,255,255,0.15)' strokeWidth={stroke} fill='none' />
+          <circle cx={size/2} cy={size/2} r={r} stroke={colors.cta} strokeWidth={stroke} strokeLinecap='round' strokeDasharray={`${dash} ${c-dash}`} transform={`rotate(-90 ${size/2} ${size/2})`} fill='none' />
+        </svg>
+        <span style={{ position:'absolute', fontSize: 14, fontWeight: 800, color: colors.primaryText }}>{Math.round(pct)}%</span>
+      </div>
+      <ScoreBreakdownPopover 
+        score={value} 
+        hardCap={hardCap}
+        breakdown={breakdown}
+      />
     </div>
   );
 }
@@ -84,6 +92,8 @@ function EventCard({ ev, interested, onToggleInterest }) {
   const title = ev.name || ev.title || 'Untitled Event';
   const venueName = typeof ev.venue === 'object' ? (ev.venue?.name || ev.venue?.title || ev.venue?.venue || 'Venue TBD') : (ev.venue || 'Venue TBD');
   const match = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : 0);
+  const breakdown = ev.personalizedScoreBreakdown || ev.scoreBreakdown || [];
+  const hardCap = ev.hardCap;
   const genres = Array.isArray(ev.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres.slice(0,2).map(g => String(g).replace(/\b\w/g, c=>c.toUpperCase())) : (Array.isArray(ev.genres) ? ev.genres.slice(0,2) : []);
   const similar = (() => {
     try {
@@ -133,7 +143,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
 
         {/* Right */}
         <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap: 8, justifyContent:'flex-start' }}>
-          <MatchCircle value={match} />
+          <MatchCircle value={match} breakdown={breakdown} hardCap={hardCap} />
           <div style={{ display:'flex', gap: 8, justifyContent:'flex-end' }}>
             <button
               onClick={onToggleInterest}
