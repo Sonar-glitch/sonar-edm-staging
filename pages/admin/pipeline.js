@@ -50,7 +50,8 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
       if (baseCity) q.set('city', baseCity);
       const r = await fetch(`/api/qa/compare?${q.toString()}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(overrides) });
       const j = await r.json();
-      setRes(j);
+  setRes(j);
+  try { window.dispatchEvent(new CustomEvent('simulated-profile-updated', { detail: { at: Date.now() } })); } catch {}
     } catch (e) {
       setRes({ error: e.message });
     } finally {
@@ -112,6 +113,87 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
           </details>
         </div>
       )}
+    </div>
+  );
+}
+
+function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
+  const [userArtists, setUserArtists] = React.useState('');
+  const [userGenres, setUserGenres] = React.useState('');
+  const [energy, setEnergy] = React.useState('');
+  const [danceability, setDanceability] = React.useState('');
+  const [valence, setValence] = React.useState('');
+  const [venueTypes, setVenueTypes] = React.useState('');
+  const [res, setRes] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+
+  const run = async () => {
+    setBusy(true); setRes(null);
+    try {
+      const overrides = {
+        userArtists: userArtists ? userArtists.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+        userGenres: userGenres ? userGenres.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+        userAudioProfile: (energy!==''||danceability!==''||valence!=='') ? {
+          energy: energy===''? undefined : Number(energy),
+          danceability: danceability===''? undefined : Number(danceability),
+          valence: valence===''? undefined : Number(valence)
+        } : undefined,
+        userVenueTypes: venueTypes ? venueTypes.split(',').map(s=>s.trim()).filter(Boolean) : undefined
+      };
+      const q = new URLSearchParams();
+      if (baseUrl) q.set('url', baseUrl);
+      if (baseTitle) q.set('title', baseTitle);
+      if (baseCity) q.set('city', baseCity);
+      const r = await fetch(`/api/qa/compare?${q.toString()}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(overrides) });
+      const j = await r.json();
+      setRes(j);
+    } catch (e) { setRes({ error: e.message }); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-2">
+      <input value={userArtists} onChange={e=>setUserArtists(e.target.value)} placeholder="Artists (search, comma sep, max 5)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      <input value={userGenres} onChange={e=>setUserGenres(e.target.value)} placeholder="Genres (comma sep, max 5)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      <div className="grid grid-cols-3 gap-2">
+        <input value={energy} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setEnergy(v); }} placeholder="Energy (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={danceability} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setDanceability(v); }} placeholder="Danceability (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={valence} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setValence(v); }} placeholder="Valence (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      </div>
+      <input value={venueTypes} onChange={e=>setVenueTypes(e.target.value)} placeholder="Preferred venue types (comma sep)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      <button onClick={run} disabled={busy} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Update Profile…' : 'Update Profile'}</button>
+      {res?.error && <div className="text-xs" style={{color:'#d39292'}}>{res.error}</div>}
+    </div>
+  );
+}
+
+function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
+  const [last, setLast] = React.useState(null);
+  const refresh = async () => {
+    try {
+      const q = new URLSearchParams();
+      if (baseUrl) q.set('url', baseUrl);
+      if (baseTitle) q.set('title', baseTitle);
+      if (baseCity) q.set('city', baseCity);
+      const r = await fetch(`/api/qa/compare?${q.toString()}`);
+      const j = await r.json();
+      setLast(j);
+    } catch {}
+  };
+  React.useEffect(() => { refresh(); }, [baseUrl, baseTitle, baseCity]);
+  React.useEffect(() => {
+    const h = () => refresh();
+    window.addEventListener('simulated-profile-updated', h);
+    return () => window.removeEventListener('simulated-profile-updated', h);
+  }, []);
+  const row = last && last.results && last.results[0];
+  if (!row) return <div className="text-[12px]" style={{color:'#9CA3AF'}}>—</div>;
+  return (
+    <div className="text-[12px]" style={{color:'#9CA3AF'}}>
+      <div>Score: {row.match?.score ?? '—'}</div>
+      <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdown</summary>
+        {(row.match?.breakdown||[]).map((b,idx)=>(<div key={idx}>{b[0]}: {b[1]}</div>))}
+      </details>
     </div>
   );
 }
@@ -1154,9 +1236,12 @@ export default function PipelineHealth() {
                         </div>
                         <div className="text-xs" style={{color:'#8B93A6', minWidth:200}}>
                           <div>Classification: {summarizeClassification(r.classification)}</div>
-                          {Array.isArray(r.breakdown) && r.breakdown.slice(0,5).map((b,j)=>(
-                            <div key={j}>{b.label}: {b.value}</div>
-                          ))}
+                          {Array.isArray(r.breakdown) && r.breakdown.slice(0,5).map((b,j)=>{
+                            const label = Array.isArray(b) ? b[0] : (b && b.label);
+                            const value = Array.isArray(b) ? b[1] : (b && b.value);
+                            if (!label && !value) return null;
+                            return (<div key={j}>{label || '—'}: {value ?? '—'}</div>);
+                          })}
                           {r.classification && (
                             <details className="mt-2">
                               <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Diagnostics</summary>
@@ -1179,8 +1264,28 @@ export default function PipelineHealth() {
                       </div>
                       {/* Compare Panel */}
                       <details className="mt-3">
-                        <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Compare: stored vs feed vs what-if</summary>
-                        <CompareBlock baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
+                        <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Compare: Event • User Profile • Match</summary>
+                        <div className="mt-2 p-2 rounded" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div>
+                              <div className="font-semibold mb-1" style={{color:'#E6E6E6'}}>Event</div>
+                              <div className="text-[12px]" style={{color:'#9CA3AF'}}>
+                                Genres: {(r?.classification?.displayGenres||[]).filter(x=>String(x).toLowerCase()!=='edm').join(', ')||'—'}<br/>
+                                Artists: {(Array.isArray(r.artists)? r.artists: []).map(a=>a.name||a).join(', ')||'—'}<br/>
+                                Provider: {r?.classification?.provider || '—'}<br/>
+                                Venue: {r.venueName || '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="font-semibold mb-1" style={{color:'#E6E6E6'}}>Simulated User Profile</div>
+                              <SimulatedUserForm baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
+                            </div>
+                            <div>
+                              <div className="font-semibold mb-1" style={{color:'#E6E6E6'}}>Match</div>
+                              <SimulatedMatchView baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
+                            </div>
+                          </div>
+                        </div>
                       </details>
                     </div>
                   ))}

@@ -5,11 +5,18 @@ function toKey(s){ return String(s||'').trim().toLowerCase(); }
 
 // GET /api/qa/compare?url=... or &title=...&city=Toronto&limit=3
 // Optional overrides via body (POST) or query (JSON-string):
-//  - artists: string[]
-//  - normalizedGenres: string[]
-//  - provider: string
-//  - venueName: string
-//  - text: append text hints into name/description
+//  Event overrides (legacy What‑If):
+//   - artists: string[]
+//   - normalizedGenres: string[]
+//   - provider: string
+//   - venueName: string
+//   - daysUntil: number
+//   - text: append text hints into name/description
+//  Simulated user profile (new):
+//   - userArtists: string[]
+//   - userGenres: string[]
+//   - userAudioProfile: { energy?: number, danceability?: number, valence?: number }
+//   - userVenueTypes: string[]  // e.g., ['edm_club','festival']
 export default async function handler(req, res){
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error:'Method not allowed' });
   try {
@@ -46,7 +53,7 @@ export default async function handler(req, res){
       } catch { return []; }
     };
 
-    const results = docs.map(d => {
+  const results = docs.map(d => {
       // As-stored
       const asStoredGenres = Array.isArray(d.normalizedGenres) && d.normalizedGenres.length ? d.normalizedGenres : (Array.isArray(d.genres) ? d.genres : []);
       const asStored = computeFallbackScoreDetailed(d, {});
@@ -74,6 +81,38 @@ export default async function handler(req, res){
       }
       const asWhatIf = computeFallbackScoreDetailed(whatIfDoc, {});
 
+      // Build simulated user profile preferences
+      const userPrefs = {};
+      if (Array.isArray(overrides.userGenres)) userPrefs.preferredGenres = overrides.userGenres.map(toKey);
+      if (Array.isArray(overrides.userArtists)) userPrefs.topArtists = overrides.userArtists.map(a => (typeof a === 'string' ? { name: a } : a));
+      if (overrides.userAudioProfile && typeof overrides.userAudioProfile === 'object') {
+        const ap = overrides.userAudioProfile;
+        const norm = (v) => {
+          const n = Number(v);
+          if (!isFinite(n)) return undefined;
+          if (n > 1) return Math.max(0, Math.min(1, n / 100));
+          if (n < 0) return 0;
+          return n; // already 0-1
+        };
+        const energy = norm(ap.energy);
+        const danceability = norm(ap.danceability);
+        const valence = norm(ap.valence);
+        userPrefs.soundProfile = { energy, danceability, valence };
+      }
+      if (Array.isArray(overrides.userVenueTypes) && overrides.userVenueTypes.length) {
+        userPrefs.preferredVenueTypes = overrides.userVenueTypes;
+        userPrefs.venueTypeWeights = Object.fromEntries(overrides.userVenueTypes.map(t => [t, 1.0]));
+      }
+
+      // Event/user/match triple
+      const matchDetails = computeFallbackScoreDetailed(derivedDoc, userPrefs);
+      const userEcho = {
+        preferredGenres: Array.isArray(userPrefs.preferredGenres) ? userPrefs.preferredGenres : [],
+        topArtists: Array.isArray(userPrefs.topArtists) ? userPrefs.topArtists : [],
+        soundProfile: userPrefs.soundProfile || null,
+        preferredVenueTypes: Array.isArray(userPrefs.preferredVenueTypes) ? userPrefs.preferredVenueTypes : [],
+      };
+
       return {
         _id: d._id,
         name: d.name || d.title,
@@ -81,7 +120,17 @@ export default async function handler(req, res){
         city: d.city || d?.venue?.city || null,
         stored: { score: asStored.score, breakdown: asStored.breakdown, normalizedGenres: asStoredGenres.filter?.(g => g !== 'edm') || [], artists: d.artists || [] },
         feed: { score: asDerived.score, breakdown: asDerived.breakdown, normalizedGenres: (derivedDoc.normalizedGenres || []).filter(g => g !== 'edm'), artists: derivedDoc.artists || [] },
-        whatIf: { score: asWhatIf.score, breakdown: asWhatIf.breakdown, normalizedGenres: (whatIfDoc.normalizedGenres || []).filter(g => g !== 'edm'), artists: whatIfDoc.artists || [] }
+        whatIf: { score: asWhatIf.score, breakdown: asWhatIf.breakdown, normalizedGenres: (whatIfDoc.normalizedGenres || []).filter(g => g !== 'edm'), artists: whatIfDoc.artists || [] },
+        // New structured sections
+        event: {
+          normalizedGenres: (derivedDoc.normalizedGenres || []).filter(g => g !== 'edm'),
+          artists: Array.isArray(derivedDoc.artists) ? derivedDoc.artists : [],
+          provider: derivedDoc.source || null,
+          venue: derivedDoc.venue || null,
+          classification: asDerived.classification || null
+        },
+        user: userEcho,
+        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap }
       };
     });
 
