@@ -1,0 +1,82 @@
+import { connectToDatabase } from '../../../lib/mongodb';
+import { computeFallbackScoreDetailed } from '../events/enhanced';
+
+function toKey(s){ return String(s||'').trim().toLowerCase(); }
+
+// GET /api/qa/compare?url=... or &title=...&city=Toronto&limit=3
+// Optional overrides via body (POST) or query (JSON-string):
+//  - artists: string[]
+//  - normalizedGenres: string[]
+//  - provider: string
+//  - venueName: string
+//  - text: append text hints into name/description
+export default async function handler(req, res){
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error:'Method not allowed' });
+  try {
+    const { url, title, city = 'Toronto', limit = '3' } = req.query;
+    const overrides = req.method === 'POST' ? (req.body || {}) : (req.query?.overrides ? JSON.parse(req.query.overrides) : {});
+    if (!url && !title) return res.status(400).json({ error:'Provide url or title' });
+
+    const { db } = await connectToDatabase();
+    const col = db.collection('events_unified');
+    const now = new Date();
+    const upcoming = { $or: [ { date: { $gte: now } }, { startUtc: { $gte: now } }, { startLocal: { $gte: now } } ] };
+    const ors = [];
+    if (url) {
+      const u = String(url).trim();
+      ors.push(
+        { url: u },{ 'tickets.ticketUrl': u },{ sourceUrl: u },{ providerLink: u },{ eventUrl: u },{ urls: u },{ 'externalIds.ticketweb': u },{ 'externalIds.ticketmaster': u },{ sourceId: u }
+      );
+    }
+    if (title) ors.push({ name: { $regex: title, $options: 'i' } }, { title: { $regex: title, $options: 'i' } });
+    const cityFilter = { $or: [ { 'venue.city': city }, { city } ] };
+    const query = { $and: [ cityFilter, { $or: ors } ] };
+
+    const docs = await col.find(query).limit(parseInt(limit)||3).toArray();
+    if (!docs.length) return res.status(404).json({ error:'No matches' });
+
+    const deriveNormalized = (ev) => {
+      try {
+        const apiGs = ev?.musicApiData?.dominantGenres;
+        const list = Array.isArray(apiGs) && apiGs.length ? apiGs : (Array.isArray(ev?.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres : (Array.isArray(ev?.genres) ? ev.genres : []));
+        const seen = new Set(); const out = [];
+        list.forEach(g => { const s = toKey(g); if (s && !seen.has(s)) { seen.add(s); out.push(s); } });
+        const edmSubs = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
+        if (out.some(g => edmSubs.some(k => g.includes(k))) && !out.includes('edm')) out.push('edm');
+        return out;
+      } catch { return []; }
+    };
+
+    const results = docs.map(d => {
+      // As-stored
+      const asStoredGenres = Array.isArray(d.normalizedGenres) && d.normalizedGenres.length ? d.normalizedGenres : (Array.isArray(d.genres) ? d.genres : []);
+      const asStored = computeFallbackScoreDetailed(d, {});
+      // Derived (feed)
+      const derivedDoc = { ...d, normalizedGenres: deriveNormalized(d) };
+      const asDerived = computeFallbackScoreDetailed(derivedDoc, {});
+      // What-if with overrides
+      const whatIfDoc = { ...derivedDoc };
+      if (Array.isArray(overrides.artists)) whatIfDoc.artists = overrides.artists.map(a => (typeof a === 'string' ? { name: a } : a));
+      if (Array.isArray(overrides.normalizedGenres)) whatIfDoc.normalizedGenres = overrides.normalizedGenres.map(toKey);
+      if (overrides.provider) whatIfDoc.source = overrides.provider;
+      if (overrides.venueName) whatIfDoc.venue = { ...(whatIfDoc.venue || {}), name: overrides.venueName };
+      if (overrides.text) whatIfDoc.description = ((whatIfDoc.description || '') + ' ' + overrides.text).trim();
+      const asWhatIf = computeFallbackScoreDetailed(whatIfDoc, {});
+
+      return {
+        _id: d._id,
+        name: d.name || d.title,
+        url: d.url || d?.tickets?.ticketUrl || d.sourceUrl || (Array.isArray(d.urls)&&d.urls.length?d.urls[0]:null),
+        city: d.city || d?.venue?.city || null,
+        stored: { score: asStored.score, breakdown: asStored.breakdown, normalizedGenres: asStoredGenres, artists: d.artists || [] },
+        feed: { score: asDerived.score, breakdown: asDerived.breakdown, normalizedGenres: derivedDoc.normalizedGenres, artists: derivedDoc.artists || [] },
+        whatIf: { score: asWhatIf.score, breakdown: asWhatIf.breakdown, normalizedGenres: whatIfDoc.normalizedGenres, artists: whatIfDoc.artists || [] }
+      };
+    });
+
+    return res.status(200).json({ count: results.length, results, overrides });
+  } catch (e) {
+    console.error('qa/compare error', e);
+    return res.status(500).json({ error:'INTERNAL', message: e.message });
+  }
+}
