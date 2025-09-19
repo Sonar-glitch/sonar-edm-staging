@@ -126,7 +126,22 @@ export default async function handler(req, res) {
 					if (set) for (const g of set) found.add(g);
 				}
 			}
-			const merged = Array.from(found);
+			let merged = Array.from(found);
+
+			// Final fallback: if still empty and source is Ticketmaster with EDM segment/genre, set generic 'electronic dance'
+			if (merged.length === 0) {
+				try {
+					const tmDoc = await col.findOne({ _id: e._id }, { projection: { source:1, classificationIds:1, genre:1, subGenre:1 } });
+					const isTM = /ticket\s*master|^tm$|ticketweb/i.test(String(tmDoc?.source || ''));
+					const gid = String(tmDoc?.classificationIds?.genreId || '').toLowerCase();
+					const sgid = String(tmDoc?.classificationIds?.subGenreId || '').toLowerCase();
+					const g = toKey(tmDoc?.genre);
+					const sg = toKey(tmDoc?.subGenre);
+					const isEdm = ['knvzfz7vavf','dance/electronic','electronic/dance','edm','electronic'].some(x => gid.includes(x) || sgid.includes(x) || g === x || sg === x);
+					if (isTM && isEdm) merged = ['electronic dance'];
+				} catch {}
+			}
+
 			if (overwrite ? merged.length > 0 : merged.length > current.length) {
 				bulk.find({ _id: e._id }).updateOne({ $set: { normalizedGenres: merged } });
 				ops++;

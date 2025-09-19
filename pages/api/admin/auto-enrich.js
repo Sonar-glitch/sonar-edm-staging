@@ -97,6 +97,30 @@ export default async function handler(req, res) {
   const results = { genres: [], audio: [], artists: [] };
     // Execute genre backfills (dedupe by type)
     const types = Array.from(new Set(plan.genres.map(g => g.type)));
+
+    // 1) Spotify-first: backfill artist links (Spotify IDs) to improve downstream matching
+    try {
+      const r = await fetch(`${base}/api/admin/backfill-artist-links`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({ limit: 1500, upcomingOnly: true, overwrite: false, fillMissingArtists: true })
+      });
+      const j = await r.json();
+      results.artists.push({ task: 'backfill-artist-links', ok: !!j?.ok, ...j });
+    } catch (e) {
+      results.artists.push({ task: 'backfill-artist-links', ok: false, error: e.message });
+    }
+
+    // 2) EveryNoise enrichment for artistGenres to increase NG yield
+    try {
+      const r = await fetch(`${base}/api/admin/backfill-artist-genres-everynoise`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({ limit: 500, dryRun: false, upcomingOnly: true })
+      });
+      const j = await r.json();
+      results.genres.push({ type: 'everynoise-artist-genres', ok: !!j?.ok, ...j });
+    } catch (e) {
+      results.genres.push({ type: 'everynoise-artist-genres', ok: false, error: e.message });
+    }
     for (const t of types) {
       try {
         if (t === 'edmtrain') {
@@ -147,17 +171,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // Always add Spotify artist IDs when possible (retain existing SoundCloud from source like EDMtrain)
-    try {
-      const r = await fetch(`${base}/api/admin/backfill-artist-links`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
-        body: JSON.stringify({ limit: 1500, upcomingOnly: true, overwrite: false })
-      });
-      const j = await r.json();
-      results.artists.push({ task: 'backfill-artist-links', ok: !!j?.ok, ...j });
-    } catch (e) {
-      results.artists.push({ task: 'backfill-artist-links', ok: false, error: e.message });
-    }
+    // Spotify links already handled first
 
     const summary = {
       perSource,
