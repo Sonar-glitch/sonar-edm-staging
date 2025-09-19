@@ -28,6 +28,7 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
   const [provider, setProvider] = React.useState('');
   const [venueName, setVenueName] = React.useState('');
   const [text, setText] = React.useState('');
+  const [daysUntil, setDaysUntil] = React.useState('');
   const [res, setRes] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
 
@@ -41,6 +42,7 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
         provider: provider || undefined,
         venueName: venueName || undefined,
         text: text || undefined,
+        daysUntil: daysUntil !== '' ? Number(daysUntil) : undefined,
       };
       const q = new URLSearchParams();
       if (baseUrl) q.set('url', baseUrl);
@@ -61,12 +63,20 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
       <div className="text-[11px] mb-2" style={{color:'#8B93A6'}}>
         Diagnostic only: not personalized. Stored = DB fields, Derived = current ingest classification, What‑If = local overrides.
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+      <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
         <input value={artists} onChange={e=>setArtists(e.target.value)} placeholder="Artists (comma-separated)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
         <input value={genres} onChange={e=>setGenres(e.target.value)} placeholder="Genres (comma-separated)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
-        <input value={provider} onChange={e=>setProvider(e.target.value)} placeholder="Provider (e.g., ticketmaster, edmtrain)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <select value={provider} onChange={e=>setProvider(e.target.value)} className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}}>
+          <option value="">Provider…</option>
+          <option value="ticketmaster">ticketmaster</option>
+          <option value="ticketweb">ticketweb</option>
+          <option value="edmtrain">edmtrain</option>
+          <option value="residentadvisor">residentadvisor</option>
+          <option value="ra.co">ra.co</option>
+        </select>
         <input value={venueName} onChange={e=>setVenueName(e.target.value)} placeholder="Venue name" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
         <input value={text} onChange={e=>setText(e.target.value)} placeholder="Extra text hints" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={daysUntil} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setDaysUntil(v); }} placeholder="Days until event" inputMode="numeric" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
       </div>
       <div className="mt-2 flex items-center gap-2">
         <button onClick={run} disabled={busy} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Running…' : 'Run Compare'}</button>
@@ -79,6 +89,7 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
               <tr style={{color:'#9CA3AF'}}><th align="left">Aspect</th><th align="left">Stored (DB)</th><th align="left">Derived (Feed)</th><th align="left">What‑If (Overrides)</th></tr>
             </thead>
             <tbody>
+              <tr><td>Score</td><td>{res.results[0].stored.score}</td><td>{res.results[0].feed.score}</td><td>{res.results[0].whatIf.score} (Δ {res.results[0].whatIf.score - res.results[0].feed.score})</td></tr>
               <tr><td>Genres</td><td>{(res.results[0].stored.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].feed.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].whatIf.normalizedGenres||[]).join(', ')||'—'}</td></tr>
               <tr><td>Artists</td><td>{(res.results[0].stored.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].feed.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].whatIf.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td></tr>
             </tbody>
@@ -178,13 +189,13 @@ export default function PipelineHealth() {
     if (!c || typeof c !== 'object') return '—';
     const parts = [];
     if (typeof c.isEDM === 'boolean') parts.push(c.isEDM ? 'EDM' : 'Not EDM');
-    if (c.venueType) parts.push(c.venueType);
+    if (c.venueType && c.venueType !== 'unknown') parts.push(c.venueType);
     const g = (Array.isArray(c.displayGenres) && c.displayGenres.length)
       ? c.displayGenres
       : (Array.isArray(c.normalizedGenres) && c.normalizedGenres.length)
         ? c.normalizedGenres
         : (Array.isArray(c.genres) ? c.genres : []);
-    if (g.length) parts.push(g.slice(0,3).join('/'));
+    if (g.length) parts.push(g.filter(x=>String(x).toLowerCase()!=='edm').slice(0,3).join('/'));
     if (c.provider) parts.push(c.provider);
     return parts.join(' • ') || '—';
   }

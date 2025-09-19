@@ -41,9 +41,8 @@ export default async function handler(req, res){
         const list = Array.isArray(apiGs) && apiGs.length ? apiGs : (Array.isArray(ev?.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres : (Array.isArray(ev?.genres) ? ev.genres : []));
         const seen = new Set(); const out = [];
         list.forEach(g => { const s = toKey(g); if (s && !seen.has(s)) { seen.add(s); out.push(s); } });
-        const edmSubs = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
-        if (out.some(g => edmSubs.some(k => g.includes(k))) && !out.includes('edm')) out.push('edm');
-        return out;
+        // Do NOT append umbrella 'edm' here; treat it as a flag elsewhere, not a scoring/display genre
+        return out.filter(g => g !== 'edm');
       } catch { return []; }
     };
 
@@ -61,6 +60,13 @@ export default async function handler(req, res){
       if (overrides.provider) whatIfDoc.source = overrides.provider;
       if (overrides.venueName) whatIfDoc.venue = { ...(whatIfDoc.venue || {}), name: overrides.venueName };
       if (overrides.text) whatIfDoc.description = ((whatIfDoc.description || '') + ' ' + overrides.text).trim();
+      // Optional timing override via daysUntil (integer >=0)
+      const daysUntil = Number(overrides.daysUntil);
+      if (isFinite(daysUntil) && daysUntil >= 0) {
+        const dt = new Date(Date.now() + Math.round(daysUntil) * 24 * 60 * 60 * 1000);
+        whatIfDoc.date = dt;
+        whatIfDoc.startUtc = dt.toISOString();
+      }
       const asWhatIf = computeFallbackScoreDetailed(whatIfDoc, {});
 
       return {
@@ -68,9 +74,9 @@ export default async function handler(req, res){
         name: d.name || d.title,
         url: d.url || d?.tickets?.ticketUrl || d.sourceUrl || (Array.isArray(d.urls)&&d.urls.length?d.urls[0]:null),
         city: d.city || d?.venue?.city || null,
-        stored: { score: asStored.score, breakdown: asStored.breakdown, normalizedGenres: asStoredGenres, artists: d.artists || [] },
-        feed: { score: asDerived.score, breakdown: asDerived.breakdown, normalizedGenres: derivedDoc.normalizedGenres, artists: derivedDoc.artists || [] },
-        whatIf: { score: asWhatIf.score, breakdown: asWhatIf.breakdown, normalizedGenres: whatIfDoc.normalizedGenres, artists: whatIfDoc.artists || [] }
+        stored: { score: asStored.score, breakdown: asStored.breakdown, normalizedGenres: asStoredGenres.filter?.(g => g !== 'edm') || [], artists: d.artists || [] },
+        feed: { score: asDerived.score, breakdown: asDerived.breakdown, normalizedGenres: (derivedDoc.normalizedGenres || []).filter(g => g !== 'edm'), artists: derivedDoc.artists || [] },
+        whatIf: { score: asWhatIf.score, breakdown: asWhatIf.breakdown, normalizedGenres: (whatIfDoc.normalizedGenres || []).filter(g => g !== 'edm'), artists: whatIfDoc.artists || [] }
       };
     });
 
