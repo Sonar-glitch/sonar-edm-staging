@@ -90,10 +90,12 @@ export default async function handler(req, res) {
 				orConds.push({ originalName: { $regex: new RegExp(`^${esc}$`, 'i') } });
 				orConds.push({ name: { $regex: new RegExp(`^${esc}$`, 'i') } });
 			}
-			const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1 });
+						const cur = artistGenres.find({ $or: orConds }).project({ artistName:1, originalName:1, name:1, genres:1, normalizedGenres:1 });
 			while (await cur.hasNext()) {
 				const m = await cur.next();
-				const gs = Array.isArray(m?.genres) ? m.genres : [];
+							const raw = Array.isArray(m?.genres) ? m.genres : [];
+							const norm = Array.isArray(m?.normalizedGenres) ? m.normalizedGenres : [];
+							const gs = [...raw, ...norm];
 				const keys = [m?.artistName, m?.originalName, m?.name].map(toKey).filter(Boolean);
 				for (const k of keys) {
 					if (!byLower.has(k)) byLower.set(k, new Set());
