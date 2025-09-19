@@ -21,6 +21,88 @@ function Bar({ pct, color = '#00FFFF' }) {
   );
 }
 
+// Top-level small compare component used inside URL/Title Checker results
+function CompareBlock({ baseUrl, baseTitle, baseCity }){
+  const [artists, setArtists] = React.useState('');
+  const [genres, setGenres] = React.useState('');
+  const [provider, setProvider] = React.useState('');
+  const [venueName, setVenueName] = React.useState('');
+  const [text, setText] = React.useState('');
+  const [res, setRes] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    setRes(null);
+    try {
+      const overrides = {
+        artists: artists ? artists.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+        normalizedGenres: genres ? genres.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+        provider: provider || undefined,
+        venueName: venueName || undefined,
+        text: text || undefined,
+      };
+      const q = new URLSearchParams();
+      if (baseUrl) q.set('url', baseUrl);
+      if (baseTitle) q.set('title', baseTitle);
+      if (baseCity) q.set('city', baseCity);
+      const r = await fetch(`/api/qa/compare?${q.toString()}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(overrides) });
+      const j = await r.json();
+      setRes(j);
+    } catch (e) {
+      setRes({ error: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 p-2 rounded" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+        <input value={artists} onChange={e=>setArtists(e.target.value)} placeholder="Artists (comma-separated)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={genres} onChange={e=>setGenres(e.target.value)} placeholder="Genres (comma-separated)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={provider} onChange={e=>setProvider(e.target.value)} placeholder="Provider (e.g., ticketmaster, edmtrain)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={venueName} onChange={e=>setVenueName(e.target.value)} placeholder="Venue name" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+        <input value={text} onChange={e=>setText(e.target.value)} placeholder="Extra text hints" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <button onClick={run} disabled={busy} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Running…' : 'Run Compare'}</button>
+        {res?.error && <div className="text-xs" style={{color:'#d39292'}}>{res.error}</div>}
+      </div>
+      {res && res.results && res.results[0] && (
+        <div className="mt-2 overflow-auto">
+          <table className="text-xs" style={{width:'100%',color:'#C9D1D9'}}>
+            <thead>
+              <tr style={{color:'#9CA3AF'}}><th align="left">Aspect</th><th align="left">Stored (QA)</th><th align="left">Feed (Derived)</th><th align="left">What‑If (Overrides)</th><th align="left">Delta (What‑If − Feed)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Score</td><td>{res.results[0].stored.score}</td><td>{res.results[0].feed.score}</td><td>{res.results[0].whatIf.score}</td><td>{res.results[0].whatIf.score - res.results[0].feed.score}</td></tr>
+              <tr><td>Genres</td><td>{(res.results[0].stored.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].feed.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].whatIf.normalizedGenres||[]).join(', ')||'—'}</td><td>—</td></tr>
+              <tr><td>Artists</td><td>{(res.results[0].stored.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].feed.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].whatIf.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>—</td></tr>
+            </tbody>
+          </table>
+          <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdowns</summary>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">
+              <div>
+                <div className="font-semibold" style={{color:'#E6E6E6'}}>Stored</div>
+                {(res.results[0].stored.breakdown||[]).map((b,idx)=>(<div key={idx} className="text-[11px]" style={{color:'#9CA3AF'}}>{b[0]}: {b[1]}</div>))}
+              </div>
+              <div>
+                <div className="font-semibold" style={{color:'#E6E6E6'}}>Feed</div>
+                {(res.results[0].feed.breakdown||[]).map((b,idx)=>(<div key={idx} className="text-[11px]" style={{color:'#9CA3AF'}}>{b[0]}: {b[1]}</div>))}
+              </div>
+              <div>
+                <div className="font-semibold" style={{color:'#E6E6E6'}}>What‑If</div>
+                {(res.results[0].whatIf.breakdown||[]).map((b,idx)=>(<div key={idx} className="text-[11px]" style={{color:'#9CA3AF'}}>{b[0]}: {b[1]}</div>))}
+              </div>
+            </div>
+          </details>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function PipelineHealth() {
   const [data, setData] = useState(null);
   const [worker, setWorker] = useState(null);
@@ -167,7 +249,7 @@ export default function PipelineHealth() {
   function HealthBadge({ health }) {
     if (!health) return null;
     return (
-      <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ background: 'rgba(255,255,255,0.06)', border:`1px solid ${health.color}`, color:health.color }}>
+      <span className="px-2 py-0.5 rounded text-xs font-medium" style={{ background: 'rgba(255,255,255,0.06)', border:'1px solid ${health.color}', color:health.color }}>
         <span style={{display:'inline-block',width:8,height:8,borderRadius:6,background:health.color,marginRight:6}} />
         {health.status}
       </span>
@@ -1082,37 +1164,17 @@ export default function PipelineHealth() {
                           )}
                         </div>
                       </div>
+                      {/* Compare Panel */}
+                      <details className="mt-3">
+                        <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Compare: stored vs feed vs what-if</summary>
+                        <CompareBlock baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
+                      </details>
                     </div>
                   ))}
                 </div>
               )}
           </section>
-
-          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Music API Config</h2>
-            <div className="text-sm" style={{color:'#9CA3AF'}}>
-              Spotify: {data.musicApis.spotify.configured ? 'Configured' : 'Not configured'} • Apple Music: {data.musicApis.appleMusic.configured ? 'Configured' : 'Not configured'} • Essentia: {data.musicApis.essentia?.configured ? 'Configured' : 'Not configured'}
-            </div>
-          </section>
-
-          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-3" style={{color:'#DADADA'}}>Profiles</h2>
-            <div className="text-sm mb-2" style={{color:'#9CA3AF'}}>
-              userProfiles: {data.profiles.userProfilesCount} • sound profiles: {data.profiles.soundProfilesTotal} • with baseline: {data.profiles.soundProfilesWithBaseline} ({data.profiles.soundBaselineCoveragePct}%)
-            </div>
-            {data.profiles && data.profiles.tasteProgressCounts && (
-              <div className="text-sm" style={{color:'#8B93A6'}}>
-                tasteCollectionProgress: {Object.entries(data.profiles.tasteProgressCounts).map(([k,v]) => `${k}: ${v}`).join(' • ')} • profile rebuild requests (24h): {data.profiles.profileRequests24h}
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-md p-4" style={{background:'#0c0d14', border:'1px solid rgba(0,255,255,0.15)'}}>
-            <h2 className="text-xl mb-1" style={{color:'#DADADA'}}>Artist Coverage</h2>
-            <div className="text-sm" style={{color:'#9CA3AF'}}>
-              Distinct upcoming artists: {data.artistCoverage.totalDistinct} • In artistGenres: {data.artistCoverage.coveredDistinct} • Missing: {data.artistCoverage.missingDistinct} • Coverage: {data.artistCoverage.coveragePct}%
-            </div>
-          </section>
+          
         </div>
       )}
     </div>
