@@ -216,6 +216,28 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     }
   } catch {}
 
+  // NEW: Weighted artist overlap using recency-weighted liked artists
+  try {
+    const weighted = Array.isArray(userPrefs?.weightedArtists) ? userPrefs.weightedArtists : [];
+    if (weighted.length && artists.length) {
+      const map = new Map();
+      weighted.forEach(a => { const key = String(a?.name || a?.id || '').toLowerCase(); if (key) map.set(key, Number(a?.weight || 0)); });
+      let sum = 0;
+      const names = artists.map(a => (typeof a === 'object' ? (a.name || a.id || a) : a)).map(String).map(s => s.toLowerCase());
+      names.forEach(n => {
+        if (map.has(n)) sum += map.get(n);
+        else {
+          // loose contains match as fallback
+          for (const [k,w] of map.entries()) { if (n.includes(k) || k.includes(n)) { sum += w * 0.7; break; } }
+        }
+      });
+      if (sum > 0) {
+        const v = Math.min(25, Math.round(sum * 20));
+        if (v !== 0) { score += v; breakdown.push(['weighted-artist-overlap', v]); }
+      }
+    }
+  } catch {}
+
   // Tiered similar-artist boosts (when available):
   // 1) Event artist vs user similar-artists (medium)
   // 2) User artist vs event similar-artists (light)
@@ -246,6 +268,27 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     // Light: user artist in event's similar set
     const lightHits = Array.from(userArtistNames).filter(nm => eventSimilar.has(nm)).length;
     if (lightHits > 0) { const v = Math.min(6, lightHits * 3); score += v; breakdown.push(['artist-overlap', v]); }
+  } catch {}
+
+  // NEW: Similar-artist proximity via precomputed user similarArtistVector
+  try {
+    const vec = Array.isArray(userPrefs?.similarArtistVector) ? userPrefs.similarArtistVector : [];
+    if (vec.length && artists.length) {
+      const map = new Map();
+      vec.forEach(x => { const key = String(x?.name || x?.id || '').toLowerCase(); if (key) map.set(key, Number(x?.weight || 0)); });
+      let simSum = 0;
+      const names = artists.map(a => (typeof a === 'object' ? (a.name || a.id || a) : a)).map(String).map(s => s.toLowerCase());
+      names.forEach(n => {
+        if (map.has(n)) simSum += map.get(n);
+        else {
+          for (const [k,w] of map.entries()) { if (n === k || n.includes(k) || k.includes(n)) { simSum += w * 0.6; break; } }
+        }
+      });
+      if (simSum > 0) {
+        const v = Math.min(12, Math.round(simSum * 15));
+        if (v !== 0) { score += v; breakdown.push(['similar-artist-proximity', v]); }
+      }
+    }
   } catch {}
   if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
@@ -323,6 +366,22 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     }
   } catch {}
 
+  // NEW: Vibe match based on user audio profile vs event audio
+  try {
+    const usp = userPrefs?.audioProfile;
+    if (usp && (usp.energy!=null || usp.danceability!=null || usp.valence!=null)) {
+      const evSound = deriveSoundProfile(event);
+      const vm = computeVibeMatch({
+        energy: clamp01(Number(usp.energy ?? 0.6)),
+        danceability: clamp01(Number(usp.danceability ?? 0.6)),
+        valence: clamp01(Number(usp.valence ?? 0.5))
+      }, evSound);
+      // Center at 50: translate to -10..+10 influence
+      const v = Math.max(-10, Math.min(10, Math.round((vm - 50) / 5)));
+      if (v !== 0) { score += v; breakdown.push(['vibe-match', v]); }
+    }
+  } catch {}
+
   // Venue-type classification & user venue preferences
   const vType = classifyVenueType(event);
   try {
@@ -354,10 +413,28 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     const hasUserVenueMatch = breakdown.some(([key]) => key.includes('venue-bonus'));
     const hasUserSavedMatch = breakdown.some(([key]) => key === 'saved-event');
     const hasRecentGenreMatch = breakdown.some(([key]) => key === 'recency-genre-boost');
+  const hasWeightedArtist = breakdown.some(([key]) => key === 'weighted-artist-overlap');
+  const hasSimilarVec = breakdown.some(([key]) => key === 'similar-artist-proximity');
+  const hasVibe = breakdown.some(([key,val]) => key === 'vibe-match' && val > 0);
     
-    if (!hasUserArtistMatch && !hasUserGenreMatch && !hasUserVenueMatch && !hasUserSavedMatch && !hasRecentGenreMatch) {
+    if (!hasUserArtistMatch && !hasUserGenreMatch && !hasUserVenueMatch && !hasUserSavedMatch && !hasRecentGenreMatch && !hasWeightedArtist && !hasSimilarVec && !hasVibe) {
       // No user preference indicators found - apply penalty to reduce generic high scores
       score -= 8; breakdown.push(['no-user-match-penalty', -8]);
+    }
+  } catch {}
+
+  // NEW: Dynamic normalization of hard cap based on total positive signals
+  try {
+    const positiveKeys = new Set([
+      'artist-overlap','pref-genre-overlap','venue-bonus','saved-event','recency-genre-boost','weighted-artist-overlap','similar-artist-proximity','vibe-match','music-signal','genres','artists'
+    ]);
+    const signals = breakdown.filter(([k,v]) => positiveKeys.has(k) && v > 0).length;
+    if (signals >= 5) {
+      const cap = 96; if (hardCap < cap) { hardCap = cap; breakdown.push(['cap-boost-strong-signals', cap]); }
+    } else if (signals >= 3) {
+      const cap = 92; if (hardCap < cap) { hardCap = cap; breakdown.push(['cap-boost-signals', cap]); }
+    } else if (signals <= 1 && !hasEDMGenre && !textEDMMatch) {
+      const cap = 68; hardCap = Math.min(hardCap, cap); breakdown.push(['cap-signal-low', cap]);
     }
   } catch {}
 
@@ -584,6 +661,14 @@ export default async function handler(req, res) {
             if (Array.isArray(cached.topArtists) && cached.topArtists.length) {
               userPrefs.topArtists = cached.topArtists;
             }
+            // weightedArtists for weighted artist overlap (recency-aware)
+            if (Array.isArray(cached.weightedArtists) && cached.weightedArtists.length) {
+              userPrefs.weightedArtists = cached.weightedArtists;
+            }
+            // similar artist vector for cross-artist proximity boosts
+            if (Array.isArray(cached.similarArtistVector) && cached.similarArtistVector.length) {
+              userPrefs.similarArtistVector = cached.similarArtistVector;
+            }
             // recentGenreUps from weeklyDeltas (if available)
             if (cached.weeklyDeltas?.genres) {
               const ups = Object.entries(cached.weeklyDeltas.genres)
@@ -601,6 +686,14 @@ export default async function handler(req, res) {
             if (!userPrefs.venueTypeWeights && cached.preferredVenueTypes) {
               const map = {}; cached.preferredVenueTypes.forEach(t => map[t] = 1.0);
               userPrefs.venueTypeWeights = map; userPrefs.preferredVenueTypes = cached.preferredVenueTypes;
+            }
+            // user audio profile synthesized from Spotify signals
+            if (cached.soundCharacteristics && (cached.soundCharacteristics.energy!=null || cached.soundCharacteristics.danceability!=null || cached.soundCharacteristics.valence!=null)) {
+              userPrefs.audioProfile = {
+                energy: Number(cached.soundCharacteristics.energy),
+                danceability: Number(cached.soundCharacteristics.danceability),
+                valence: Number(cached.soundCharacteristics.valence)
+              };
             }
           }
         } catch {}
