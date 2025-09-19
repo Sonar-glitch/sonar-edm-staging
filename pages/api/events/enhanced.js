@@ -295,8 +295,11 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
 
   // Strongly prefer EDM when user has no explicit non-EDM preferences
-  const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
-  const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
+  const preferredGenres = Array.isArray(userPrefs?.preferredGenres)
+    ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()).filter(g => g !== 'edm')
+    : [];
+  const userAllowsNonEdm = (userPrefs && userPrefs.userAllowsNonEdm === true)
+    || preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
   let hardCap = 96; // default max
   const isMixedGenre = hasEDMGenre && hasNonEDMGenre;
   // Preference-aware and generic penalties (tighten high non-EDM scores)
@@ -357,7 +360,9 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
 
   // 7-day recency boosts: genre ups from weekly deltas (strictly last 7 days liked tracks)
   try {
-    const recentGenreUps = Array.isArray(userPrefs?.recentGenreUps) ? userPrefs.recentGenreUps.map(g => String(g).toLowerCase()) : [];
+    const recentGenreUps = Array.isArray(userPrefs?.recentGenreUps)
+      ? userPrefs.recentGenreUps.map(g => String(g).toLowerCase()).filter(g => g !== 'edm')
+      : [];
     if (recentGenreUps.length && genres.length) {
       const matchCount = genres.map(g => String(g).toLowerCase()).filter(g => recentGenreUps.includes(g)).length;
       if (matchCount > 0) {
@@ -677,6 +682,44 @@ export default async function handler(req, res) {
             if (Array.isArray(cached.weightedArtists) && cached.weightedArtists.length) {
               userPrefs.weightedArtists = cached.weightedArtists;
             }
+            // edm/non-EDM affinity from artistGenres.edmWeight via weightedArtists
+            try {
+              if (userPrefs.weightedArtists && userPrefs.weightedArtists.length) {
+                const wa = userPrefs.weightedArtists.slice(0, 50);
+                const names = wa.map(a => String(a.name || '').trim()).filter(Boolean);
+                if (names.length) {
+                  const { db } = await connectToDatabase();
+                  const esc = s => String(s).replace(/[.*+?^${}()|[\\]\\]/g, '\\$&');
+                  const ors = [];
+                  names.forEach(n => {
+                    const e = esc(n);
+                    ors.push({ artistName: { $regex: new RegExp(`^${e}$`, 'i') } });
+                    ors.push({ originalName: { $regex: new RegExp(`^${e}$`, 'i') } });
+                    ors.push({ name: { $regex: new RegExp(`^${e}$`, 'i') } });
+                  });
+                  const cursor = db.collection('artistGenres').find({ $or: ors }).project({ artistName:1, name:1, originalName:1, edmWeight:1 });
+                  const map = new Map();
+                  while (await cursor.hasNext()) {
+                    const m = await cursor.next();
+                    const key = String(m.artistName || m.originalName || m.name || '').toLowerCase();
+                    if (key) map.set(key, Number.isFinite(m.edmWeight) ? Number(m.edmWeight) : null);
+                  }
+                  let wSum = 0, edmSum = 0;
+                  wa.forEach(a => {
+                    const key = String(a.name || '').toLowerCase();
+                    const ew = map.get(key);
+                    if (ew != null && Number.isFinite(a.weight)) { wSum += a.weight; edmSum += a.weight * ew; }
+                  });
+                  if (wSum > 0) {
+                    const edmAffinity = Math.max(0, Math.min(1, edmSum / wSum));
+                    const nonEdmAffinity = 1 - edmAffinity;
+                    userPrefs.edmAffinity = edmAffinity;
+                    userPrefs.nonEdmAffinity = nonEdmAffinity;
+                    if (nonEdmAffinity >= 0.4) userPrefs.userAllowsNonEdm = true;
+                  }
+                }
+              }
+            } catch {}
             // similar artist vector for cross-artist proximity boosts
             if (Array.isArray(cached.similarArtistVector) && cached.similarArtistVector.length) {
               userPrefs.similarArtistVector = cached.similarArtistVector;

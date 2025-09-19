@@ -1700,6 +1700,18 @@ export default function EnhancedPersonalizedDashboard() {
                   <FilterChip label='♦ national' active={eventFilters.national} onClick={() => setEventFilters(prev => ({ ...prev, national: !prev.national }))} />
                   <FilterChip label='● international' active={eventFilters.international} onClick={() => setEventFilters(prev => ({ ...prev, international: !prev.international }))} />
                   <FilterChip label='■ EDM only' active={eventFilters.edmOnly} onClick={() => setEventFilters(prev => ({ ...prev, edmOnly: !prev.edmOnly }))} />
+                  <FilterChip
+                    label='✕ unselect all'
+                    active={false}
+                    onClick={() => setEventFilters(prev => ({
+                      ...prev,
+                      favourites: false,
+                      mySubmissions: false,
+                      national: false,
+                      international: false,
+                      edmOnly: false
+                    }))}
+                  />
                 </div>
 
                 {eventsLoadingStatus === 'loading' ? (

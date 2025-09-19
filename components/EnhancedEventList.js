@@ -940,6 +940,22 @@ export default function EnhancedEventList({
         >
           ✅ EDM only
         </button>
+
+        <button
+          onClick={() => { setGroupFilter('all'); setShowEdmOnly(false); }}
+          aria-pressed={false}
+          className="filter-chip"
+          title="Clear all filters"
+          style={{
+            padding:'6px 10px',
+            borderRadius:999,
+            background: '#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          ✕ unselect all
+        </button>
       </div>
       <div className={styles.eventsList}>
         {showMySubmissions && Array.isArray(mySubmissions) && mySubmissions.length > 0 && (
