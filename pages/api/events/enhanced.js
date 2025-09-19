@@ -274,6 +274,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   try {
     const vec = Array.isArray(userPrefs?.similarArtistVector) ? userPrefs.similarArtistVector : [];
     if (vec.length && artists.length) {
+      // Diagnostic only: compute but do not influence score
       const map = new Map();
       vec.forEach(x => { const key = String(x?.name || x?.id || '').toLowerCase(); if (key) map.set(key, Number(x?.weight || 0)); });
       let simSum = 0;
@@ -286,11 +287,11 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       });
       if (simSum > 0) {
         const v = Math.min(12, Math.round(simSum * 15));
-        if (v !== 0) { score += v; breakdown.push(['similar-artist-proximity', v]); }
+        if (v !== 0) { breakdown.push(['similar-artist-proximity', 0]); }
       }
     }
   } catch {}
-  if (venueName.includes('club') || venueName.includes('hall') || venueName.includes('theatre') || venueName.includes('arena')) { score += 6; breakdown.push(['venue-type', 6]); }
+  // Remove generic venue-type bump; only user-driven venue prefs apply
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
 
   // Strongly prefer EDM when user has no explicit non-EDM preferences
@@ -538,12 +539,14 @@ export default async function handler(req, res) {
       lon = '-79.3832', 
       city = 'Toronto',
       radius = '50',
-  enhance = 'true',
-  edmFocus = 'true',
+      scope = 'local',
+      enhance = 'true',
+      edmFocus = 'true',
       userId = 'default',
       limit = '100',
-  vibeMatch = '0',
-  background = 'false'
+      max = '50',
+      vibeMatch = '0',
+      background = 'false'
     } = req.query;
 
     console.log(`🎵 Enhanced events API called for ${city} with music API enhancement: ${enhance}`);
@@ -571,33 +574,37 @@ export default async function handler(req, res) {
     const cityRegexExact = new RegExp(`^${escapeRegExp(city)}$`, 'i');
     const cityRegexPrefix = new RegExp(`^${escapeRegExp(city)}(,|\\b)`, 'i');
 
-    const locationFilter = {
-      $or: [
-        {
-          location: {
-            $near: {
-              $geometry: { type: 'Point', coordinates: [numLon, numLat] },
-              $maxDistance: numRadius * 1609.34
+    let combinedQuery;
+    if (String(scope).toLowerCase() === 'national') {
+      combinedQuery = upcomingFilter;
+    } else {
+      const locationFilter = {
+        $or: [
+          {
+            location: {
+              $near: {
+                $geometry: { type: 'Point', coordinates: [numLon, numLat] },
+                $maxDistance: numRadius * 1609.34
+              }
             }
-          }
-        },
-        {
-          'venue.location': {
-            $near: {
-              $geometry: { type: 'Point', coordinates: [numLon, numLat] },
-              $maxDistance: numRadius * 1609.34
+          },
+          {
+            'venue.location': {
+              $near: {
+                $geometry: { type: 'Point', coordinates: [numLon, numLat] },
+                $maxDistance: numRadius * 1609.34
+              }
             }
-          }
-        },
-        { 'venue.city': cityRegexExact },
-        { city: cityRegexExact },
-        // Prefix match handles values like "Toronto, ON"
-        { 'venue.city': cityRegexPrefix },
-        { city: cityRegexPrefix }
-      ]
-    };
-
-    const combinedQuery = { $and: [upcomingFilter, locationFilter] };
+          },
+          { 'venue.city': cityRegexExact },
+          { city: cityRegexExact },
+          // Prefix match handles values like "Toronto, ON"
+          { 'venue.city': cityRegexPrefix },
+          { city: cityRegexPrefix }
+        ]
+      };
+      combinedQuery = { $and: [upcomingFilter, locationFilter] };
+    }
 
     let baseEvents = [];
     try {
@@ -606,8 +613,8 @@ export default async function handler(req, res) {
         .find(combinedQuery)
         .limit(parseInt(limit) || 100)
         .toArray();
-      // NEW: If near query returns zero, attempt city/date fallback before giving up
-      if (!baseEvents || baseEvents.length === 0) {
+      // NEW: If near query returns zero, attempt city/date fallback before giving up (local scope only)
+      if (String(scope).toLowerCase() !== 'national' && (!baseEvents || baseEvents.length === 0)) {
         const cityFallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
         console.log('ℹ️ Near returned 0; trying city/date fallback:', JSON.stringify(cityFallbackQuery, null, 2));
         baseEvents = await eventsCollection
@@ -618,7 +625,12 @@ export default async function handler(req, res) {
     } catch (geoErr) {
       // Fallback if there is no 2dsphere index or $near not supported on fields
       console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
-      const fallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
+      let fallbackQuery;
+      if (String(scope).toLowerCase() === 'national') {
+        fallbackQuery = upcomingFilter;
+      } else {
+        fallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
+      }
       console.log('🔍 Enhanced API MongoDB Query (fallback):', JSON.stringify(fallbackQuery, null, 2));
       baseEvents = await eventsCollection
         .find(fallbackQuery)
@@ -730,11 +742,7 @@ export default async function handler(req, res) {
     if (!Array.isArray(userPrefs.preferredGenres) || userPrefs.preferredGenres.length === 0) {
       userPrefs.preferredGenres = ['house','techno','electronic','dance'];
     }
-    // Default venue bias toward EDM club
-    if (!userPrefs.venueTypeWeights) {
-      userPrefs.venueTypeWeights = { edm_club: 1.0 };
-      userPrefs.preferredVenueTypes = ['edm_club'];
-    }
+    // Remove default venue bias: only apply venue weights when explicitly provided by user
   // Build a user sound profile to enable 3D vibe match
   let userSound = null;
   try {
@@ -872,6 +880,18 @@ export default async function handler(req, res) {
             : (Number.isFinite(e.matchScore) ? e.matchScore : computeFallbackScore(e, userPrefs))
         }))
         .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
+
+      // Dynamic cap to 'max' events by raising threshold if needed
+      const maxEvents = parseInt(max) || 50;
+      if (filtered.length > maxEvents) {
+        let lo = 0, hi = 100, threshold = minVibe;
+        for (let i = 0; i < 8; i++) {
+          const mid = Math.round((lo + hi) / 2);
+          const cnt = filtered.filter(e => (e.personalizedScore || 0) >= mid).length;
+          if (cnt >= maxEvents) { lo = mid; threshold = mid; } else { hi = mid - 1; }
+        }
+        filtered = filtered.filter(e => (e.personalizedScore || 0) >= threshold).slice(0, maxEvents);
+      }
 
       // Build lightweight classification stats & user profile (needed by dashboard even when enhancement disabled)
       const classificationStats = {
@@ -1182,6 +1202,18 @@ export default async function handler(req, res) {
 
     // Re-sort by final scores
     filtered.sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
+
+    // Dynamic cap to 'max' events by raising threshold if needed
+    const maxEvents = parseInt(max) || 50;
+    if (filtered.length > maxEvents) {
+      let lo = 0, hi = 100, threshold = minVibe;
+      for (let i = 0; i < 8; i++) {
+        const mid = Math.round((lo + hi) / 2);
+        const cnt = filtered.filter(e => (e.personalizedScore || 0) >= mid).length;
+        if (cnt >= maxEvents) { lo = mid; threshold = mid; } else { hi = mid - 1; }
+      }
+      filtered = filtered.filter(e => (e.personalizedScore || 0) >= threshold).slice(0, maxEvents);
+    }
 
   const response = {
       events: filtered,
