@@ -1069,6 +1069,14 @@ export default function PipelineHealth() {
                                 artistsCount: {typeof r.artistsCount==='number'? r.artistsCount : '—'} • genresCount: {typeof r.genresCount==='number'? r.genresCount : '—'}<br/>
                                 hasEDMGenre: {String(r.classification?.hasEDMGenre)} • hasNonEDMGenre: {String(r.classification?.hasNonEDMGenre)} • musicHint: {String(r.classification?.hasMusicHint)}<br/>
                                 reasons: {(Array.isArray(r.classification?.reasons) && r.classification.reasons.length) ? r.classification.reasons.join(', ') : '—'}
+                                <div className="mt-2" style={{color:'#7a8aa0'}}>
+                                  <div>Match:</div>
+                                  <div className="text-[11px]">
+                                    matched fields: {r.match && r.match.matched ? Object.keys(r.match.matched).join(', ') : '—'}<br/>
+                                    upcoming filter matched: {String(r?.match?.upcoming)} • fallback used: {String(lookupResults?.usedFallback)}<br/>
+                                    sourceId: {r?.identifiers?.sourceId || '—'} • ext: {r?.identifiers?.externalIds ? Object.entries(r.identifiers.externalIds).map(([k,v])=>`${k}:${v}`).join(', ') : '—'}
+                                  </div>
+                                </div>
                               </div>
                             </details>
                           )}

@@ -4,14 +4,14 @@ import { computeFallbackScoreDetailed, resolveVenueName, detectSoldOut } from '.
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
   try {
-    const { url, title, city = 'Toronto', limit = '5' } = req.query;
+  const { url, title, city = 'Toronto', limit = '5' } = req.query;
     if (!url && !title) return res.status(400).json({ error: 'Provide url or title' });
 
     const { db } = await connectToDatabase();
     const col = db.collection('events_unified');
 
-    const now = new Date();
-    const baseUpcoming = { $or: [ { date: { $gte: now } }, { startUtc: { $gte: now } }, { startLocal: { $gte: now } } ] };
+  const now = new Date();
+  const baseUpcoming = { $or: [ { date: { $gte: now } }, { startUtc: { $gte: now } }, { startLocal: { $gte: now } } ] };
     const text = (title || '').trim();
 
     const ors = [];
@@ -23,7 +23,10 @@ export default async function handler(req, res) {
         { sourceUrl: u },
         { providerLink: u },
         { eventUrl: u },
-        { urls: u }
+        { urls: u },
+        { 'externalIds.ticketweb': u },
+        { 'externalIds.ticketmaster': u },
+        { sourceId: u }
       );
     }
     if (text) {
@@ -36,14 +39,46 @@ export default async function handler(req, res) {
     const cityFilter = { $or: [ { 'venue.city': city }, { city } ] };
 
     const query = { $and: [ baseUpcoming, cityFilter, { $or: ors } ] };
+    let usedFallback = false;
     let docs = await col.find(query).limit(parseInt(limit) || 5).toArray();
     // Fallback: if searching by exact URL and nothing upcoming found, try without upcoming filter
     if ((!docs || docs.length === 0) && url) {
       const fallbackQuery = { $and: [ cityFilter, { $or: ors } ] };
       docs = await col.find(fallbackQuery).limit(parseInt(limit) || 5).toArray();
+      usedFallback = true;
     }
 
     const enriched = docs.map(d => {
+      // Build match diagnostics for transparency
+      const match = { matched: {}, upcoming: false };
+      try {
+        const u = (url || '').trim();
+        if (u) {
+          const urlFields = [
+            ['url', d?.url],
+            ['tickets.ticketUrl', d?.tickets?.ticketUrl],
+            ['sourceUrl', d?.sourceUrl],
+            ['providerLink', d?.providerLink],
+            ['eventUrl', d?.eventUrl],
+            ['urls[0]', Array.isArray(d?.urls) && d.urls.find?.(x => x === u)],
+            ['externalIds.ticketweb', d?.externalIds?.ticketweb],
+            ['externalIds.ticketmaster', d?.externalIds?.ticketmaster],
+            ['sourceId', d?.sourceId]
+          ];
+          urlFields.forEach(([k,v]) => { if (v && String(v) === u) match.matched[k] = true; });
+        }
+        if (text) {
+          const nameHit = (d?.name && new RegExp(text, 'i').test(d.name)) || false;
+          const titleHit = (d?.title && new RegExp(text, 'i').test(d.title)) || false;
+          if (nameHit) match.matched['name'] = true;
+          if (titleHit) match.matched['title'] = true;
+        }
+        const cityHit = (d?.venue?.city === city) || (d?.city === city);
+        if (cityHit) match.matched['city'] = true;
+        const upcomingHit = (d?.date && new Date(d.date) >= now) || (d?.startUtc && new Date(d.startUtc) >= now) || (d?.startLocal && new Date(d.startLocal) >= now);
+        match.upcoming = !!upcomingHit;
+        match.fallbackUsed = usedFallback;
+      } catch {}
       const details = computeFallbackScoreDetailed(d, {});
       const artistsCount = (Array.isArray(d.artists) && d.artists.length > 0)
         ? d.artists.length
@@ -61,6 +96,11 @@ export default async function handler(req, res) {
         venueName: resolveVenueName(d),
         source: d.source || null,
         contributors: Array.isArray(d.contributors) ? d.contributors : [],
+        match,
+        identifiers: {
+          sourceId: d.sourceId || null,
+          externalIds: d.externalIds || {},
+        },
         artists: Array.isArray(d.artists) ? d.artists.map(a => ({
           name: (typeof a === 'object' ? a?.name : a) || null,
           spotifyId: typeof a === 'object' ? a?.spotifyId : null,
@@ -76,7 +116,7 @@ export default async function handler(req, res) {
       };
     });
 
-    return res.status(200).json({ count: enriched.length, results: enriched, query });
+    return res.status(200).json({ count: enriched.length, results: enriched, query, usedFallback });
   } catch (err) {
     console.error('qa-lookup error:', err);
     return res.status(500).json({ error: 'Internal error', details: err?.message || String(err) });
