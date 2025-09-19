@@ -107,6 +107,13 @@ export default async function handler(req, res) {
           soundcloudUrl: typeof a === 'object' ? a?.soundcloudUrl : null
         })) : (Array.isArray(d.artistList) ? d.artistList.map(n => ({ name: n })) : []),
         normalizedGenres: Array.isArray(d.normalizedGenres) ? d.normalizedGenres : (Array.isArray(d.genres) ? d.genres : []),
+        musicApiData: {
+          audioProfile: d?.musicApiData?.audioProfile || d?.soundProfile || null,
+          recommendations: {
+            similarArtists: Array.isArray(d?.musicApiData?.recommendations?.similarArtists) ? d.musicApiData.recommendations.similarArtists : []
+          }
+        },
+        audioStatus: (d?.musicApiData?.audioProfile || d?.soundProfile) ? 'ready' : 'not_enriched',
         score: details.score,
         hardCap: details.hardCap,
         classification: details.classification,

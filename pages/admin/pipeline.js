@@ -117,22 +117,107 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
   );
 }
 
+function Chip({ label, onRemove }){
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 mr-1 mb-1 rounded text-[11px]" style={{background:'#122035',border:'1px solid rgba(0,255,255,0.2)',color:'#BBD0E8'}}>
+      {label}
+      <button onClick={onRemove} className="ml-1" aria-label={`Remove ${label}`} style={{color:'#8FBFE8'}}>×</button>
+    </span>
+  );
+}
+
+function ChipMulti({ value, setValue, placeholder, searchUrl, labelKey='name', max=5 }){
+  const [q, setQ] = React.useState('');
+  const [opts, setOpts] = React.useState([]);
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    let ac = new AbortController();
+    const run = async () => {
+      const t = q.trim();
+      if (!t) { setOpts([]); return; }
+      try {
+        const r = await fetch(`${searchUrl}?q=${encodeURIComponent(t)}`, { signal: ac.signal });
+        const j = await r.json();
+        const items = Array.isArray(j?.results) ? j.results : (Array.isArray(j) ? j : []);
+        setOpts(items.slice(0,8));
+        setOpen(true);
+      } catch {}
+    };
+    run();
+    return () => ac.abort();
+  }, [q, searchUrl]);
+  const add = (item) => {
+    if (value.length >= max) return;
+    const key = typeof item === 'string' ? item : (item[labelKey] || item.name || item.id);
+    const s = String(key||'').trim(); if (!s) return;
+    if (!value.some(v => String(v).toLowerCase() === s.toLowerCase())) setValue([...value, s]);
+    setQ(''); setOpen(false); setOpts([]);
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' && q.trim()) { e.preventDefault(); add(q.trim()); }
+    if (e.key === 'Backspace' && !q && value.length) setValue(value.slice(0,-1));
+  };
+  return (
+    <div>
+      <div className="flex flex-wrap">
+        {value.map((v,idx)=>(<Chip key={`${v}-${idx}`} label={v} onRemove={()=>setValue(value.filter((_,i)=>i!==idx))} />))}
+        <input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={onKeyDown} placeholder={placeholder}
+          className="px-2 py-1 rounded text-xs flex-1 min-w-[140px]"
+          style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      </div>
+      {open && opts.length>0 && (
+        <div className="mt-1 p-1 rounded shadow" style={{background:'#0c0f1a',border:'1px solid rgba(0,255,255,0.15)'}}>
+          {opts.map((o,i)=>{
+            const label = typeof o === 'string' ? o : (o[labelKey] || o.name || o.id);
+            return (<div key={i} className="px-2 py-1 cursor-pointer hover:bg-[#122035]" onClick={()=>add(o)}>{label}</div>);
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
-  const [userArtists, setUserArtists] = React.useState('');
-  const [userGenres, setUserGenres] = React.useState('');
+  const [userArtists, setUserArtists] = React.useState([]);
+  const [userGenres, setUserGenres] = React.useState([]);
   const [energy, setEnergy] = React.useState('');
   const [danceability, setDanceability] = React.useState('');
   const [valence, setValence] = React.useState('');
   const [venueTypes, setVenueTypes] = React.useState('');
   const [res, setRes] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
+  const [useDefaults, setUseDefaults] = React.useState(true);
+
+  React.useEffect(() => {
+    let ac = new AbortController();
+    const load = async () => {
+      try {
+        const r = await fetch('/api/user/cached-dashboard-data', { signal: ac.signal });
+        const j = await r.json();
+        const tg = Array.isArray(j?.tasteData?.topGenres) ? j.tasteData.topGenres.slice(0,5) : [];
+        const ta = Array.isArray(j?.tasteData?.topArtists) ? j.tasteData.topArtists.slice(0,5).map(a=>a.name||a) : [];
+        const ap = j?.tasteData?.soundCharacteristics || j?.tasteData?.audioFeatures || null;
+        if (useDefaults) {
+          if (tg.length) setUserGenres(tg);
+          if (ta.length) setUserArtists(ta);
+          if (ap) {
+            if (typeof ap.energy==='number') setEnergy(String(Math.round(ap.energy*100)));
+            if (typeof ap.danceability==='number') setDanceability(String(Math.round(ap.danceability*100)));
+            if (typeof ap.valence==='number') setValence(String(Math.round(ap.valence*100)));
+          }
+        }
+      } catch {}
+    };
+    load();
+    return () => ac.abort();
+  }, [useDefaults]);
 
   const run = async () => {
     setBusy(true); setRes(null);
     try {
       const overrides = {
-        userArtists: userArtists ? userArtists.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
-        userGenres: userGenres ? userGenres.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+        userArtists: userArtists.length ? userArtists : undefined,
+        userGenres: userGenres.length ? userGenres : undefined,
         userAudioProfile: (energy!==''||danceability!==''||valence!=='') ? {
           energy: energy===''? undefined : Number(energy),
           danceability: danceability===''? undefined : Number(danceability),
@@ -153,15 +238,22 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
 
   return (
     <div className="space-y-2">
-      <input value={userArtists} onChange={e=>setUserArtists(e.target.value)} placeholder="Artists (search, comma sep, max 5)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
-      <input value={userGenres} onChange={e=>setUserGenres(e.target.value)} placeholder="Genres (comma sep, max 5)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+      <div className="flex items-center gap-2 text-[11px]" style={{color:'#8B93A6'}}>
+        <input id="useDefaults" type="checkbox" checked={useDefaults} onChange={e=>setUseDefaults(e.target.checked)} />
+        <label htmlFor="useDefaults">Pre-fill from my profile</label>
+      </div>
+      <ChipMulti value={userArtists} setValue={setUserArtists} placeholder="Add artist (type to search)" searchUrl="/api/search/artists" labelKey="name" />
+      <ChipMulti value={userGenres} setValue={setUserGenres} placeholder="Add genre (type to search)" searchUrl="/api/search/genres" labelKey="name" />
       <div className="grid grid-cols-3 gap-2">
         <input value={energy} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setEnergy(v); }} placeholder="Energy (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
         <input value={danceability} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setDanceability(v); }} placeholder="Danceability (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
         <input value={valence} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setValence(v); }} placeholder="Valence (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
       </div>
       <input value={venueTypes} onChange={e=>setVenueTypes(e.target.value)} placeholder="Preferred venue types (comma sep)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
-      <button onClick={run} disabled={busy} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Update Profile…' : 'Update Profile'}</button>
+      <div className="flex items-center gap-2">
+        <button onClick={run} disabled={busy} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Update Profile…' : 'Update Profile'}</button>
+        <button onClick={()=>{ setUserArtists([]); setUserGenres([]); setEnergy(''); setDanceability(''); setValence(''); setVenueTypes(''); }} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#9CA3AF',border:'1px solid rgba(0,255,255,0.15)'}}>Clear</button>
+      </div>
       {res?.error && <div className="text-xs" style={{color:'#d39292'}}>{res.error}</div>}
     </div>
   );
@@ -190,7 +282,8 @@ function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
   if (!row) return <div className="text-[12px]" style={{color:'#9CA3AF'}}>—</div>;
   return (
     <div className="text-[12px]" style={{color:'#9CA3AF'}}>
-      <div>Score: {row.match?.score ?? '—'}</div>
+      <div>Match Score: {row.match?.score ?? '—'}</div>
+      <div className="mt-1">Event Score: {row.match?.eventScore ?? '—'} • User Profile Score: {row.match?.userScore ?? '—'}</div>
       <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdown</summary>
         {(row.match?.breakdown||[]).map((b,idx)=>(<div key={idx}>{b[0]}: {b[1]}</div>))}
       </details>
@@ -1273,7 +1366,9 @@ export default function PipelineHealth() {
                                 Genres: {(r?.classification?.displayGenres||[]).filter(x=>String(x).toLowerCase()!=='edm').join(', ')||'—'}<br/>
                                 Artists: {(Array.isArray(r.artists)? r.artists: []).map(a=>a.name||a).join(', ')||'—'}<br/>
                                 Provider: {r?.classification?.provider || '—'}<br/>
-                                Venue: {r.venueName || '—'}
+                                Venue: {r.venueName || '—'}<br/>
+                                Audio: {Array.isArray(r?.musicApiData?.audioProfile ? Object.keys(r.musicApiData.audioProfile) : []) && Object.keys(r?.musicApiData?.audioProfile||{}).length>0 ? 'ready' : 'not enriched'}<br/>
+                                Similar: {Array.isArray(r?.musicApiData?.recommendations?.similarArtists) && r.musicApiData.recommendations.similarArtists.length ? r.musicApiData.recommendations.similarArtists.slice(0,5).join(', ') : '—'}
                               </div>
                             </div>
                             <div>

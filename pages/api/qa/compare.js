@@ -85,7 +85,7 @@ export default async function handler(req, res){
       const userPrefs = {};
       if (Array.isArray(overrides.userGenres)) userPrefs.preferredGenres = overrides.userGenres.map(toKey);
       if (Array.isArray(overrides.userArtists)) userPrefs.topArtists = overrides.userArtists.map(a => (typeof a === 'string' ? { name: a } : a));
-      if (overrides.userAudioProfile && typeof overrides.userAudioProfile === 'object') {
+  if (overrides.userAudioProfile && typeof overrides.userAudioProfile === 'object') {
         const ap = overrides.userAudioProfile;
         const norm = (v) => {
           const n = Number(v);
@@ -97,7 +97,7 @@ export default async function handler(req, res){
         const energy = norm(ap.energy);
         const danceability = norm(ap.danceability);
         const valence = norm(ap.valence);
-        userPrefs.soundProfile = { energy, danceability, valence };
+        userPrefs.audioProfile = { energy, danceability, valence };
       }
       if (Array.isArray(overrides.userVenueTypes) && overrides.userVenueTypes.length) {
         userPrefs.preferredVenueTypes = overrides.userVenueTypes;
@@ -105,7 +105,9 @@ export default async function handler(req, res){
       }
 
       // Event/user/match triple
-      const matchDetails = computeFallbackScoreDetailed(derivedDoc, userPrefs);
+  const matchDetails = computeFallbackScoreDetailed(derivedDoc, userPrefs);
+  const eventOnly = computeFallbackScoreDetailed(derivedDoc, {});
+  const userOnly = computeFallbackScoreDetailed(null, userPrefs);
       const userEcho = {
         preferredGenres: Array.isArray(userPrefs.preferredGenres) ? userPrefs.preferredGenres : [],
         topArtists: Array.isArray(userPrefs.topArtists) ? userPrefs.topArtists : [],
@@ -127,10 +129,13 @@ export default async function handler(req, res){
           artists: Array.isArray(derivedDoc.artists) ? derivedDoc.artists : [],
           provider: derivedDoc.source || null,
           venue: derivedDoc.venue || null,
-          classification: asDerived.classification || null
+          classification: asDerived.classification || null,
+          audioProfile: derivedDoc?.musicApiData?.audioProfile || derivedDoc?.soundProfile || null,
+          audioStatus: (derivedDoc?.musicApiData?.audioProfile || derivedDoc?.soundProfile) ? 'ready' : 'not_enriched',
+          similarArtists: Array.isArray(derivedDoc?.musicApiData?.recommendations?.similarArtists) ? derivedDoc.musicApiData.recommendations.similarArtists : []
         },
         user: userEcho,
-        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap }
+        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap, eventScore: eventOnly.score, userScore: userOnly?.score ?? null }
       };
     });
 
