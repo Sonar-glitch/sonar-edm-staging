@@ -194,16 +194,21 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
       try {
         const r = await fetch('/api/user/cached-dashboard-data', { signal: ac.signal });
         const j = await r.json();
-        const tg = Array.isArray(j?.tasteData?.topGenres) ? j.tasteData.topGenres.slice(0,5) : [];
-        const ta = Array.isArray(j?.tasteData?.topArtists) ? j.tasteData.topArtists.slice(0,5).map(a=>a.name||a) : [];
-        const ap = j?.tasteData?.soundCharacteristics || j?.tasteData?.audioFeatures || null;
+        // New cached dashboard shape: genres under genreProfile.topGenres, artists under artistProfile, audio under soundCharacteristics
+        const tg = Array.isArray(j?.genreProfile?.topGenres)
+          ? j.genreProfile.topGenres.slice(0,5).map(g => g.genre || g.name || g)
+          : [];
+        const ta = Array.isArray(j?.artistProfile)
+          ? j.artistProfile.slice(0,5).map(a => a?.name || a)
+          : [];
+        const ap = (j && j.soundCharacteristics) ? j.soundCharacteristics : null;
         if (useDefaults) {
           if (tg.length) setUserGenres(tg);
           if (ta.length) setUserArtists(ta);
           if (ap) {
-            if (typeof ap.energy==='number') setEnergy(String(Math.round(ap.energy*100)));
-            if (typeof ap.danceability==='number') setDanceability(String(Math.round(ap.danceability*100)));
-            if (typeof ap.valence==='number') setValence(String(Math.round(ap.valence*100)));
+            if (typeof ap.energy==='number') setEnergy(String(Math.round((ap.energy > 1 ? ap.energy : ap.energy*100))));
+            if (typeof ap.danceability==='number') setDanceability(String(Math.round((ap.danceability > 1 ? ap.danceability : ap.danceability*100))));
+            if (typeof ap.valence==='number') setValence(String(Math.round((ap.valence > 1 ? ap.valence : ap.valence*100))));
           }
         }
       } catch {}
@@ -232,6 +237,8 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
       const r = await fetch(`/api/qa/compare?${q.toString()}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(overrides) });
       const j = await r.json();
       setRes(j);
+      // Notify match view to refresh with updated simulated profile
+      try { window.dispatchEvent(new CustomEvent('simulated-profile-updated', { detail: { at: Date.now() } })); } catch {}
     } catch (e) { setRes({ error: e.message }); }
     finally { setBusy(false); }
   };
@@ -1372,7 +1379,7 @@ export default function PipelineHealth() {
                               </div>
                             </div>
                             <div>
-                              <div className="font-semibold mb-1" style={{color:'#E6E6E6'}}>Simulated User Profile</div>
+                              <div className="font-semibold mb-1" style={{color:'#E6E6E6'}}>User Profile (edit to simulate score)</div>
                               <SimulatedUserForm baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
                             </div>
                             <div>
