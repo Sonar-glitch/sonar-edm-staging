@@ -95,7 +95,12 @@ export default function PipelineHealth() {
     const parts = [];
     if (typeof c.isEDM === 'boolean') parts.push(c.isEDM ? 'EDM' : 'Not EDM');
     if (c.venueType) parts.push(c.venueType);
-    if (Array.isArray(c.genres) && c.genres.length) parts.push(c.genres.slice(0,3).join('/'));
+    const g = (Array.isArray(c.displayGenres) && c.displayGenres.length)
+      ? c.displayGenres
+      : (Array.isArray(c.normalizedGenres) && c.normalizedGenres.length)
+        ? c.normalizedGenres
+        : (Array.isArray(c.genres) ? c.genres : []);
+    if (g.length) parts.push(g.slice(0,3).join('/'));
     if (c.provider) parts.push(c.provider);
     return parts.join(' • ') || '—';
   }

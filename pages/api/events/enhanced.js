@@ -386,7 +386,12 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     hardCap,
     classification: {
       provider: (event?.source || event?.provider || null),
+      // Keep raw provider genres for reference, but also surface normalized
       genres: Array.isArray(event?.genres) ? event.genres : [],
+      normalizedGenres: Array.isArray(genres) ? genres : [],
+      displayGenres: (Array.isArray(genres) && genres.length)
+        ? genres
+        : (Array.isArray(event?.genres) ? event.genres : []),
       hasMusicHint,
       hasNonMusic,
       knownMusicProvider,
