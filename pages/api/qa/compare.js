@@ -56,7 +56,12 @@ export default async function handler(req, res){
       // What-if with overrides
       const whatIfDoc = { ...derivedDoc };
       if (Array.isArray(overrides.artists)) whatIfDoc.artists = overrides.artists.map(a => (typeof a === 'string' ? { name: a } : a));
-      if (Array.isArray(overrides.normalizedGenres)) whatIfDoc.normalizedGenres = overrides.normalizedGenres.map(toKey);
+      if (Array.isArray(overrides.normalizedGenres)) {
+        const og = overrides.normalizedGenres.map(toKey);
+        // Force scorer to use override genres by setting musicApiData dominantGenres
+        whatIfDoc.normalizedGenres = og;
+        whatIfDoc.musicApiData = { ...(whatIfDoc.musicApiData || {}), dominantGenres: og };
+      }
       if (overrides.provider) whatIfDoc.source = overrides.provider;
       if (overrides.venueName) whatIfDoc.venue = { ...(whatIfDoc.venue || {}), name: overrides.venueName };
       if (overrides.text) whatIfDoc.description = ((whatIfDoc.description || '') + ' ' + overrides.text).trim();
