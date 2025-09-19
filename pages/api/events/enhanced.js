@@ -45,13 +45,8 @@ function deriveNormalizedGenres(ev) {
       const s = String(g || '').trim().toLowerCase();
       if (s && !seen.has(s)) { seen.add(s); out.push(s); }
     });
-    // Ensure umbrella 'edm' tag when any EDM subgenre is present
-    try {
-      const edmSubs = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
-      const hasEdmSub = out.some(g => edmSubs.some(k => g.includes(k)));
-      if (hasEdmSub && !out.includes('edm')) out.push('edm');
-    } catch {}
-    return out;
+    // Do not add umbrella 'edm' automatically; also strip any explicit 'edm' tag
+    return out.filter(g => g !== 'edm');
   } catch { return []; }
 }
 
@@ -160,7 +155,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const full = `${name} ${desc}`;
   const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
   // Prefer enriched normalizedGenres (artist-based) over raw provider genres
-  const genres = deriveNormalizedGenres(event);
+  // and explicitly ignore umbrella 'edm' in scoring logic
+  const genres = deriveNormalizedGenres(event).filter(g => g !== 'edm');
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
