@@ -201,9 +201,15 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     }
   } catch {}
 
-  if (hasMusicHint || knownMusicProvider) { score += 12; breakdown.push(['music-signal', 12]); } // Reduced from 20 to 12
+  // Limit music-signal to 4 to reduce over-weighting
+  if (hasMusicHint || knownMusicProvider) { score += 4; breakdown.push(['music-signal', 4]); }
   if (genres.length > 0) { const v = Math.min(15, genres.length * 3); score += v; breakdown.push(['genres', v]); }
-  if (artists.length > 0) { const v = Math.min(15, artists.length * 4); score += v; breakdown.push(['artists', v]); }
+  if (artists.length > 0) {
+    // Headliner-weighted lineup score
+    const headlinerWeighted = artists.reduce((s,a)=> s + (a && typeof a==='object' && a.headliner ? 4 : 3), 0);
+    const v = Math.min(15, headlinerWeighted);
+    score += v; breakdown.push(['lineup', v]);
+  }
   // Bonus: overlap with user's top artists (from cached profile, if provided via userPrefs.topArtists)
   try {
     const userTopArtists = Array.isArray(userPrefs?.topArtists)
@@ -264,10 +270,10 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     }
     // Medium: event artist in user's similar set
     const mediumHits = eventArtistNames.filter(nm => userSimilar.has(nm)).length;
-    if (mediumHits > 0) { const v = Math.min(8, mediumHits * 4); score += v; breakdown.push(['artist-overlap', v]); }
+  if (mediumHits > 0) { const v = Math.min(8, mediumHits * 4); score += v; breakdown.push(['artist-overlap', v]); }
     // Light: user artist in event's similar set
     const lightHits = Array.from(userArtistNames).filter(nm => eventSimilar.has(nm)).length;
-    if (lightHits > 0) { const v = Math.min(6, lightHits * 3); score += v; breakdown.push(['artist-overlap', v]); }
+  if (lightHits > 0) { const v = Math.min(6, lightHits * 3); score += v; breakdown.push(['artist-overlap', v]); }
   } catch {}
 
   // NEW: Similar-artist proximity via precomputed user similarArtistVector

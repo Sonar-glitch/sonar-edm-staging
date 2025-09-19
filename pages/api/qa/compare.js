@@ -83,8 +83,16 @@ export default async function handler(req, res){
 
       // Build simulated user profile preferences
       const userPrefs = {};
-      if (Array.isArray(overrides.userGenres)) userPrefs.preferredGenres = overrides.userGenres.map(toKey);
-      if (Array.isArray(overrides.userArtists)) userPrefs.topArtists = overrides.userArtists.map(a => (typeof a === 'string' ? { name: a } : a));
+      if (Array.isArray(overrides.userGenres)) {
+        const seen = new Set();
+        userPrefs.preferredGenres = overrides.userGenres.map(toKey).filter(g=>{ if(!g||g==='edm') return false; if(seen.has(g)) return false; seen.add(g); return true; });
+      }
+      if (Array.isArray(overrides.userArtists)) {
+        const seenA = new Set();
+        userPrefs.topArtists = overrides.userArtists
+          .map(a => (typeof a === 'string' ? { name: a } : a))
+          .filter(a => { const n = toKey(a?.name||a?.id); if(!n) return false; if(seenA.has(n)) return false; seenA.add(n); return true; });
+      }
   if (overrides.userAudioProfile && typeof overrides.userAudioProfile === 'object') {
         const ap = overrides.userAudioProfile;
         const norm = (v) => {
@@ -115,6 +123,17 @@ export default async function handler(req, res){
         preferredVenueTypes: Array.isArray(userPrefs.preferredVenueTypes) ? userPrefs.preferredVenueTypes : [],
       };
 
+      // Add a basic lineup score (count artists weighted by headliner flag if present)
+      const lineupScore = (()=>{
+        try{
+          const arts = Array.isArray(derivedDoc.artists)? derivedDoc.artists: [];
+          if (!arts.length) return 0;
+          let s = 0;
+          arts.forEach(a=>{ const isHeadliner = !!(a && typeof a==='object' && a.headliner); s += isHeadliner ? 4 : 3; });
+          return Math.min(15, s);
+        }catch{ return 0; }
+      })();
+
       return {
         _id: d._id,
         name: d.name || d.title,
@@ -135,7 +154,7 @@ export default async function handler(req, res){
           similarArtists: Array.isArray(derivedDoc?.musicApiData?.recommendations?.similarArtists) ? derivedDoc.musicApiData.recommendations.similarArtists : []
         },
         user: userEcho,
-        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap, eventScore: eventOnly.score, userScore: userOnly?.score ?? null }
+        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap, eventScore: eventOnly.score, userScore: userOnly?.score ?? null, lineupScore }
       };
     });
 

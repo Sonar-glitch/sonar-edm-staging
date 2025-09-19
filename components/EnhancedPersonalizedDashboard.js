@@ -213,6 +213,7 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, onData
         lon: String(location.lon || location.longitude || -79.3832), 
         city: location.city || 'Toronto', 
         radius: '50', 
+        // edmOnly=false turns off EDM gating by sending edmFocus=false
         edmFocus: filters.edmOnly ? 'true' : 'false', 
         enhance: 'false', 
         background: 'true' 
@@ -248,8 +249,11 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, onData
   }, [events, savedIds, filters]);
 
   // Grouping: Must See (score > 90) and Tomorrow (others for demo)
-  const mustSee = filtered.filter(e => (e.personalizedScore||0) > 90);
-  const tomorrow = filtered.filter(e => true);
+  // Apply vibe threshold locally for display (vibeMatch is min score)
+  const minScore = Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0);
+  const thresholded = filtered.filter(e => (e.personalizedScore||0) >= minScore);
+  const mustSee = thresholded.filter(e => (e.personalizedScore||0) > 90);
+  const tomorrow = thresholded;
 
   const onToggleInterest = async (ev) => {
     const id = String(ev._id || ev.id || ev.eventId || ev.sourceId || '');
@@ -1700,18 +1704,7 @@ export default function EnhancedPersonalizedDashboard() {
                   <FilterChip label='♦ national' active={eventFilters.national} onClick={() => setEventFilters(prev => ({ ...prev, national: !prev.national }))} />
                   <FilterChip label='● international' active={eventFilters.international} onClick={() => setEventFilters(prev => ({ ...prev, international: !prev.international }))} />
                   <FilterChip label='■ EDM only' active={eventFilters.edmOnly} onClick={() => setEventFilters(prev => ({ ...prev, edmOnly: !prev.edmOnly }))} />
-                  <FilterChip
-                    label='✕ unselect all'
-                    active={false}
-                    onClick={() => setEventFilters(prev => ({
-                      ...prev,
-                      favourites: false,
-                      mySubmissions: false,
-                      national: false,
-                      international: false,
-                      edmOnly: false
-                    }))}
-                  />
+                  {/* Removed 'unselect all' chip; unchecking EDM only disables gating */}
                 </div>
 
                 {eventsLoadingStatus === 'loading' ? (
