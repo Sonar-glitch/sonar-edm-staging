@@ -193,6 +193,91 @@ function upcomingMatchExpr(now) {
         gapPct: r.totalUpcoming ? Math.round(((r.totalUpcoming - (r.vibeReady || 0)) / r.totalUpcoming) * 100) : 0,
       }));
 
+    // Artist-level genre coverage (upcoming): unique artist names per source and how many lack genres in artistGenres
+    const artistCoveragePipeline = [
+      { $match: upcomingMatchExpr(now) },
+      { $project: {
+          source: { $ifNull: ['$source', 'unknown'] },
+          artists: { $ifNull: ['$artists', []] },
+          artistList: { $ifNull: ['$artistList', []] }
+        }
+      },
+      { $project: {
+          source: 1,
+          names: {
+            $cond: [
+              { $gt: [ { $size: '$artists' }, 0 ] },
+              { $map: { input: '$artists', as: 'a', in: { $ifNull: ['$$a.name', ''] } } },
+              '$artistList'
+            ]
+          }
+        }
+      },
+      { $unwind: '$names' },
+      { $project: { source: 1, name: { $toString: '$names' } } },
+      { $project: { source: 1, name: { $trim: { input: '$name' } }, key: { $toLower: { $trim: { input: '$name' } } } } },
+      { $match: { key: { $ne: '' } } },
+      { $group: { _id: { source: '$source', key: '$key' }, name: { $first: '$name' } } },
+      { $lookup: {
+          from: 'artistGenres',
+          let: { k: '$_id.key' },
+          pipeline: [
+            { $match: { $expr: { $or: [
+              { $eq: [ { $toLower: { $ifNull: ['$name', '' ] } }, '$$k' ] },
+              { $eq: [ { $toLower: { $ifNull: ['$originalName', '' ] } }, '$$k' ] },
+              { $eq: [ { $toLower: { $ifNull: ['$artistName', '' ] } }, '$$k' ] }
+            ] } } },
+            { $project: { _id: 1, genres: 1, normalizedGenres: 1 } }
+          ],
+          as: 'ag'
+        }
+      },
+      { $addFields: { agdoc: { $arrayElemAt: ['$ag', 0] } } },
+      { $addFields: {
+          missing: { $and: [
+            { $lte: [ { $size: { $ifNull: ['$agdoc.genres', []] } }, 0 ] },
+            { $lte: [ { $size: { $ifNull: ['$agdoc.normalizedGenres', []] } }, 0 ] }
+          ] }
+        }
+      },
+      { $group: {
+          _id: '$_id.source',
+          uniqueArtists: { $sum: 1 },
+          missingNoGenres: { $sum: { $cond: ['$missing', 1, 0] } }
+        }
+      },
+      { $project: {
+          _id: 0,
+          source: '$_id',
+          uniqueArtists: 1,
+          missingNoGenres: 1,
+          pctMissing: {
+            $cond: [
+              { $gt: ['$uniqueArtists', 0] },
+              { $round: [ { $multiply: [ { $divide: ['$missingNoGenres', '$uniqueArtists'] }, 100 ] }, 0 ] },
+              0
+            ]
+          }
+        }
+      },
+      { $sort: { missingNoGenres: -1 } }
+    ];
+    const artistCoverageResults = await eventsCol.aggregate(artistCoveragePipeline).toArray();
+    const artistTotals = artistCoverageResults.reduce((a, r) => {
+      a.uniqueArtists += r.uniqueArtists;
+      a.missingNoGenres += r.missingNoGenres;
+      return a;
+    }, { uniqueArtists: 0, missingNoGenres: 0 });
+    const artistGenresCoverage = {
+      scope: 'upcoming-events',
+      summary: {
+        uniqueArtists: artistTotals.uniqueArtists,
+        missingNoGenres: artistTotals.missingNoGenres,
+        pctMissing: artistTotals.uniqueArtists ? Math.round((artistTotals.missingNoGenres / artistTotals.uniqueArtists) * 100) : 0
+      },
+      bySource: artistCoverageResults.map(r => ({ ...r, source: normalizeSourceName(r.source) }))
+    };
+
     // Rate-limit diagnostics from cityRequests
     const rateRegex = /429|rate limit|Too Many Requests/i;
     const since60 = new Date(Date.now() - 60*60*1000);
@@ -323,7 +408,8 @@ function upcomingMatchExpr(now) {
       rateLimit,
       workers: sourceWorkers,
       citySummary,
-      gapKpis
+      gapKpis,
+      artistGenresCoverage
     };
 
     console.log(JSON.stringify(out, null, 2));

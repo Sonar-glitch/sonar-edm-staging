@@ -12,7 +12,8 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { MongoClient, ObjectId } = require('mongodb');
-const fetch = require('node-fetch');
+// Use Node 18+/20+ global fetch if available, otherwise fallback to node-fetch dynamically
+const fetch = global.fetch ? global.fetch.bind(global) : (...args) => import('node-fetch').then(({ default: f }) => f(...args));
 const cheerio = require('cheerio');
 
 const args = process.argv.slice(2);
@@ -101,13 +102,22 @@ async function fetchEveryNoise(artist) {
     }
 
     if (backfill && normalizedGenres.length) {
-      const cursor = events.find({
-        $or: [
-          { 'artists.name': new RegExp(artistName, 'i') },
-          { 'artistList': { $elemMatch: { $regex: new RegExp(artistName, 'i') } } }
-        ],
-        $or: [ { normalizedGenres: { $exists: false } }, { normalizedGenres: { $size: 0 } } ]
-      }, { projection: { _id:1, name:1, normalizedGenres:1 } });
+          const cursor = events.find({
+            $and: [
+              {
+                $or: [
+                  { 'artists.name': new RegExp(artistName, 'i') },
+                  { 'artistList': { $elemMatch: { $regex: new RegExp(artistName, 'i') } } }
+                ]
+              },
+              {
+                $or: [
+                  { normalizedGenres: { $exists: false } },
+                  { normalizedGenres: { $size: 0 } }
+                ]
+              }
+            ]
+          }, { projection: { _id: 1, name: 1, normalizedGenres: 1 } });
       let n=0;
       while (await cursor.hasNext()) {
         const e = await cursor.next();

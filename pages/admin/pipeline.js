@@ -58,6 +58,9 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
 
   return (
     <div className="mt-2 p-2 rounded" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+      <div className="text-[11px] mb-2" style={{color:'#8B93A6'}}>
+        Diagnostic only: not personalized. Stored = DB fields, Derived = current ingest classification, What‑If = local overrides.
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
         <input value={artists} onChange={e=>setArtists(e.target.value)} placeholder="Artists (comma-separated)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
         <input value={genres} onChange={e=>setGenres(e.target.value)} placeholder="Genres (comma-separated)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
@@ -73,12 +76,11 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
         <div className="mt-2 overflow-auto">
           <table className="text-xs" style={{width:'100%',color:'#C9D1D9'}}>
             <thead>
-              <tr style={{color:'#9CA3AF'}}><th align="left">Aspect</th><th align="left">Stored (QA)</th><th align="left">Feed (Derived)</th><th align="left">What‑If (Overrides)</th><th align="left">Delta (What‑If − Feed)</th></tr>
+              <tr style={{color:'#9CA3AF'}}><th align="left">Aspect</th><th align="left">Stored (DB)</th><th align="left">Derived (Feed)</th><th align="left">What‑If (Overrides)</th></tr>
             </thead>
             <tbody>
-              <tr><td>Score</td><td>{res.results[0].stored.score}</td><td>{res.results[0].feed.score}</td><td>{res.results[0].whatIf.score}</td><td>{res.results[0].whatIf.score - res.results[0].feed.score}</td></tr>
-              <tr><td>Genres</td><td>{(res.results[0].stored.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].feed.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].whatIf.normalizedGenres||[]).join(', ')||'—'}</td><td>—</td></tr>
-              <tr><td>Artists</td><td>{(res.results[0].stored.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].feed.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].whatIf.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>—</td></tr>
+              <tr><td>Genres</td><td>{(res.results[0].stored.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].feed.normalizedGenres||[]).join(', ')||'—'}</td><td>{(res.results[0].whatIf.normalizedGenres||[]).join(', ')||'—'}</td></tr>
+              <tr><td>Artists</td><td>{(res.results[0].stored.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].feed.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].whatIf.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td></tr>
             </tbody>
           </table>
           <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdowns</summary>
