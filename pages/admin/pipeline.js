@@ -198,9 +198,11 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
         const tg = Array.isArray(j?.genreProfile?.topGenres)
           ? j.genreProfile.topGenres.slice(0,5).map(g => g.genre || g.name || g)
           : [];
-        const ta = Array.isArray(j?.artistProfile)
-          ? j.artistProfile.slice(0,5).map(a => a?.name || a)
-          : [];
+        const ta = Array.isArray(j?.weightedArtists) && j.weightedArtists.length
+          ? j.weightedArtists.slice(0,5).map(a => a?.name || a)
+          : (Array.isArray(j?.artistProfile)
+            ? j.artistProfile.slice(0,5).map(a => a?.name || a)
+            : []);
         const ap = (j && j.soundCharacteristics) ? j.soundCharacteristics : null;
         if (useDefaults) {
           if (tg.length) setUserGenres(tg);

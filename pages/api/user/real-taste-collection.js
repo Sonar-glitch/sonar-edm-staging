@@ -135,15 +135,18 @@ async function fetchSpotifyData(accessToken) {
 
   try {
     // Fetch user's top artists, tracks, and recent play history
-    const [topArtistsResponse, topTracksResponse, recentTracksResponse] = await Promise.all([
+    const [topArtistsResponse, topTracksResponse, recentTracksResponse, savedTracksResponse] = await Promise.all([
       fetch(`${baseUrl}/me/top/artists?limit=50&time_range=medium_term`, { headers }),
       fetch(`${baseUrl}/me/top/tracks?limit=50&time_range=medium_term`, { headers }),
-      fetch(`${baseUrl}/me/player/recently-played?limit=50`, { headers })
+      fetch(`${baseUrl}/me/player/recently-played?limit=50`, { headers }),
+      // Saved (liked) tracks to infer explicit likes and recency
+      fetch(`${baseUrl}/me/tracks?limit=50`, { headers })
     ]);
 
     const topArtists = topArtistsResponse.ok ? await topArtistsResponse.json() : null;
     const topTracks = topTracksResponse.ok ? await topTracksResponse.json() : null;
     const recentTracks = recentTracksResponse.ok ? await recentTracksResponse.json() : null;
+    const savedTracks = savedTracksResponse.ok ? await savedTracksResponse.json() : null;
 
     // Get audio features for top tracks
     let audioFeatures = null;
@@ -157,6 +160,7 @@ async function fetchSpotifyData(accessToken) {
       topArtists,
       topTracks,
       recentTracks,
+      savedTracks,
       audioFeatures,
       confidence: calculateConfidence({ topArtists, topTracks, recentTracks, audioFeatures })
     };
@@ -164,6 +168,81 @@ async function fetchSpotifyData(accessToken) {
     console.error('Spotify API Error:', error);
     return null;
   }
+}
+
+// Compute weighted artist preferences from multiple signals
+function computeWeightedArtists(spotifyData) {
+  try {
+    const map = new Map();
+    const add = (id, name, w, src) => {
+      if (!id || !name || !isFinite(w) || w <= 0) return;
+      const prev = map.get(id) || { id, name, weight: 0, sources: {} };
+      prev.weight += w;
+      prev.sources[src] = (prev.sources[src] || 0) + w;
+      map.set(id, prev);
+    };
+    const now = Date.now();
+    // Top Artists rank weight
+    const ta = spotifyData?.topArtists?.items || [];
+    const Lta = Math.max(ta.length, 1);
+    ta.forEach((a, idx) => {
+      const base = (Lta - idx) / Lta; // 1..small
+      const popularityFactor = Math.max(0.5, (a?.popularity || 50) / 100);
+      add(a.id, a.name, base * popularityFactor * 1.0, 'top_artists');
+    });
+    // Top Tracks rank weight distributed to their artists
+    const tt = spotifyData?.topTracks?.items || [];
+    const Ltt = Math.max(tt.length, 1);
+    tt.forEach((t, idx) => {
+      const base = (Ltt - idx) / Ltt; // proxy for listens
+      const artists = t?.artists || [];
+      const share = base * 0.8 / Math.max(artists.length || 1, 1);
+      artists.forEach(ar => add(ar.id, ar.name, share, 'top_tracks'));
+    });
+    // Recent plays with 7-day half-life
+    const rt = spotifyData?.recentTracks?.items || [];
+    const halfLifeMs = 7 * 24 * 60 * 60 * 1000;
+    rt.forEach(it => {
+      const playedAt = new Date(it.played_at || it.playedAt || it.added_at || it.addedAt || now).getTime();
+      const age = Math.max(0, now - playedAt);
+      const decay = Math.pow(0.5, age / halfLifeMs);
+      const artists = it?.track?.artists || it?.artists || [];
+      const share = (1.2 * decay) / Math.max(artists.length || 1, 1);
+      artists.forEach(ar => add(ar.id, ar.name, share, 'recent'));
+    });
+    // Saved (liked) tracks with 21-day half-life, stronger base
+    const st = spotifyData?.savedTracks?.items || [];
+    const likeHalfLife = 21 * 24 * 60 * 60 * 1000;
+    st.forEach(it => {
+      const addedAt = new Date(it.added_at || it.addedAt || now).getTime();
+      const age = Math.max(0, now - addedAt);
+      const decay = Math.pow(0.5, age / likeHalfLife);
+      const artists = it?.track?.artists || [];
+      const share = (1.5 * decay) / Math.max(artists.length || 1, 1);
+      artists.forEach(ar => add(ar.id, ar.name, share, 'liked'));
+    });
+    // To array, normalize to 0..1 by max
+    const arr = Array.from(map.values());
+    arr.sort((a,b)=> b.weight - a.weight);
+    const maxW = arr[0]?.weight || 1;
+    return arr.map(x => ({ id: x.id, name: x.name, weight: +(x.weight / maxW).toFixed(4), sources: x.sources }));
+  } catch { return []; }
+}
+
+async function fetchRelatedArtistsForIds(accessToken, artistIds = [], limitPerSeed = 20) {
+  const baseUrl = 'https://api.spotify.com/v1';
+  const headers = { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
+  const out = new Map();
+  for (const id of artistIds) {
+    try {
+      const resp = await fetch(`${baseUrl}/artists/${id}/related-artists`, { headers });
+      if (!resp.ok) continue;
+      const j = await resp.json();
+      const list = (j?.artists || []).slice(0, limitPerSeed);
+      out.set(id, list);
+    } catch {}
+  }
+  return out; // Map seedId -> [related]
 }
 
 function calculateConfidence(data) {
@@ -391,7 +470,7 @@ export default async function handler(req, res) {
       );
     } catch {}
 
-    const userProfile = {
+  const userProfile = {
       email: session.user.email,
       name: session.user.name,
       image: session.user.image,
@@ -415,6 +494,7 @@ export default async function handler(req, res) {
         topArtistsCount: spotifyData.topArtists?.items?.length || 0,
         topTracksCount: spotifyData.topTracks?.items?.length || 0,
         recentTracksCount: spotifyData.recentTracks?.items?.length || 0,
+        savedTracksCount: spotifyData.savedTracks?.items?.length || 0,
         hasAudioFeatures: !!audioProfile,
         lastFetch: new Date()
       },
@@ -456,6 +536,30 @@ export default async function handler(req, res) {
     // Also store/update lightweight sound profile cache (pending dashboard consumption)
     try {
       const trackApprox = (spotifyData.topTracks?.items?.length) || 0;
+  // Build weighted artists and similar vectors
+  const weightedArtists = computeWeightedArtists(spotifyData).slice(0, 50);
+  let similarArtistVector = [];
+  try {
+    const topSeeds = weightedArtists.slice(0, 10).map(a => a.id);
+    const relMap = await fetchRelatedArtistsForIds(session.accessToken, topSeeds, 20);
+    const accum = new Map();
+    weightedArtists.slice(0, 10).forEach(seed => {
+      const related = relMap.get(seed.id) || [];
+      related.forEach(r => {
+        if (!r?.id || !r?.name) return;
+        const popularityFactor = Math.max(0.4, (r.popularity || 50) / 100);
+        const w = seed.weight * 0.5 * popularityFactor;
+        const prev = accum.get(r.id) || { id: r.id, name: r.name, weight: 0 };
+        prev.weight += w;
+        accum.set(r.id, prev);
+      });
+    });
+    const arr = Array.from(accum.values());
+    arr.sort((a,b)=> b.weight - a.weight);
+    const maxW = arr[0]?.weight || 1;
+    similarArtistVector = arr.slice(0, 100).map(x => ({ id: x.id, name: x.name, weight: +(x.weight / maxW).toFixed(4) }));
+  } catch {}
+
   await db.collection('user_sound_profiles').updateOne(
         { userId: session.user.id || session.user.email },
         { $set: {
@@ -470,8 +574,10 @@ export default async function handler(req, res) {
     soundCharacteristics: audioProfile ? { ...audioProfile, lastFetch: new Date() } : {},
             confidence: (spotifyData.confidence?.score || 0) / 100,
             sourceType: 'spotify_api_collection',
-            // Persist top artists to enable artist-driven matching/visualization downstream
-            topArtists: (spotifyData.topArtists?.items || []).slice(0, 20).map(a => ({ id: a.id, name: a.name, popularity: a.popularity }))
+            // Persist derived weighted artists and vectors
+            topArtists: (spotifyData.topArtists?.items || []).slice(0, 20).map(a => ({ id: a.id, name: a.name, popularity: a.popularity })),
+            weightedArtists,
+            similarArtistVector
           }
         },
         { upsert: true }

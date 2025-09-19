@@ -395,7 +395,7 @@ export default async function handler(req, res) {
         }
       } catch {}
 
-  const dashboardData = {
+      const dashboardData = {
         demoMode: aggregatedDemo,
         realDataReason,
         dataSources: dataSourcesAggregate,
@@ -417,7 +417,10 @@ export default async function handler(req, res) {
           tracksAnalyzed: derivedTracks || 0
         },
 
-        artistProfile,
+  artistProfile,
+  // New: derived preference features
+  weightedArtists: Array.isArray(cached.weightedArtists) ? cached.weightedArtists : [],
+  similarArtistVector: Array.isArray(cached.similarArtistVector) ? cached.similarArtistVector : [],
         topTracks,
 
         seasonalAnalysis: cached.seasonalProfile ? {
