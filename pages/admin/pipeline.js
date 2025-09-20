@@ -188,6 +188,23 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
   const [busy, setBusy] = React.useState(false);
   const [useDefaults, setUseDefaults] = React.useState(true);
 
+  const buildOverrides = React.useCallback(() => ({
+    userArtists: userArtists.length ? userArtists : undefined,
+    userGenres: userGenres.length ? userGenres : undefined,
+    userAudioProfile: (energy!==''||danceability!==''||valence!=='') ? {
+      energy: energy===''? undefined : Number(energy),
+      danceability: danceability===''? undefined : Number(danceability),
+      valence: valence===''? undefined : Number(valence)
+    } : undefined,
+    userVenueTypes: venueTypes ? venueTypes.split(',').map(s=>s.trim()).filter(Boolean) : undefined
+  }), [userArtists, userGenres, energy, danceability, valence, venueTypes]);
+
+  const persistOverrides = React.useCallback((ovr) => {
+    try {
+      localStorage.setItem('simulated-profile-overrides', JSON.stringify(ovr||{}));
+    } catch {}
+  }, []);
+
   React.useEffect(() => {
     let ac = new AbortController();
     const load = async () => {
@@ -212,6 +229,22 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
             if (typeof ap.danceability==='number') setDanceability(String(Math.round((ap.danceability > 1 ? ap.danceability : ap.danceability*100))));
             if (typeof ap.valence==='number') setValence(String(Math.round((ap.valence > 1 ? ap.valence : ap.valence*100))));
           }
+          // Auto-apply prefill so Match panel reflects user profile immediately
+          setTimeout(() => {
+            try {
+              const ovr = {
+                userArtists: (ta && ta.length) ? ta : undefined,
+                userGenres: (tg && tg.length) ? tg : undefined,
+                userAudioProfile: ap ? {
+                  energy: typeof ap.energy==='number' ? (ap.energy > 1 ? ap.energy : Math.round(ap.energy*100)) : undefined,
+                  danceability: typeof ap.danceability==='number' ? (ap.danceability > 1 ? ap.danceability : Math.round(ap.danceability*100)) : undefined,
+                  valence: typeof ap.valence==='number' ? (ap.valence > 1 ? ap.valence : Math.round(ap.valence*100)) : undefined
+                } : undefined
+              };
+              persistOverrides(ovr);
+              try { window.dispatchEvent(new CustomEvent('simulated-profile-updated', { detail: { at: Date.now() } })); } catch {}
+            } catch {}
+          }, 0);
         }
       } catch {}
     };
@@ -222,16 +255,8 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
   const run = async () => {
     setBusy(true); setRes(null);
     try {
-      const overrides = {
-        userArtists: userArtists.length ? userArtists : undefined,
-        userGenres: userGenres.length ? userGenres : undefined,
-        userAudioProfile: (energy!==''||danceability!==''||valence!=='') ? {
-          energy: energy===''? undefined : Number(energy),
-          danceability: danceability===''? undefined : Number(danceability),
-          valence: valence===''? undefined : Number(valence)
-        } : undefined,
-        userVenueTypes: venueTypes ? venueTypes.split(',').map(s=>s.trim()).filter(Boolean) : undefined
-      };
+      const overrides = buildOverrides();
+      persistOverrides(overrides);
       const q = new URLSearchParams();
       if (baseUrl) q.set('url', baseUrl);
       if (baseTitle) q.set('title', baseTitle);
@@ -276,7 +301,13 @@ function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
       if (baseUrl) q.set('url', baseUrl);
       if (baseTitle) q.set('title', baseTitle);
       if (baseCity) q.set('city', baseCity);
-      const r = await fetch(`/api/qa/compare?${q.toString()}`);
+      // If simulated overrides are present, POST them so scoring uses user profile
+      let overrides = null;
+      try { const raw = localStorage.getItem('simulated-profile-overrides'); overrides = raw ? JSON.parse(raw) : null; } catch {}
+      const hasOverrides = overrides && Object.values(overrides).some(v => (Array.isArray(v) ? v.length>0 : (v && typeof v==='object' ? Object.keys(v).length>0 : !!v)));
+      const r = hasOverrides
+        ? await fetch(`/api/qa/compare?${q.toString()}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(overrides) })
+        : await fetch(`/api/qa/compare?${q.toString()}`);
       const j = await r.json();
       setLast(j);
     } catch {}
