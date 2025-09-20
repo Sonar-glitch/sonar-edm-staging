@@ -200,18 +200,29 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
   };
 
   const extractLocationData = (place) => {
-    // Handle both direct lat/lng and geometry.location
-    const lat = place.geometry?.location?.lat || place.lat;
-    const lng = place.geometry?.location?.lng || place.lng;
-    
+    // Handle both direct lat/lng values and Google LatLng objects with lat()/lng() methods
+    let lat;
+    let lng;
+    try {
+      const loc = place?.geometry?.location;
+      if (loc) {
+        const rawLat = typeof loc.lat === 'function' ? loc.lat() : loc.lat;
+        const rawLng = typeof loc.lng === 'function' ? loc.lng() : loc.lng;
+        lat = Number(rawLat);
+        lng = Number(rawLng);
+      }
+    } catch {}
+    if (!Number.isFinite(lat)) lat = Number(place?.lat);
+    if (!Number.isFinite(lng)) lng = Number(place?.lng || place?.lon);
+
     const location = {
       placeId: place.place_id,
       name: place.name,
       formattedAddress: place.formatted_address,
       lat: lat,
       lon: lng,
-      latitude: lat, // Add this for compatibility with EnhancedEventList
-      longitude: lng // Add this for compatibility with EnhancedEventList
+      latitude: lat, // Compatibility with downstream code
+      longitude: lng // Compatibility with downstream code
     };
 
     // Extract city, state, and country from address components
