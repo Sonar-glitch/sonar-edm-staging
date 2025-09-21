@@ -347,7 +347,14 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
-      handleCancelSearch();
+      setIsEditing(false);
+      setSuggestions([]);
+      try { e.currentTarget?.blur?.(); } catch {}
+    } else if (e.key === 'Enter') {
+      if (suggestions && suggestions.length > 0) {
+        // Pick the first suggestion for fast selection
+        handleSuggestionClick(suggestions[0]);
+      }
     }
   };
 
