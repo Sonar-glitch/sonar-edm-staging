@@ -465,7 +465,9 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
                 placeholder="Search for a city..."
                 style={{
                   width: '100%',
-                  padding: '0.5rem',
+                  padding: compact ? '6px 10px' : '0.5rem',
+                  height: compact ? 28 : undefined,
+                  lineHeight: compact ? '16px' : undefined,
                   background: 'rgba(17, 24, 39, 0.8)', // Dark glassmorphic input
                   border: '1px solid rgba(0, 255, 255, 0.3)', // Cyan border
                   borderRadius: '4px',

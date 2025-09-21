@@ -204,33 +204,34 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, onData
     })();
   }, []);
 
-  // Fetch events
+  // Fetch events (avoid unstable callback dependencies to prevent loops)
   useEffect(() => {
     if (!location) return;
     (async () => {
-      const qs = new URLSearchParams({ 
-        lat: String(location.lat || location.latitude || 43.6532), 
-        lon: String(location.lon || location.longitude || -79.3832), 
-        city: location.city || 'Toronto', 
-        radius: '50', 
+      const qs = new URLSearchParams({
+        lat: String(location.lat || location.latitude || 43.6532),
+        lon: String(location.lon || location.longitude || -79.3832),
+        city: location.city || 'Toronto',
+        radius: '50',
         // edmOnly=false turns off EDM gating by sending edmFocus=false
-        edmFocus: filters.edmOnly ? 'true' : 'false', 
-        enhance: 'false', 
-        background: 'true' 
+        edmFocus: filters.edmOnly ? 'true' : 'false',
+        enhance: 'false',
+        background: 'true',
+        vibeMatch: String(Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0))
       });
       const url = `/api/events/enhanced?${qs.toString()}`;
-      try { 
-        const r = await fetch(url); 
-        if (r.ok) { 
-          const j = await r.json(); 
-          setEvents(Array.isArray(j.events) ? j.events : []); 
-          onDataSourceUpdate?.({ isReal: true });
-          onLocationResolved?.(location);
-          onDebugUpdate?.(j);
-        } 
+      try {
+        const r = await fetch(url);
+        if (r.ok) {
+          const j = await r.json();
+          setEvents(Array.isArray(j.events) ? j.events : []);
+          if (typeof onDataSourceUpdate === 'function') onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: Array.isArray(j.events) ? j.events.length : 0, location: location?.city || 'Unknown', vibeMatchFilter: Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0) });
+          if (typeof onLocationResolved === 'function') onLocationResolved(location);
+          if (typeof onDebugUpdate === 'function') onDebugUpdate(j);
+        }
       } catch {}
     })();
-  }, [location, filters.edmOnly, onDataSourceUpdate, onLocationResolved, onDebugUpdate]);
+  }, [location, filters.edmOnly, vibeMatch]);
 
   // Derived filters
   const filtered = useMemo(() => {
