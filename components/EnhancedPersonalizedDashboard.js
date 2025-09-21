@@ -277,17 +277,30 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, onData
 
   return (
     <div>
-      <Section title='Must See'>
+      <Section title='Must See' defaultOpen>
         {mustSee.map(ev => (
           <EventCard key={String(ev._id||ev.id)} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
 
-      <Section title='Tomorrow'>
+      <Section title='Tomorrow' defaultOpen>
         {tomorrow.map(ev => (
           <EventCard key={`t-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
+
+      {mustSee.length === 0 && tomorrow.length === 0 && (
+        <div style={{
+          marginTop: 12,
+          padding: '12px 16px',
+          borderRadius: 8,
+          border: '1px solid rgba(0,255,255,0.15)',
+          background: 'rgba(21,21,31,0.6)',
+          color: '#AFAFAF'
+        }}>
+          No events match your current vibe in {location?.city ? `${location.city}${location?.state || location?.region ? ', ' + (location.state || location.region) : ''}` : 'this city'}. Try lowering the vibe threshold or choose another city from the search box.
+        </div>
+      )}
     </div>
   );
 }

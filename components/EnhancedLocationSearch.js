@@ -14,8 +14,8 @@ import React, { useState, useEffect, useRef } from 'react';
  * Updated to use non-deprecated Google Geocoding API
  */
 export default function EnhancedLocationSearch({ selectedLocation, onLocationSelect, compact = false }) {
-  const [isSearchMode, setIsSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -66,19 +66,20 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
     'PE': 'Peru'
   };
 
-  // Focus input when entering search mode
+  // Focus input on mount for better UX in compact mode
   useEffect(() => {
-    if (isSearchMode && inputRef.current) {
-      inputRef.current.focus();
+    if (inputRef.current && compact) {
+      // delay to ensure layout is ready
+      setTimeout(() => inputRef.current?.blur(), 0);
     }
-  }, [isSearchMode]);
+  }, [compact]);
 
   // Mirror prop changes into display when not actively searching
   useEffect(() => {
-    if (!isSearchMode) {
+    if (!isEditing) {
       setDisplayLocation(selectedLocation);
     }
-  }, [selectedLocation, isSearchMode]);
+  }, [selectedLocation, isEditing]);
 
   // Debounced search function
   useEffect(() => {
@@ -251,9 +252,8 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
   const handleLocationSelect = async (locationData) => {
     // Update the display location immediately
     setDisplayLocation(locationData);
-    
-    // Update the display
-    setIsSearchMode(false);
+    // Reset editing state
+    setIsEditing(false);
     setSearchQuery('');
     setSuggestions([]);
     setError(null);
@@ -337,17 +337,7 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
     handleLocationSelect(locationData);
   };
 
-  const handleChangeClick = () => {
-    setIsSearchMode(true);
-    setError(null);
-  };
-
-  const handleCancelSearch = () => {
-    setIsSearchMode(false);
-    setSearchQuery('');
-    setSuggestions([]);
-    setError(null);
-  };
+  // Remove explicit change/cancel; single input UX
 
   const handleInputChange = (e) => {
     const value = e.target.value;
@@ -412,200 +402,111 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
 
   return (
     <div style={containerStyle}>
-      {!isSearchMode ? (
-        // Display Mode - Shows current location
-        <div style={{ width: '100%' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-              <span style={{ color: '#00CFFF' }}>📍</span> {/* Cyan interactive highlight */}
-              <span style={{ color: '#DADADA', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {formatLocationDisplay(currentLocation)}
-              </span>
-            </div>
-            <button 
-              onClick={handleChangeClick}
-              style={{
-                background: 'linear-gradient(90deg, #00CFFF, #FF00CC)', // TIKO gradient
-                border: 'none',
-                padding: compact ? '6px 10px' : '0.25rem 0.5rem',
-                height: compact ? 28 : undefined,
-                borderRadius: compact ? 999 : 4,
-                color: '#000000', // Black text for gradient buttons
-                fontSize: '0.8rem',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-                boxShadow: '0 2px 8px rgba(255, 0, 204, 0.3)'
-              }}
-              onMouseEnter={(e) => {
-                e.target.style.transform = 'translateY(-2px)';
-                e.target.style.boxShadow = '0 4px 12px rgba(255, 0, 204, 0.5)';
-              }}
-              onMouseLeave={(e) => {
-                e.target.style.transform = 'translateY(0)';
-                e.target.style.boxShadow = '0 2px 8px rgba(255, 0, 204, 0.3)';
-              }}
-            >
-              Change
-            </button>
-          </div>
-        </div>
-      ) : (
-        // Search Mode - Shows input field with suggestions
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-            <span style={{ color: '#00CFFF' }}>📍</span> {/* Cyan interactive highlight */}
-            <div style={{ flex: 1, position: 'relative' }}>
-              <input
-                ref={inputRef}
-                type="text"
-                value={searchQuery}
-                onChange={handleInputChange}
-                onKeyDown={handleKeyDown}
-                placeholder="Search for a city..."
-                style={{
-                  width: '100%',
-                  padding: compact ? '6px 10px' : '0.5rem',
-                  height: compact ? 28 : undefined,
-                  lineHeight: compact ? '16px' : undefined,
-                  background: 'rgba(17, 24, 39, 0.8)', // Dark glassmorphic input
-                  border: '1px solid rgba(0, 255, 255, 0.3)', // Cyan border
-                  borderRadius: '4px',
-                  color: '#DADADA', // Primary text
-                  fontSize: '0.9rem',
-                  outline: 'none',
-                  backdropFilter: 'blur(10px)',
-                  transition: 'border-color 0.2s ease'
-                }}
-                onFocus={(e) => {
-                  e.target.style.borderColor = 'rgba(0, 207, 255, 0.6)';
-                  e.target.style.boxShadow = '0 0 0 2px rgba(0, 207, 255, 0.2)';
-                }}
-                onBlur={(e) => {
-                  e.target.style.borderColor = 'rgba(0, 255, 255, 0.3)';
-                  e.target.style.boxShadow = 'none';
-                }}
-              />
-              
-              {/* Suggestions Dropdown */}
-              {(suggestions.length > 0 || isLoading || error) && (
-                <div style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  background: 'rgba(21, 21, 31, 0.95)', // Enhanced glassmorphic background
-                  backdropFilter: 'blur(20px)',
-                  border: '1px solid rgba(0, 255, 255, 0.2)', // Cyan border
-                  borderTop: 'none',
-                  borderRadius: '0 0 4px 4px',
-                  maxHeight: '200px',
-                  overflowY: 'auto',
-                  zIndex: 9999,
-                  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 255, 255, 0.1)'
-                }}>
-                  
-                  {isLoading && (
-                    <div style={{
-                      padding: '0.5rem',
-                      color: '#999999', // Secondary text
-                      fontSize: '0.9rem'
-                    }}>
-                      Searching...
-                    </div>
-                  )}
-                  
-                  {error && (
-                    <div style={{
-                      padding: '0.5rem',
-                      color: '#ff6b6b',
-                      fontSize: '0.9rem'
-                    }}>
-                      {error?.message || error?.toString() || 'An unknown error occurred'}
-                    </div>
-                  )}
-                  
-                  {suggestions.map((suggestion, index) => {
-                    const suggestionKey = suggestion.place_id || `suggestion-${index}`;
-                    const isInHouse = suggestion.source === 'inhouse';
-                    return (
-                      <div
-                        key={suggestionKey}
-                        onClick={() => handleSuggestionClick(suggestion)}
-                        style={{
-                          padding: '0.75rem',
-                          cursor: 'pointer',
-                          borderBottom: index < suggestions.length - 1 ? '1px solid rgba(0, 255, 255, 0.1)' : 'none',
-                          fontSize: '0.9rem',
-                          color: '#DADADA', // Primary text
-                          backgroundColor: 'transparent',
-                          transition: 'all 0.2s ease',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}
-                        onMouseEnter={(e) => {
-                          e.target.style.background = 'rgba(0, 207, 255, 0.1)'; // Cyan hover
-                          e.target.style.transform = 'translateY(-1px)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.target.style.background = 'transparent';
-                          e.target.style.transform = 'translateY(0)';
-                        }}
-                      >
-                        <span style={{ 
-                          color: '#DADADA',
-                          display: 'block',
-                          width: '100%'
-                        }}>
-                          {suggestion.formatted_address || suggestion.name || 'Unknown Location'}
-                        </span>
-                        {isInHouse && (
-                          <span style={{
-                            fontSize: '0.7rem',
-                            color: '#00CFFF', // Cyan for TIKO brand
-                            fontWeight: 'bold',
-                            marginLeft: '0.5rem'
-                          }}>
-                            ⚡ TIKO
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
+      <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <span style={{ color: '#00CFFF' }}>📍</span>
+        <div style={{ flex: 1, position: 'relative' }}>
+          <input
+            ref={inputRef}
+            type="text"
+            value={isEditing ? searchQuery : formatLocationDisplay(currentLocation)}
+            onChange={(e) => { setIsEditing(true); handleInputChange(e); }}
+            onKeyDown={handleKeyDown}
+            placeholder="Search for a city..."
+            style={{
+              width: '100%',
+              padding: compact ? '10px 12px' : '0.5rem',
+              height: compact ? 40 : undefined,
+              lineHeight: compact ? '20px' : undefined,
+              background: 'rgba(17, 24, 39, 0.8)',
+              border: '1px solid rgba(0, 255, 255, 0.3)',
+              borderRadius: '999px',
+              color: '#DADADA',
+              fontSize: '0.9rem',
+              outline: 'none',
+              backdropFilter: 'blur(10px)',
+              transition: 'border-color 0.2s ease'
+            }}
+            onFocus={(e) => {
+              setIsEditing(true);
+              e.target.style.borderColor = 'rgba(0, 207, 255, 0.6)';
+              e.target.style.boxShadow = '0 0 0 2px rgba(0, 207, 255, 0.2)';
+              // When focusing and no manual typing yet, clear to let user type
+              if (!searchQuery) setSearchQuery('');
+            }}
+            onBlur={(e) => {
+              e.target.style.borderColor = 'rgba(0, 255, 255, 0.3)';
+              e.target.style.boxShadow = 'none';
+              // slight delay to allow click on suggestion
+              setTimeout(() => { setIsEditing(false); setSuggestions([]); }, 150);
+            }}
+          />
+          {(suggestions.length > 0 || isLoading || error) && (
+            <div style={{
+              position: 'absolute',
+              top: '100%',
+              left: 0,
+              right: 0,
+              background: 'rgba(21, 21, 31, 0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(0, 255, 255, 0.2)',
+              borderTop: 'none',
+              borderRadius: '0 0 8px 8px',
+              maxHeight: '220px',
+              overflowY: 'auto',
+              zIndex: 9999,
+              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 255, 255, 0.1)'
+            }}>
+              {isLoading && (
+                <div style={{ padding: '0.5rem', color: '#999999', fontSize: '0.9rem' }}>Searching...</div>
+              )}
+              {error && (
+                <div style={{ padding: '0.5rem', color: '#ff6b6b', fontSize: '0.9rem' }}>
+                  {error?.message || error?.toString() || 'An unknown error occurred'}
                 </div>
               )}
+              {suggestions.map((suggestion, index) => {
+                const suggestionKey = suggestion.place_id || `suggestion-${index}`;
+                const isInHouse = suggestion.source === 'inhouse';
+                return (
+                  <div
+                    key={suggestionKey}
+                    onClick={() => handleSuggestionClick(suggestion)}
+                    style={{
+                      padding: '0.75rem',
+                      cursor: 'pointer',
+                      borderBottom: index < suggestions.length - 1 ? '1px solid rgba(0, 255, 255, 0.1)' : 'none',
+                      fontSize: '0.9rem',
+                      color: '#DADADA',
+                      backgroundColor: 'transparent',
+                      transition: 'all 0.2s ease',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'rgba(0, 207, 255, 0.1)';
+                      e.currentTarget.style.transform = 'translateY(-1px)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'transparent';
+                      e.currentTarget.style.transform = 'translateY(0)';
+                    }}
+                  >
+                    <span style={{ color: '#DADADA', display: 'block', width: '100%' }}>
+                      {suggestion.formatted_address || suggestion.name || 'Unknown Location'}
+                    </span>
+                    {isInHouse && (
+                      <span style={{ fontSize: '0.7rem', color: '#00CFFF', fontWeight: 'bold', marginLeft: '0.5rem' }}>
+                        ⚡ TIKO
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            <button 
-              onClick={handleCancelSearch}
-              style={{
-                background: 'rgba(102, 102, 102, 0.8)', // Glassmorphic gray
-                backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                padding: '0.25rem 0.5rem',
-                borderRadius: '4px',
-                color: '#DADADA',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease'
-              }}
-              onMouseEnter={(e) => {
-                e.target.style.background = 'rgba(102, 102, 102, 1)';
-                e.target.style.transform = 'translateY(-1px)';
-              }}
-              onMouseLeave={(e) => {
-                e.target.style.background = 'rgba(102, 102, 102, 0.8)';
-                e.target.style.transform = 'translateY(0)';
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-          <div style={{ fontSize: '0.8rem', color: '#999999' }}> {/* Secondary text */}
-            Start typing to search for cities worldwide
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
