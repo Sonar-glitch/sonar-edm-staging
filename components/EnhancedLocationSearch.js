@@ -339,6 +339,14 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
             }}
             onFocus={() => setIsEditing(true)}
             onBlur={() => setTimeout(() => {
+              try {
+                // If user typed but didn't explicitly select, auto-pick the top suggestion.
+                // This avoids the Toronto fallback persisting when hitting Refresh or clicking away.
+                if (isEditing && searchQuery && searchQuery.length >= 2 && suggestions && suggestions.length > 0) {
+                  handleSuggestionClick(suggestions[0]);
+                  return; // handleSuggestionClick will close the menu and update parent
+                }
+              } catch (e) { /* no-op */ }
               setIsEditing(false);
               setSuggestions([]);
               setError(null);
