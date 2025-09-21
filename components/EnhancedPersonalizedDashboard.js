@@ -190,7 +190,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
   );
 }
 
-function MobileEventSections({ userProfile, location, vibeMatch, filters, onDataSourceUpdate, onLocationResolved, onDebugUpdate }) {
+function MobileEventSections({ userProfile, location, vibeMatch, filters, refreshTick = 0, onDataSourceUpdate, onLocationResolved, onDebugUpdate }) {
   const [events, setEvents] = useState([]);
   const [savedIds, setSavedIds] = useState(new Set());
 
@@ -231,7 +231,7 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, onData
         }
       } catch {}
     })();
-  }, [location, filters.edmOnly, vibeMatch]);
+  }, [location, filters.edmOnly, vibeMatch, refreshTick]);
 
   // Derived filters
   const filtered = useMemo(() => {
@@ -365,6 +365,8 @@ export default function EnhancedPersonalizedDashboard() {
   const [filtersExpanded, setFiltersExpanded] = useState(true);
   // Collapsible user submission panel
   const [submitOpen, setSubmitOpen] = useState(false);
+  // Manual refresh trigger (re-fetch using current filters/location)
+  const [refreshTick, setRefreshTick] = useState(0);
 
   // URL flags: allow forcing UI states without code changes
   useEffect(() => {
@@ -1626,8 +1628,8 @@ export default function EnhancedPersonalizedDashboard() {
                       </div>
                       <button
                         type="button"
-                        onClick={requestBrowserLocation}
-                        title="Use your current location"
+                        onClick={() => setRefreshTick((t) => t + 1)}
+                        title="Refresh events"
                         style={{
                           background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
                           border: '1px solid transparent',
@@ -1729,6 +1731,7 @@ export default function EnhancedPersonalizedDashboard() {
                     location={eventFilters.location || userLocation}
                     vibeMatch={eventFilters.vibeMatch}
                     filters={eventFilters}
+                    refreshTick={refreshTick}
                     onDataSourceUpdate={(dataSource) => {
                       setDataSources(prev => ({
                         ...prev,
