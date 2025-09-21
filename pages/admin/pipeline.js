@@ -1113,7 +1113,7 @@ export default function PipelineHealth() {
             <details>
               <summary className="text-xl mb-2 cursor-pointer" style={{color:'#DADADA'}}>Global Admin Actions (advanced)</summary>
             <div className="mt-2 text-xs" style={{color:'#8B93A6'}}>Use source/city actions above first. These are global tools.</div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 disabled={busy}
                 onClick={async ()=>{
@@ -1336,6 +1336,134 @@ export default function PipelineHealth() {
                 {busy ? 'Running…' : 'Backfill EDMtrain Genres (Overwrite 5k)'}
               </button>
               {actionMsg && <div className="text-xs" style={{color:'#9CA3AF'}}>{actionMsg}</div>}
+            </div>
+            {/* New grouped utilities */}
+            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Seed Artist Genres */}
+              <div className="p-3 rounded-md" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="font-semibold mb-2" style={{color:'#E6E6E6'}}>Seed Artist Genres + Propagate</div>
+                <form onSubmit={async (e)=>{
+                  e.preventDefault(); if (busy) return; setBusy(true); setActionMsg('');
+                  try {
+                    const fd = new FormData(e.currentTarget);
+                    const artist = String(fd.get('artist')||'').trim();
+                    const genres = String(fd.get('genres')||'').split(',').map(s=>s.trim()).filter(Boolean);
+                    const overwrite = fd.get('overwrite') === 'on';
+                    const propagate = fd.get('propagate') !== 'off';
+                    if (!artist || !genres.length) throw new Error('artist and genres required');
+                    const r = await fetch('/api/admin/seed-artist-genres', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ artist, genres, overwrite, propagate, upcomingOnly: true }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Seed failed');
+                    setActionMsg(`Seeded ${j.artist} • genres ${j.genres.join(', ')} • events updated ${j.eventsUpdated||0}`);
+                    e.currentTarget.reset();
+                    await loadData();
+                  } catch (err) {
+                    setActionMsg(`Error: ${err.message}`);
+                  } finally { setBusy(false); }
+                }}>
+                  <div className="grid grid-cols-1 gap-2">
+                    <input name="artist" placeholder="Artist name (e.g., POPOF)" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <input name="genres" placeholder="Genres (comma-separated)" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <div className="flex items-center gap-4 text-xs" style={{color:'#9CA3AF'}}>
+                      <label className="inline-flex items-center gap-1"><input type="checkbox" name="overwrite" /> overwrite</label>
+                      <label className="inline-flex items-center gap-1"><input type="checkbox" name="propagate" defaultChecked /> propagate to upcoming</label>
+                    </div>
+                    <div>
+                      <button type="submit" disabled={busy} className="px-3 py-1 rounded text-sm" style={{background:'#122035',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Running…' : 'Seed + Propagate'}</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+
+              {/* Backfill EveryNoise */}
+              <div className="p-3 rounded-md" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="font-semibold mb-2" style={{color:'#E6E6E6'}}>Backfill Artist Genres (EveryNoise)</div>
+                <form onSubmit={async (e)=>{
+                  e.preventDefault(); if (busy) return; setBusy(true); setActionMsg('');
+                  try {
+                    const fd = new FormData(e.currentTarget);
+                    const artist = String(fd.get('en_artist')||'').trim();
+                    const limit = Number(fd.get('en_limit')||'300');
+                    const overwrite = fd.get('en_overwrite') === 'on';
+                    const body = { limit, overwrite };
+                    if (artist) body.artist = artist;
+                    const r = await fetch('/api/admin/backfill-artist-genres-everynoise', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Backfill EN failed');
+                    setActionMsg(`EN backfill • processed ${j.processed}, created ${j.created}, updated ${j.updated}, skipped ${j.skipped}`);
+                    await loadData();
+                  } catch (err) { setActionMsg(`Error: ${err.message}`); } finally { setBusy(false); }
+                }}>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input name="en_artist" placeholder="Target artist (optional)" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <input name="en_limit" defaultValue="300" inputMode="numeric" placeholder="Limit" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <label className="inline-flex items-center gap-1 text-xs" style={{color:'#9CA3AF'}}><input type="checkbox" name="en_overwrite" /> overwrite</label>
+                  </div>
+                  <div className="mt-2">
+                    <button type="submit" disabled={busy} className="px-3 py-1 rounded text-sm" style={{background:'#122035',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Running…' : 'Run EN Backfill'}</button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Recompute Audio Profiles */}
+              <div className="p-3 rounded-md" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="font-semibold mb-2" style={{color:'#E6E6E6'}}>Recompute Audio From Genres</div>
+                <form onSubmit={async (e)=>{
+                  e.preventDefault(); if (busy) return; setBusy(true); setActionMsg('');
+                  try {
+                    const fd = new FormData(e.currentTarget);
+                    const limit = Number(fd.get('audio_limit')||'1000');
+                    const overwrite = fd.get('audio_overwrite') === 'on';
+                    const source = String(fd.get('audio_source')||'').trim();
+                    const body = { limit, overwrite };
+                    if (source) body.source = source;
+                    const r = await fetch('/api/admin/recompute-event-audio', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Recompute audio failed');
+                    setActionMsg(`Audio recompute • scanned ${j.scanned}, updated ${j.updated}`);
+                    await loadData();
+                  } catch (err) { setActionMsg(`Error: ${err.message}`); } finally { setBusy(false); }
+                }}>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input name="audio_limit" defaultValue="1000" inputMode="numeric" placeholder="Limit" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <input name="audio_source" placeholder="Source filter (optional)" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <label className="inline-flex items-center gap-1 text-xs" style={{color:'#9CA3AF'}}><input type="checkbox" name="audio_overwrite" /> overwrite</label>
+                  </div>
+                  <div className="mt-2">
+                    <button type="submit" disabled={busy} className="px-3 py-1 rounded text-sm" style={{background:'#122035',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Running…' : 'Recompute Audio'}</button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Apply Link Enrichment */}
+              <div className="p-3 rounded-md" style={{background:'#0f1420',border:'1px solid rgba(0,255,255,0.15)'}}>
+                <div className="font-semibold mb-2" style={{color:'#E6E6E6'}}>Apply Link Enrichment</div>
+                <form onSubmit={async (e)=>{
+                  e.preventDefault(); if (busy) return; setBusy(true); setActionMsg('');
+                  try {
+                    const fd = new FormData(e.currentTarget);
+                    const url = String(fd.get('link_url')||'').trim();
+                    const overwrite = fd.get('link_overwrite') === 'on';
+                    if (!url) throw new Error('URL required');
+                    const r = await fetch('/api/admin/apply-link-enrichment', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url, overwrite }) });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) throw new Error(j.error || 'Apply link failed');
+                    const add = j.applied?.genres?.length ? ` • genres ${j.applied.genres.join(', ')}` : '';
+                    setActionMsg(`Applied link enrichment • updated ${j.updated}${add}`);
+                    e.currentTarget.reset();
+                    await loadData();
+                  } catch (err) { setActionMsg(`Error: ${err.message}`); } finally { setBusy(false); }
+                }}>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input name="link_url" placeholder="Event URL" className="px-2 py-1 rounded text-sm" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
+                    <label className="inline-flex items-center gap-1 text-xs self-center" style={{color:'#9CA3AF'}}><input type="checkbox" name="link_overwrite" /> overwrite</label>
+                    <div className="self-center text-[11px]" style={{color:'#8B93A6'}}>Adds canonical URL, merges genres, recomputes baseline audio</div>
+                  </div>
+                  <div className="mt-2">
+                    <button type="submit" disabled={busy} className="px-3 py-1 rounded text-sm" style={{background:'#122035',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Running…' : 'Apply'}</button>
+                  </div>
+                </form>
+              </div>
             </div>
             </details>
           </section>
