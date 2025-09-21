@@ -90,7 +90,20 @@ export default async function handler(req, res) {
       { $project: {
           source: { $ifNull: ['$source','unknown'] },
           contributors: { $ifNull: ['$contributors', []] },
-          hasNG: { $gt: [ { $size: { $ifNull: ['$normalizedGenres', []] } }, 0 ] },
+          // Treat only specific genres as completion; generic catch-alls don't count
+          normalizedGenresRaw: { $ifNull: ['$normalizedGenres', []] },
+          hasNG: {
+            $gt: [
+              { $size: {
+                $filter: {
+                  input: { $ifNull: ['$normalizedGenres', []] },
+                  as: 'g',
+                  cond: { $not: { $in: [ { $toLower: '$$g' }, ['edm','electronic dance','dance/electronic','electronic'] ] } }
+                }
+              } },
+              0
+            ]
+          },
           hasAP: {
             $or: [
               { $gt: [ { $size: { $objectToArray: { $ifNull: ['$musicApiData.audioProfile', {}] } } }, 0 ] },
@@ -118,10 +131,14 @@ export default async function handler(req, res) {
               ] }
             ]
           },
-          enrichedEDM: { $anyElementTrue: { $map: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
+          enrichedEDM: { $anyElementTrue: { $map: { input: {
+            $filter: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', cond: { $not: { $in: [ { $toLower: '$$g' }, ['edm','electronic dance','dance/electronic','electronic'] ] } } }
+          }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
           isEDM: {
             $or: [
-              { $anyElementTrue: { $map: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
+              { $anyElementTrue: { $map: { input: {
+                $filter: { input: { $ifNull: ['$normalizedGenres', []] }, as: 'g', cond: { $not: { $in: [ { $toLower: '$$g' }, ['edm','electronic dance','dance/electronic','electronic'] ] } } }
+              }, as: 'g', in: { $regexMatch: { input: { $toString: '$$g' }, regex: new RegExp(edmRegexList.join('|'), 'i') } } } } },
               { $and: [
                 { $regexMatch: { input: { $toString: '$source' }, regex: /ticket\s*master|^tm$/i } },
                 // Only apply TM EDM fallback when there are no artists
@@ -191,7 +208,8 @@ export default async function handler(req, res) {
                 { $map: { input: { $ifNull: ['$artistList', []] }, as: 'n', in: { name: '$$n' } } }
               ]
             },
-            hasNG: { $gt: [ { $size: '$normalizedGenres' }, 0 ] },
+            // Specifics-only completion
+            hasNG: { $gt: [ { $size: { $filter: { input: '$normalizedGenres', as: 'g', cond: { $not: { $in: [ { $toLower: '$$g' }, ['edm','electronic dance','dance/electronic','electronic'] ] } } } } }, 0 ] },
             hasAP: {
               $or: [
                 { $gt: [ { $size: { $objectToArray: { $ifNull: ['$musicApiData.audioProfile', {}] } } }, 0 ] },

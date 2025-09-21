@@ -45,8 +45,9 @@ function deriveNormalizedGenres(ev) {
       const s = String(g || '').trim().toLowerCase();
       if (s && !seen.has(s)) { seen.add(s); out.push(s); }
     });
-    // Do not add umbrella 'edm' automatically; also strip any explicit 'edm' tag
-    return out.filter(g => g !== 'edm');
+    const isGeneric = (g) => ['edm','electronic dance','dance/electronic','electronic'].includes(String(g||'').toLowerCase());
+    const specifics = out.filter(g => !isGeneric(g));
+    return specifics.length > 0 ? specifics : out.filter(g => g !== 'edm');
   } catch { return []; }
 }
 
