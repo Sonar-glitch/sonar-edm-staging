@@ -102,10 +102,7 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
   );
 }
 
-                <div>
-                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Recent genre ups (7d)</div>
-                  <SuggestInput value={recentGenreUps} setValue={setRecentGenreUps} searchUrl="/api/search/genres" labelKey="genre" placeholder="Add recent genre (type to search)" />
-                </div>
+
 function Chip({ label, onRemove }){
   return (
     <span className="inline-flex items-center px-2 py-0.5 mr-1 mb-1 rounded text-[11px]" style={{background:'#122035',border:'1px solid rgba(0,255,255,0.2)',color:'#BBD0E8'}}>
@@ -284,6 +281,10 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
       </div>
       <ChipMulti value={userArtists} setValue={setUserArtists} placeholder="Add artist (type to search)" searchUrl="/api/search/artists" labelKey="name" />
       <ChipMulti value={userGenres} setValue={setUserGenres} placeholder="Add genre (type to search)" searchUrl="/api/search/genres" labelKey="name" />
+      <div>
+        <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Recent genre ups (7d)</div>
+        <ChipMulti value={recentGenreUps} setValue={setRecentGenreUps} placeholder="Add recent genre (type to search)" searchUrl="/api/search/genres" labelKey="name" />
+      </div>
       <div className="grid grid-cols-3 gap-2">
         <input value={energy} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setEnergy(v); }} placeholder="Energy (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
         <input value={danceability} onChange={e=>{ const v=e.target.value; if (v===''||/^\d{0,3}$/.test(v)) setDanceability(v); }} placeholder="Danceability (0-100)" className="px-2 py-1 rounded text-xs" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
@@ -292,7 +293,7 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
       <input value={venueTypes} onChange={e=>setVenueTypes(e.target.value)} placeholder="Preferred venue types (comma sep)" className="px-2 py-1 rounded text-xs w-full" style={{background:'#101522',color:'#E6E6E6',border:'1px solid rgba(0,255,255,0.2)'}} />
       <div className="flex items-center gap-2">
         <button onClick={run} disabled={busy} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#DADADA',border:'1px solid rgba(0,255,255,0.25)'}}>{busy ? 'Update Profile…' : 'Update Profile'}</button>
-        <button onClick={()=>{ setUserArtists([]); setUserGenres([]); setEnergy(''); setDanceability(''); setValence(''); setVenueTypes(''); }} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#9CA3AF',border:'1px solid rgba(0,255,255,0.15)'}}>Clear</button>
+  <button onClick={()=>{ setUserArtists([]); setUserGenres([]); setRecentGenreUps([]); setEnergy(''); setDanceability(''); setValence(''); setVenueTypes(''); }} className="px-3 py-1 rounded text-xs" style={{background:'#0f1420',color:'#9CA3AF',border:'1px solid rgba(0,255,255,0.15)'}}>Clear</button>
       </div>
       {res?.error && <div className="text-xs" style={{color:'#d39292'}}>{res.error}</div>}
     </div>
