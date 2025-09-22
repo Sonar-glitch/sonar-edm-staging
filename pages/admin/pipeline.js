@@ -310,13 +310,66 @@ function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
   const shown = Number(row?.match?.score ?? NaN);
   const sum = (Number.isFinite(base) ? base : 0) + (Number.isFinite(recency) ? recency : 0);
   const mismatch = Number.isFinite(shown) && Math.abs((sum) - shown) > 0.5;
+
+  // Derive correlated and unused elements for clarity
+  const eventGenres = Array.isArray(row?.event?.normalizedGenres) ? row.event.normalizedGenres : [];
+  const eventArtists = Array.isArray(row?.event?.artists) ? row.event.artists : [];
+  const eventArtistNames = eventArtists.map(a => (a && typeof a === 'object' ? (a.name || a.id || '') : String(a))).filter(Boolean);
+  const userGenres = Array.isArray(row?.user?.preferredGenres) ? row.user.preferredGenres : [];
+  const userTopArtists = Array.isArray(row?.user?.topArtists) ? row.user.topArtists : [];
+  const userArtistNames = userTopArtists.map(a => (a && typeof a === 'object' ? (a.name || a.id || '') : String(a))).filter(Boolean);
+  const userVenueTypes = Array.isArray(row?.user?.preferredVenueTypes) ? row.user.preferredVenueTypes : [];
+  const eventVenueType = row?.event?.classification?.venueType || null;
+
+  const norm = s => String(s||'').trim().toLowerCase();
+  const uniq = arr => Array.from(new Set(arr));
+
+  const matchedGenres = uniq(eventGenres).filter(g => userGenres.map(norm).includes(norm(g)));
+  const unmatchedUserGenres = uniq(userGenres).filter(g => !matchedGenres.map(norm).includes(norm(g)));
+
+  const matchedArtists = uniq(eventArtistNames).filter(nm => userArtistNames.map(norm).some(u => u === norm(nm) || norm(nm).includes(u) || u.includes(norm(nm))));
+  const unmatchedUserArtists = uniq(userArtistNames).filter(u => !matchedArtists.map(norm).some(m => m === norm(u) || norm(u).includes(m) || m.includes(norm(u))));
+
+  const venueMatched = eventVenueType && userVenueTypes.some(v => norm(v) === norm(eventVenueType));
+  const unmatchedUserVenueTypes = userVenueTypes.filter(v => !eventVenueType || norm(v) !== norm(eventVenueType));
+
+  const breakdown = Array.isArray(row?.match?.breakdown) ? row.match.breakdown : [];
+  const hardCap = row?.match?.hardCap;
+  const sortedBreakdown = breakdown.slice().sort((a,b)=> Math.abs(b?.[1]||0) - Math.abs(a?.[1]||0));
+
   return (
     <div className="text-[12px]" style={{color:'#9CA3AF'}}>
       <div>Match Score: {row.match?.score ?? '—'}</div>
       <div className="mt-1">Event Score: {row.match?.eventScore ?? '—'} • User Profile Score: {row.match?.userScore ?? '—'}</div>
       <div className="mt-1">Base Match: {Number.isFinite(base) ? base : '—'} • Recency Boost: {Number.isFinite(recency) ? recency : '—'} {mismatch ? (<span className="ml-1" style={{color:'#FFB800'}}>(sum {sum} ≠ shown {shown})</span>) : null}</div>
-      <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdown</summary>
-        {(row.match?.breakdown||[]).map((b,idx)=>(<div key={idx}>{b[0]}: {b[1]}</div>))}
+
+      <div className="mt-2 grid grid-cols-1 gap-1">
+        <div>
+          <div className="font-semibold" style={{color:'#E6E6E6'}}>Correlated</div>
+          <div className="mt-0.5">
+            Genres: {matchedGenres.length ? matchedGenres.join(', ') : '—'}
+          </div>
+          <div className="mt-0.5">
+            Artists: {matchedArtists.length ? matchedArtists.join(', ') : '—'}
+          </div>
+          <div className="mt-0.5">
+            Venue: {eventVenueType ? `${eventVenueType}${venueMatched ? ' (matched)' : ''}` : '—'}
+          </div>
+        </div>
+        <div className="mt-2">
+          <div className="font-semibold" style={{color:'#E6E6E6'}}>Unused (user)</div>
+          <div className="mt-0.5">Genres: {unmatchedUserGenres.length ? unmatchedUserGenres.join(', ') : '—'}</div>
+          <div className="mt-0.5">Artists: {unmatchedUserArtists.length ? unmatchedUserArtists.join(', ') : '—'}</div>
+          <div className="mt-0.5">Venue types: {unmatchedUserVenueTypes.length ? unmatchedUserVenueTypes.join(', ') : '—'}</div>
+        </div>
+      </div>
+
+      <details className="mt-2">
+        <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Contributing Factors</summary>
+        <div className="mt-1">
+          {sortedBreakdown.map((b,idx)=>(<div key={idx}>{b[0]}: {b[1]}</div>))}
+          {hardCap ? <div className="mt-1">Hard Cap: {hardCap}</div> : null}
+        </div>
       </details>
     </div>
   );
@@ -1488,35 +1541,6 @@ export default function PipelineHealth() {
                         </div>
                         <div className="text-xs" style={{color:'#8B93A6', minWidth:200}}>
                           <div>Classification: {summarizeClassification(r.classification)}</div>
-                          {Array.isArray(r.breakdown) && r.breakdown.slice(0,5).map((b,j)=>{
-                            const label = Array.isArray(b) ? b[0] : (b && b.label);
-                            const value = Array.isArray(b) ? b[1] : (b && b.value);
-                            if (!label && !value) return null;
-                            return (<div key={j}>{label || '—'}: {value ?? '—'}</div>);
-                          })}
-                          {Array.isArray(r.breakdown) && r.breakdown.length > 5 && (
-                            <details className="mt-2">
-                              <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdown (full)</summary>
-                              <div className="mt-1 text-[11px]" style={{color:'#9CA3AF'}}>
-                                {r.breakdown.map((b,j)=>{
-                                  const label = Array.isArray(b) ? b[0] : (b && b.label);
-                                  const value = Array.isArray(b) ? b[1] : (b && b.value);
-                                  if (!label && !value) return null;
-                                  return (<div key={j}>{label || '—'}: {value ?? '—'}</div>);
-                                })}
-                                {(() => { try {
-                                  const sum = r.breakdown.reduce((s, x) => s + (Array.isArray(x) ? (Number(x[1])||0) : (Number(x?.value)||0)), 0);
-                                  const mismatch = Number.isFinite(sum) && Number.isFinite(r.score) && sum !== r.score;
-                                  return (
-                                    <div className="mt-2">
-                                      <div>Sum: {Number.isFinite(sum) ? sum : '—'} • Shown score: {typeof r.score==='number'? r.score : '—'} {mismatch ? '(clamp/cap mismatch possible)' : ''}</div>
-                                      {r.hardCap ? <div>Hard Cap: {r.hardCap}</div> : null}
-                                    </div>
-                                  );
-                                } catch { return null; } })()}
-                              </div>
-                            </details>
-                          )}
                           {r.classification && (
                             <details className="mt-2">
                               <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Diagnostics</summary>
