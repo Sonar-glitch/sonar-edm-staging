@@ -570,7 +570,7 @@ export default async function handler(req, res) {
             expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
             tracksAnalyzed: trackApprox,
             trackCount: trackApprox,
-    topGenres: aggregateTopGenresFromArtists(spotifyData, 25),
+  topGenres: aggregateTopGenresFromArtists(spotifyData, 25).filter(g => String(g?.genre || g?.name || '').toLowerCase() !== 'edm'),
     soundCharacteristics: audioProfile ? { ...audioProfile, lastFetch: new Date() } : {},
             confidence: (spotifyData.confidence?.score || 0) / 100,
             sourceType: 'spotify_api_collection',

@@ -1,0 +1,6 @@
+[dotenv@17.2.1] injecting env (7) from ..\.env -- tip: 📡 version env with Radar: https://dotenvx.com/radar
+Collection: artistGenres
+Artist 'Holy Priest' found.
+Document ID: new ObjectId("68cb6d5e553a80f9404ed084")
+Source: events_lineup_seed
+Genres: []

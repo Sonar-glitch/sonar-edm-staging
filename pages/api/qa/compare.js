@@ -20,7 +20,7 @@ function toKey(s){ return String(s||'').trim().toLowerCase(); }
 export default async function handler(req, res){
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error:'Method not allowed' });
   try {
-    const { url, title, city = 'Toronto', limit = '3' } = req.query;
+  const { url, title, city = 'Toronto', limit = '3' } = req.query;
     const overrides = req.method === 'POST' ? (req.body || {}) : (req.query?.overrides ? JSON.parse(req.query.overrides) : {});
     if (!url && !title) return res.status(400).json({ error:'Provide url or title' });
 
@@ -31,13 +31,68 @@ export default async function handler(req, res){
     const ors = [];
     if (url) {
       const u = String(url).trim();
-      ors.push(
-        { url: u },{ 'tickets.ticketUrl': u },{ sourceUrl: u },{ providerLink: u },{ eventUrl: u },{ urls: u },{ 'externalIds.ticketweb': u },{ 'externalIds.ticketmaster': u },{ sourceId: u }
-      );
+      const variants = new Set([u]);
+      // Build canonical variants (strip tracking params/hash, drop query entirely, normalize host)
+      try {
+        const U = new URL(u);
+        // variant: strip common tracking params and hash
+        const dropKeys = ['utm_source','utm_medium','utm_campaign','utm_term','utm_content','aff','ref','fbclid','gclid','mc_cid','mc_eid','hss_channel','hss_channel_landing'];
+        const noTrack = new URL(u);
+        dropKeys.forEach((k)=> noTrack.searchParams.delete(k));
+        noTrack.hash = '';
+        variants.add(noTrack.toString());
+        // variant: no query/hash at all
+        const noQuery = new URL(u);
+        noQuery.search = '';
+        noQuery.hash = '';
+        variants.add(noQuery.toString());
+        // variant: normalized host (lowercase, strip www), keep path only
+        const host = (U.host || '').toLowerCase().replace(/^www\./,'');
+        variants.add(`${U.protocol}//${host}${U.pathname}`);
+      } catch {}
+
+      // Push exact-match ors for each variant across common url fields
+      for (const v of variants) {
+        ors.push(
+          { url: v },
+          { 'tickets.ticketUrl': v },
+          { 'tickets.url': v },
+          { sourceUrl: v },
+          { providerLink: v },
+          { eventUrl: v },
+          { urls: v },
+          { 'externalIds.ticketweb': v },
+          { 'externalIds.ticketmaster': v },
+          { sourceId: v }
+        );
+      }
+
+      // If Eventbrite ID present, add regex fallback across url fields
+      try {
+        const idMatch = u.match(/eventbrite\.[^\/]+\/e\/[^?#]*?(\d{7,})/i) || u.match(/(?:tickets[-\/]|-tickets-)(\d{7,})/i) || u.match(/(\d{9,})/);
+        const id = idMatch ? idMatch[1] : null;
+        if (id) {
+          const re = new RegExp(id);
+          ors.push(
+            { url: { $regex: re } },
+            { 'tickets.ticketUrl': { $regex: re } },
+            { 'tickets.url': { $regex: re } },
+            { sourceUrl: { $regex: re } },
+            { providerLink: { $regex: re } },
+            { eventUrl: { $regex: re } },
+            { urls: { $regex: re } }
+          );
+        }
+      } catch {}
     }
     if (title) ors.push({ name: { $regex: title, $options: 'i' } }, { title: { $regex: title, $options: 'i' } });
-    const cityFilter = { $or: [ { 'venue.city': city }, { city } ] };
-    const query = { $and: [ cityFilter, { $or: ors } ] };
+    // Apply city filter only for title-based searches; for direct URL lookups, search all cities
+    const filters = [];
+    if (!url && city && String(city).toLowerCase() !== 'any') {
+      filters.push({ $or: [ { 'venue.city': city }, { city } ] });
+    }
+    filters.push({ $or: ors });
+    const query = { $and: filters };
 
     const docs = await col.find(query).limit(parseInt(limit)||3).toArray();
     if (!docs.length) return res.status(404).json({ error:'No matches' });

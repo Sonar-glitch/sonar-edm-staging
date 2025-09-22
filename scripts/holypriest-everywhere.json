@@ -1,0 +1,77 @@
+[dotenv@17.2.1] injecting env (7) from ..\.env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+{
+  "artist": "Holy Priest",
+  "results": [
+    {
+      "collection": "artistGenres",
+      "hits": 2,
+      "sample": [
+        {
+          "_id": "68cb6d5e553a80f9404ed084",
+          "artistName": "Holy Priest",
+          "name": "Holy Priest",
+          "source": "events_lineup_seed"
+        }
+      ]
+    },
+    {
+      "collection": "events_unified",
+      "hits": 9,
+      "sample": [
+        {
+          "_id": "6879ac4abd7ca68e024a454c",
+          "artistList": [
+            "HOLY PRIEST"
+          ],
+          "artists": [
+            {
+              "name": "HOLY PRIEST"
+            }
+          ],
+          "name": "HOLY PRIEST",
+          "source": "ticketmaster"
+        },
+        {
+          "_id": "68b7bf543211588a66fe6f0f",
+          "artistList": [
+            "HOLY PRIEST"
+          ],
+          "artists": [
+            {
+              "name": "HOLY PRIEST"
+            }
+          ],
+          "name": "HOLY PRIEST",
+          "source": "ticketmaster"
+        },
+        {
+          "_id": "68cb219a553a80f9404e9bbf",
+          "artistList": [
+            "Holy Priest"
+          ],
+          "artists": [
+            {
+              "name": "Holy Priest",
+              "edmtrainId": "78656",
+              "headliner": false
+            }
+          ],
+          "name": "Holy Priest @ Rebel",
+          "source": "edmtrain"
+        }
+      ]
+    },
+    {
+      "collection": "events_ticketmaster",
+      "hits": 1,
+      "sample": [
+        {
+          "_id": "689d0c71a1e2fbdbc8d9cf20",
+          "artists": [],
+          "name": "HOLY PRIEST",
+          "source": "ticketmaster"
+        }
+      ]
+    }
+  ]
+}

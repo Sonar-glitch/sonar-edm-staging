@@ -1,0 +1,659 @@
+[dotenv@17.2.1] injecting env (7) from ..\.env -- tip: ≡ƒôí auto-backup env with Radar: https://dotenvx.com/radar
+{
+  "ok": true,
+  "signature": "pipeline-health:lite",
+  "generatedAt": "2025-09-19T02:41:18.528Z",
+  "totals": {
+    "totalUpcoming": 6799,
+    "added24h": 2095,
+    "sources": 2
+  },
+  "collectionsCombined": {
+    "totals": {
+      "totalUpcoming": 6799,
+      "edmUpcoming": 1796,
+      "withNormalizedGenres": 4788,
+      "withAudioProfile": 4465,
+      "withVibeReady": 4844,
+      "withVibeBest": 4409
+    },
+    "coverage": {
+      "normalizedGenresPct": 70,
+      "audioProfilePct": 66,
+      "vibeReadyPct": 71,
+      "vibeBestPct": 65
+    },
+    "edmSharePct": 26
+  },
+  "sources": [
+    {
+      "source": "ticketmaster",
+      "totalUpcoming": 5792,
+      "contributedUpcoming": 1941,
+      "withNormalizedGenres": 3783,
+      "withAudioProfile": 3480,
+      "withArtists": 5792,
+      "withIds": 5792,
+      "withVibeReady": 3839,
+      "withVibeBest": 3424,
+      "edmUpcoming": 796,
+      "added24h": 1088
+    },
+    {
+      "source": "edmtrain",
+      "totalUpcoming": 1007,
+      "contributedUpcoming": 1007,
+      "withNormalizedGenres": 1005,
+      "withAudioProfile": 985,
+      "withArtists": 1007,
+      "withIds": 1007,
+      "withVibeReady": 1005,
+      "withVibeBest": 985,
+      "edmUpcoming": 1000,
+      "added24h": 1007
+    }
+  ],
+  "gaps": {
+    "ticketmaster": {
+      "totals": {
+        "total": 5792,
+        "withArtists": 5792,
+        "withIds": 5792,
+        "withNG": 3783,
+        "withAP": 3480
+      },
+      "gaps": {
+        "no_artists": 0,
+        "artists_no_ids": 0,
+        "ids_no_genres": 2009,
+        "has_ng_no_ap": 359
+      }
+    },
+    "edmtrain": {
+      "totals": {
+        "total": 1007,
+        "withArtists": 1007,
+        "withIds": 1007,
+        "withNG": 1005,
+        "withAP": 985
+      },
+      "gaps": {
+        "no_artists": 0,
+        "artists_no_ids": 0,
+        "ids_no_genres": 2,
+        "has_ng_no_ap": 20
+      }
+    }
+  },
+  "perSourceCities": [
+    {
+      "source": "ticketmaster",
+      "city": "Edmonton",
+      "totalUpcoming": 131,
+      "edmUpcoming": 6,
+      "enriched": {
+        "withNG": 49,
+        "withAP": 18,
+        "vibeReady": 49,
+        "vibeBest": 18
+      },
+      "gapCount": 82,
+      "gapPct": 63
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Ottawa",
+      "totalUpcoming": 65,
+      "edmUpcoming": 1,
+      "enriched": {
+        "withNG": 18,
+        "withAP": 4,
+        "vibeReady": 18,
+        "vibeBest": 4
+      },
+      "gapCount": 47,
+      "gapPct": 72
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Hamilton",
+      "totalUpcoming": 36,
+      "edmUpcoming": 0,
+      "enriched": {
+        "withNG": 16,
+        "withAP": 9,
+        "vibeReady": 16,
+        "vibeBest": 9
+      },
+      "gapCount": 20,
+      "gapPct": 56
+    },
+    {
+      "source": "ticketmaster",
+      "city": "New York",
+      "totalUpcoming": 846,
+      "edmUpcoming": 33,
+      "enriched": {
+        "withNG": 516,
+        "withAP": 493,
+        "vibeReady": 516,
+        "vibeBest": 493
+      },
+      "gapCount": 330,
+      "gapPct": 39
+    },
+    {
+      "source": "edmtrain",
+      "city": "New York",
+      "totalUpcoming": 262,
+      "edmUpcoming": 258,
+      "enriched": {
+        "withNG": 261,
+        "withAP": 243,
+        "vibeReady": 261,
+        "vibeBest": 243
+      },
+      "gapCount": 1,
+      "gapPct": 0
+    },
+    {
+      "source": "edmtrain",
+      "city": "Montreal",
+      "totalUpcoming": 28,
+      "edmUpcoming": 27,
+      "enriched": {
+        "withNG": 28,
+        "withAP": 27,
+        "vibeReady": 28,
+        "vibeBest": 27
+      },
+      "gapCount": 0,
+      "gapPct": 0
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Kanata",
+      "totalUpcoming": 8,
+      "edmUpcoming": 0,
+      "enriched": {
+        "withNG": 4,
+        "withAP": 0,
+        "vibeReady": 4,
+        "vibeBest": 0
+      },
+      "gapCount": 4,
+      "gapPct": 50
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Vancouver",
+      "totalUpcoming": 624,
+      "edmUpcoming": 152,
+      "enriched": {
+        "withNG": 426,
+        "withAP": 368,
+        "vibeReady": 426,
+        "vibeBest": 368
+      },
+      "gapCount": 198,
+      "gapPct": 32
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Montreal",
+      "totalUpcoming": 647,
+      "edmUpcoming": 214,
+      "enriched": {
+        "withNG": 403,
+        "withAP": 355,
+        "vibeReady": 404,
+        "vibeBest": 354
+      },
+      "gapCount": 243,
+      "gapPct": 38
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Montr├⌐al",
+      "totalUpcoming": 1,
+      "edmUpcoming": 0,
+      "enriched": {
+        "withNG": 1,
+        "withAP": 1,
+        "vibeReady": 1,
+        "vibeBest": 1
+      },
+      "gapCount": 0,
+      "gapPct": 0
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Mississauga",
+      "totalUpcoming": 83,
+      "edmUpcoming": 0,
+      "enriched": {
+        "withNG": 6,
+        "withAP": 4,
+        "vibeReady": 6,
+        "vibeBest": 4
+      },
+      "gapCount": 77,
+      "gapPct": 93
+    },
+    {
+      "source": "edmtrain",
+      "city": "Vancouver",
+      "totalUpcoming": 50,
+      "edmUpcoming": 50,
+      "enriched": {
+        "withNG": 50,
+        "withAP": 50,
+        "vibeReady": 50,
+        "vibeBest": 50
+      },
+      "gapCount": 0,
+      "gapPct": 0
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Winnipeg",
+      "totalUpcoming": 107,
+      "edmUpcoming": 2,
+      "enriched": {
+        "withNG": 30,
+        "withAP": 2,
+        "vibeReady": 30,
+        "vibeBest": 2
+      },
+      "gapCount": 77,
+      "gapPct": 72
+    },
+    {
+      "source": "ticketmaster",
+      "city": "London ",
+      "totalUpcoming": 2,
+      "edmUpcoming": 0,
+      "enriched": {
+        "withNG": 2,
+        "withAP": 2,
+        "vibeReady": 2,
+        "vibeBest": 2
+      },
+      "gapCount": 0,
+      "gapPct": 0
+    },
+    {
+      "source": "edmtrain",
+      "city": "Toronto",
+      "totalUpcoming": 64,
+      "edmUpcoming": 62,
+      "enriched": {
+        "withNG": 63,
+        "withAP": 62,
+        "vibeReady": 63,
+        "vibeBest": 62
+      },
+      "gapCount": 1,
+      "gapPct": 2
+    },
+    {
+      "source": "ticketmaster",
+      "city": "London",
+      "totalUpcoming": 1987,
+      "edmUpcoming": 200,
+      "enriched": {
+        "withNG": 1446,
+        "withAP": 1437,
+        "vibeReady": 1446,
+        "vibeBest": 1437
+      },
+      "gapCount": 541,
+      "gapPct": 27
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Toronto",
+      "totalUpcoming": 1071,
+      "edmUpcoming": 182,
+      "enriched": {
+        "withNG": 766,
+        "withAP": 765,
+        "vibeReady": 821,
+        "vibeBest": 710
+      },
+      "gapCount": 250,
+      "gapPct": 23
+    },
+    {
+      "source": "ticketmaster",
+      "city": "Calgary",
+      "totalUpcoming": 184,
+      "edmUpcoming": 6,
+      "enriched": {
+        "withNG": 100,
+        "withAP": 22,
+        "vibeReady": 100,
+        "vibeBest": 22
+      },
+      "gapCount": 84,
+      "gapPct": 46
+    }
+  ],
+  "rateLimit": {
+    "observed": false,
+    "recentRateLimitedCount60m": 0,
+    "recentRateLimitedCount15m": 0,
+    "lastRateLimitedAt": null
+  },
+  "workers": [
+    {
+      "source": "edmtrain",
+      "updatedAt": "2025-09-19T02:41:09.831Z",
+      "freshness": "fresh",
+      "loopSleepMs": 10000,
+      "lastLoopDurationMs": 1865011,
+      "lastCity": "London, United Kingdom",
+      "lastCitySuccess": false,
+      "version": {
+        "shortSha": null,
+        "fullSha": null,
+        "startedAt": "2025-09-18T21:54:04.997Z",
+        "dyno": "edmtrain.1"
+      }
+    }
+  ],
+  "citySummary": {
+    "totalTracked": 0,
+    "ok": 0,
+    "pending": 0,
+    "processing": 0,
+    "completed": 0,
+    "error": 0,
+    "stalled": 0,
+    "backlog": 0,
+    "unknown": 14
+  },
+  "gapKpis": {
+    "overall": {
+      "totalUpcoming": 6799,
+      "vibeReady": 4844,
+      "vibeBest": 4409,
+      "gapCount": 1955,
+      "gapPct": 29
+    },
+    "bySource": [
+      {
+        "source": "ticketmaster",
+        "totalUpcoming": 5792,
+        "edmUpcoming": 796,
+        "vibeReady": 3839,
+        "vibeBest": 3424,
+        "gapCount": 1953,
+        "gapPct": 34
+      },
+      {
+        "source": "edmtrain",
+        "totalUpcoming": 1007,
+        "edmUpcoming": 1000,
+        "vibeReady": 1005,
+        "vibeBest": 985,
+        "gapCount": 2,
+        "gapPct": 0
+      }
+    ],
+    "perSourceCities": [
+      {
+        "source": "ticketmaster",
+        "city": "Edmonton",
+        "totalUpcoming": 131,
+        "edmUpcoming": 6,
+        "enriched": {
+          "withNG": 49,
+          "withAP": 18,
+          "vibeReady": 49,
+          "vibeBest": 18
+        },
+        "gapCount": 82,
+        "gapPct": 63
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Ottawa",
+        "totalUpcoming": 65,
+        "edmUpcoming": 1,
+        "enriched": {
+          "withNG": 18,
+          "withAP": 4,
+          "vibeReady": 18,
+          "vibeBest": 4
+        },
+        "gapCount": 47,
+        "gapPct": 72
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Hamilton",
+        "totalUpcoming": 36,
+        "edmUpcoming": 0,
+        "enriched": {
+          "withNG": 16,
+          "withAP": 9,
+          "vibeReady": 16,
+          "vibeBest": 9
+        },
+        "gapCount": 20,
+        "gapPct": 56
+      },
+      {
+        "source": "ticketmaster",
+        "city": "New York",
+        "totalUpcoming": 846,
+        "edmUpcoming": 33,
+        "enriched": {
+          "withNG": 516,
+          "withAP": 493,
+          "vibeReady": 516,
+          "vibeBest": 493
+        },
+        "gapCount": 330,
+        "gapPct": 39
+      },
+      {
+        "source": "edmtrain",
+        "city": "New York",
+        "totalUpcoming": 262,
+        "edmUpcoming": 258,
+        "enriched": {
+          "withNG": 261,
+          "withAP": 243,
+          "vibeReady": 261,
+          "vibeBest": 243
+        },
+        "gapCount": 1,
+        "gapPct": 0
+      },
+      {
+        "source": "edmtrain",
+        "city": "Montreal",
+        "totalUpcoming": 28,
+        "edmUpcoming": 27,
+        "enriched": {
+          "withNG": 28,
+          "withAP": 27,
+          "vibeReady": 28,
+          "vibeBest": 27
+        },
+        "gapCount": 0,
+        "gapPct": 0
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Kanata",
+        "totalUpcoming": 8,
+        "edmUpcoming": 0,
+        "enriched": {
+          "withNG": 4,
+          "withAP": 0,
+          "vibeReady": 4,
+          "vibeBest": 0
+        },
+        "gapCount": 4,
+        "gapPct": 50
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Vancouver",
+        "totalUpcoming": 624,
+        "edmUpcoming": 152,
+        "enriched": {
+          "withNG": 426,
+          "withAP": 368,
+          "vibeReady": 426,
+          "vibeBest": 368
+        },
+        "gapCount": 198,
+        "gapPct": 32
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Montreal",
+        "totalUpcoming": 647,
+        "edmUpcoming": 214,
+        "enriched": {
+          "withNG": 403,
+          "withAP": 355,
+          "vibeReady": 404,
+          "vibeBest": 354
+        },
+        "gapCount": 243,
+        "gapPct": 38
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Montr├⌐al",
+        "totalUpcoming": 1,
+        "edmUpcoming": 0,
+        "enriched": {
+          "withNG": 1,
+          "withAP": 1,
+          "vibeReady": 1,
+          "vibeBest": 1
+        },
+        "gapCount": 0,
+        "gapPct": 0
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Mississauga",
+        "totalUpcoming": 83,
+        "edmUpcoming": 0,
+        "enriched": {
+          "withNG": 6,
+          "withAP": 4,
+          "vibeReady": 6,
+          "vibeBest": 4
+        },
+        "gapCount": 77,
+        "gapPct": 93
+      },
+      {
+        "source": "edmtrain",
+        "city": "Vancouver",
+        "totalUpcoming": 50,
+        "edmUpcoming": 50,
+        "enriched": {
+          "withNG": 50,
+          "withAP": 50,
+          "vibeReady": 50,
+          "vibeBest": 50
+        },
+        "gapCount": 0,
+        "gapPct": 0
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Winnipeg",
+        "totalUpcoming": 107,
+        "edmUpcoming": 2,
+        "enriched": {
+          "withNG": 30,
+          "withAP": 2,
+          "vibeReady": 30,
+          "vibeBest": 2
+        },
+        "gapCount": 77,
+        "gapPct": 72
+      },
+      {
+        "source": "ticketmaster",
+        "city": "London ",
+        "totalUpcoming": 2,
+        "edmUpcoming": 0,
+        "enriched": {
+          "withNG": 2,
+          "withAP": 2,
+          "vibeReady": 2,
+          "vibeBest": 2
+        },
+        "gapCount": 0,
+        "gapPct": 0
+      },
+      {
+        "source": "edmtrain",
+        "city": "Toronto",
+        "totalUpcoming": 64,
+        "edmUpcoming": 62,
+        "enriched": {
+          "withNG": 63,
+          "withAP": 62,
+          "vibeReady": 63,
+          "vibeBest": 62
+        },
+        "gapCount": 1,
+        "gapPct": 2
+      },
+      {
+        "source": "ticketmaster",
+        "city": "London",
+        "totalUpcoming": 1987,
+        "edmUpcoming": 200,
+        "enriched": {
+          "withNG": 1446,
+          "withAP": 1437,
+          "vibeReady": 1446,
+          "vibeBest": 1437
+        },
+        "gapCount": 541,
+        "gapPct": 27
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Toronto",
+        "totalUpcoming": 1071,
+        "edmUpcoming": 182,
+        "enriched": {
+          "withNG": 766,
+          "withAP": 765,
+          "vibeReady": 821,
+          "vibeBest": 710
+        },
+        "gapCount": 250,
+        "gapPct": 23
+      },
+      {
+        "source": "ticketmaster",
+        "city": "Calgary",
+        "totalUpcoming": 184,
+        "edmUpcoming": 6,
+        "enriched": {
+          "withNG": 100,
+          "withAP": 22,
+          "vibeReady": 100,
+          "vibeBest": 22
+        },
+        "gapCount": 84,
+        "gapPct": 46
+      }
+    ]
+  }
+}

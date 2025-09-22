@@ -1,0 +1,24 @@
+[dotenv@17.2.1] injecting env (7) from .env -- tip: ΓÜÖ∩╕Å  override existing env vars with { override: true }
+{
+  "ok": true,
+  "scope": "upcoming-events",
+  "summary": {
+    "uniqueArtists": 4408,
+    "missingNoGenres": 3644,
+    "pctMissing": 83
+  },
+  "bySource": [
+    {
+      "uniqueArtists": 3557,
+      "missingNoGenres": 2838,
+      "source": "ticketmaster",
+      "pctMissing": 80
+    },
+    {
+      "uniqueArtists": 851,
+      "missingNoGenres": 806,
+      "source": "edmtrain",
+      "pctMissing": 95
+    }
+  ]
+}

@@ -989,18 +989,11 @@ export default async function handler(req, res) {
     if (!enhanceB || backgroundB) {
   const minVibe = parseInt(vibeMatch) || 0;
       let filtered = withScores;
-      // Apply edmFocus filtering here as well (was previously only in enhanced path)
+      // Strict EDM-only gating when requested
       let edmFocusApplied = false;
       if (edmFocusB) {
-        const edmOnly = filtered.filter(e => e.classification?.isEDM && !e.classification?.hasNonEDMGenre);
-        const mixedEdm = filtered.filter(e => e.classification?.isEDM && e.classification?.hasNonEDMGenre);
-        const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
-        if (edmOnly.length > 0) {
-          const mixedKeep = mixedEdm.filter(e => (e.personalizedScore || 0) >= 85).slice(0, 3);
-          const nonEdmKeep = nonEdmAll.filter(e => (e.personalizedScore || 0) >= 70).slice(0, 3);
-          filtered = [...edmOnly, ...mixedKeep, ...nonEdmKeep];
-          edmFocusApplied = true;
-        }
+        filtered = filtered.filter(e => e.classification?.isEDM === true);
+        edmFocusApplied = true;
       }
       // Always include recent user-approved submissions (source: 'user') so they appear in main feed
       try {
@@ -1015,8 +1008,9 @@ export default async function handler(req, res) {
           userEvents.forEach(e => { const k = keyOf(e); if (!byId.has(k)) { filtered.push(e); byId.add(k); } });
         }
       } catch {}
-      if (minVibe > 0) {
-        filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
+      // Apply vibe threshold only when a user sound profile exists
+      if (minVibe > 0 && userSound) {
+        filtered = filtered.filter(e => (e.vibeMatch || 0) >= minVibe);
       }
       // Map legacy matchScore and sort
       filtered = filtered
@@ -1096,6 +1090,7 @@ export default async function handler(req, res) {
         userProfile: buildUserProfile(filtered),
   userSoundProfile: userSound || null,
   edmFocusApplied,
+    vibeFilterApplied: Boolean(minVibe > 0 && userSound),
         timestamp: new Date().toISOString()
       });
     }
@@ -1314,15 +1309,8 @@ export default async function handler(req, res) {
     // Optional EDM focus: if enabled and we have enough EDM events, filter out low-scoring non-EDM
     let edmFocusApplied = false;
     if (parseBool(edmFocus, true)) {
-  const edmOnly = filtered.filter(e => e.classification?.isEDM && !e.classification?.hasNonEDMGenre);
-      const mixedEdm = filtered.filter(e => e.classification?.isEDM && e.classification?.hasNonEDMGenre);
-      const nonEdmAll = filtered.filter(e => !e.classification?.isEDM);
-      if (edmOnly.length > 0) {
-        const mixedKeep = mixedEdm.filter(e => (e.personalizedScore || 0) >= 85).slice(0, 3);
-        const nonEdmKeep = nonEdmAll.filter(e => (e.personalizedScore || 0) >= 70).slice(0, 5);
-        filtered = [...edmOnly, ...mixedKeep, ...nonEdmKeep];
-        edmFocusApplied = true;
-      }
+      filtered = filtered.filter(e => e.classification?.isEDM === true);
+      edmFocusApplied = true;
     }
     // Always include recent user-approved submissions (source: 'user') so they appear in main feed
     try {
@@ -1337,8 +1325,8 @@ export default async function handler(req, res) {
         userEvents.forEach(e => { const k = keyOf(e); if (!byId.has(k)) { filtered.push(e); byId.add(k); } });
       }
     } catch {}
-    if (minVibe > 0) {
-      filtered = filtered.filter(e => (e.personalizedScore || 0) >= minVibe);
+    if (minVibe > 0 && userSound) {
+      filtered = filtered.filter(e => (e.vibeMatch || 0) >= minVibe);
     }
 
     // Ensure legacy consumers can use matchScore
@@ -1382,6 +1370,7 @@ export default async function handler(req, res) {
         unknown: allEvents.filter(e => e.classification && !e.classification.isEDM && !e.classification.hasNonEDMGenre).length,
       },
   edmFocusApplied,
+  vibeFilterApplied: Boolean(minVibe > 0 && userSound),
   timestamp: new Date().toISOString()
     };
 
