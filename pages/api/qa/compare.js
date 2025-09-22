@@ -116,6 +116,16 @@ export default async function handler(req, res){
   const matchDetails = computeFallbackScoreDetailed(derivedDoc, userPrefs);
   const eventOnly = computeFallbackScoreDetailed(derivedDoc, {});
   const userOnly = computeFallbackScoreDetailed(null, userPrefs);
+
+      // Derive base vs recency components from breakdown
+      const bd = Array.isArray(matchDetails?.breakdown) ? matchDetails.breakdown : [];
+      const additive = bd.filter(([k]) => !String(k).startsWith('cap-'));
+      const recencyBoost = additive
+        .filter(([k]) => String(k).startsWith('recency-'))
+        .reduce((s, [, v]) => s + (Number(v) || 0), 0);
+      const baseMatchScore = additive
+        .filter(([k]) => !String(k).startsWith('recency-'))
+        .reduce((s, [, v]) => s + (Number(v) || 0), 0);
       const userEcho = {
         preferredGenres: Array.isArray(userPrefs.preferredGenres) ? userPrefs.preferredGenres : [],
         topArtists: Array.isArray(userPrefs.topArtists) ? userPrefs.topArtists : [],
@@ -154,7 +164,7 @@ export default async function handler(req, res){
           similarArtists: Array.isArray(derivedDoc?.musicApiData?.recommendations?.similarArtists) ? derivedDoc.musicApiData.recommendations.similarArtists : []
         },
         user: userEcho,
-        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap, eventScore: eventOnly.score, userScore: userOnly?.score ?? null, lineupScore }
+        match: { score: matchDetails.score, breakdown: matchDetails.breakdown, hardCap: matchDetails.hardCap, eventScore: eventOnly.score, userScore: userOnly?.score ?? null, lineupScore, base: baseMatchScore, recencyBoost }
       };
     });
 

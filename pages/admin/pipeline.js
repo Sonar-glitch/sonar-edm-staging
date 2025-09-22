@@ -95,22 +95,7 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
               <tr><td>Artists</td><td>{(res.results[0].stored.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].feed.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td><td>{(res.results[0].whatIf.artists||[]).map(a=>a.name||a).join(', ')||'—'}</td></tr>
             </tbody>
           </table>
-          <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdowns</summary>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">
-              <div>
-                <div className="font-semibold" style={{color:'#E6E6E6'}}>Stored</div>
-                {(res.results[0].stored.breakdown||[]).map((b,idx)=>(<div key={idx} className="text-[11px]" style={{color:'#9CA3AF'}}>{b[0]}: {b[1]}</div>))}
-              </div>
-              <div>
-                <div className="font-semibold" style={{color:'#E6E6E6'}}>Feed</div>
-                {(res.results[0].feed.breakdown||[]).map((b,idx)=>(<div key={idx} className="text-[11px]" style={{color:'#9CA3AF'}}>{b[0]}: {b[1]}</div>))}
-              </div>
-              <div>
-                <div className="font-semibold" style={{color:'#E6E6E6'}}>What‑If</div>
-                {(res.results[0].whatIf.breakdown||[]).map((b,idx)=>(<div key={idx} className="text-[11px]" style={{color:'#9CA3AF'}}>{b[0]}: {b[1]}</div>))}
-              </div>
-            </div>
-          </details>
+          {/* Removed triple breakdown grid to reduce clutter */}
         </div>
       )}
     </div>
@@ -320,10 +305,16 @@ function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
   }, []);
   const row = last && last.results && last.results[0];
   if (!row) return <div className="text-[12px]" style={{color:'#9CA3AF'}}>—</div>;
+  const base = Number(row?.match?.base ?? NaN);
+  const recency = Number(row?.match?.recencyBoost ?? NaN);
+  const shown = Number(row?.match?.score ?? NaN);
+  const sum = (Number.isFinite(base) ? base : 0) + (Number.isFinite(recency) ? recency : 0);
+  const mismatch = Number.isFinite(shown) && Math.abs((sum) - shown) > 0.5;
   return (
     <div className="text-[12px]" style={{color:'#9CA3AF'}}>
       <div>Match Score: {row.match?.score ?? '—'}</div>
       <div className="mt-1">Event Score: {row.match?.eventScore ?? '—'} • User Profile Score: {row.match?.userScore ?? '—'}</div>
+      <div className="mt-1">Base Match: {Number.isFinite(base) ? base : '—'} • Recency Boost: {Number.isFinite(recency) ? recency : '—'} {mismatch ? (<span className="ml-1" style={{color:'#FFB800'}}>(sum {sum} ≠ shown {shown})</span>) : null}</div>
       <details className="mt-1"><summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdown</summary>
         {(row.match?.breakdown||[]).map((b,idx)=>(<div key={idx}>{b[0]}: {b[1]}</div>))}
       </details>
