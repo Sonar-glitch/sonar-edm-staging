@@ -297,6 +297,32 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       }
     }
   } catch {}
+
+  // Proxy similar-artist boost using (user artist genres ∩ event genres) and audio vibe
+  try {
+    const uArtistGenres = Array.isArray(userPrefs?.artistGenres) ? userPrefs.artistGenres.map(g => String(g).toLowerCase()) : [];
+    if (uArtistGenres.length && genres.length) {
+      const overlap = genres.map(g => String(g).toLowerCase()).filter(g => uArtistGenres.includes(g));
+      if (overlap.length) {
+        // scale by audio vibe if available
+        let mult = 1.0;
+        try {
+          const usp = userPrefs?.audioProfile;
+          if (usp) {
+            const vm = computeVibeMatch({
+              energy: clamp01(Number(usp.energy ?? 0.6)),
+              danceability: clamp01(Number(usp.danceability ?? 0.6)),
+              valence: clamp01(Number(usp.valence ?? 0.5))
+            }, deriveSoundProfile(event));
+            if (vm >= 70) mult = 1.3; else if (vm >= 60) mult = 1.15; else if (vm <= 40) mult = 0.8;
+          }
+        } catch {}
+        const base = Math.min(10, overlap.length * 4);
+        const v = Math.round(base * mult);
+        if (v) { score += v; breakdown.push(['similar-proxy-genre+audio', v]); }
+      }
+    }
+  } catch {}
   // Remove generic venue-type bump; only user-driven venue prefs apply
   if (hasNonMusic && !hasMusicHint && !knownMusicProvider && artists.length === 0 && genres.length === 0) { score -= 20; breakdown.push(['non-music-penalty', -20]); }
 
@@ -435,7 +461,9 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     if (hasArtist) { orApplied.key = 'or-boost:artist'; orApplied.val = Math.max(10, 16 + Math.min(6, directArtistHits * 3)); }
     else if (hasGenre && hasAudio) { orApplied.key = 'or-boost:genre+audio'; orApplied.val = Math.max(8, Math.min(16, 8 + Math.round(vibeBoost/2))); }
     else if (hasGenre || hasAudio) { orApplied.key = 'or-boost'; orApplied.val = Math.max(6, Math.min(12, 6 + Math.round(vibeBoost/3))); }
-    if (orApplied.val > 0) { score += orApplied.val; breakdown.push([orApplied.key, orApplied.val]); }
+    // Avoid double-counting if similar-proxy already fired strongly
+    const hasSimProxy = breakdown.some(([k]) => k === 'similar-proxy-genre+audio');
+    if (!hasSimProxy && orApplied.val > 0) { score += orApplied.val; breakdown.push([orApplied.key, orApplied.val]); }
   } catch {}
 
   // Venue-type classification & user venue preferences
@@ -732,8 +760,15 @@ export default async function handler(req, res) {
             if (Array.isArray(cached.weightedArtists) && cached.weightedArtists.length) {
               userPrefs.weightedArtists = cached.weightedArtists;
             }
-            // edm/non-EDM affinity from artistGenres.edmWeight via weightedArtists
+            // edm/non-EDM affinity via weightedArtists + gather artist-derived genres for user
             try {
+              const genreSet = new Set();
+              const collectGenres = (doc) => {
+                const raw = Array.isArray(doc?.genres) ? doc.genres : [];
+                const norm = Array.isArray(doc?.normalizedGenres) ? doc.normalizedGenres : [];
+                [...raw, ...norm].forEach(g => { const k = String(g||'').trim().toLowerCase(); if (k && k !== 'edm') genreSet.add(k); });
+              };
+              // Weighted artists first (also used for edmAffinity)
               if (userPrefs.weightedArtists && userPrefs.weightedArtists.length) {
                 const wa = userPrefs.weightedArtists.slice(0, 50);
                 const names = wa.map(a => String(a.name || '').trim()).filter(Boolean);
@@ -747,17 +782,18 @@ export default async function handler(req, res) {
                     ors.push({ originalName: { $regex: new RegExp(`^${e}$`, 'i') } });
                     ors.push({ name: { $regex: new RegExp(`^${e}$`, 'i') } });
                   });
-                  const cursor = db.collection('artistGenres').find({ $or: ors }).project({ artistName:1, name:1, originalName:1, edmWeight:1 });
-                  const map = new Map();
+                  const cursor = db.collection('artistGenres').find({ $or: ors }).project({ artistName:1, name:1, originalName:1, edmWeight:1, genres:1, normalizedGenres:1 });
+                  const edmMap = new Map();
                   while (await cursor.hasNext()) {
                     const m = await cursor.next();
                     const key = String(m.artistName || m.originalName || m.name || '').toLowerCase();
-                    if (key) map.set(key, Number.isFinite(m.edmWeight) ? Number(m.edmWeight) : null);
+                    if (key) edmMap.set(key, Number.isFinite(m.edmWeight) ? Number(m.edmWeight) : null);
+                    collectGenres(m);
                   }
                   let wSum = 0, edmSum = 0;
                   wa.forEach(a => {
                     const key = String(a.name || '').toLowerCase();
-                    const ew = map.get(key);
+                    const ew = edmMap.get(key);
                     if (ew != null && Number.isFinite(a.weight)) { wSum += a.weight; edmSum += a.weight * ew; }
                   });
                   if (wSum > 0) {
@@ -769,6 +805,24 @@ export default async function handler(req, res) {
                   }
                 }
               }
+              // Also include topArtists into user artist genre set
+              if (Array.isArray(userPrefs.topArtists) && userPrefs.topArtists.length) {
+                const taNames = userPrefs.topArtists.map(a => String(a?.name || a?.id || '').trim()).filter(Boolean);
+                if (taNames.length) {
+                  const { db } = await connectToDatabase();
+                  const esc = s => String(s).replace(/[.*+?^${}()|[\\]\\]/g, '\\$&');
+                  const ors = [];
+                  taNames.forEach(n => {
+                    const e = esc(n);
+                    ors.push({ artistName: { $regex: new RegExp(`^${e}$`, 'i') } });
+                    ors.push({ originalName: { $regex: new RegExp(`^${e}$`, 'i') } });
+                    ors.push({ name: { $regex: new RegExp(`^${e}$`, 'i') } });
+                  });
+                  const cursor = db.collection('artistGenres').find({ $or: ors }).project({ genres:1, normalizedGenres:1 });
+                  while (await cursor.hasNext()) { collectGenres(await cursor.next()); }
+                }
+              }
+              if (genreSet.size) userPrefs.artistGenres = Array.from(genreSet);
             } catch {}
             // similar artist vector for cross-artist proximity boosts
             if (Array.isArray(cached.similarArtistVector) && cached.similarArtistVector.length) {
