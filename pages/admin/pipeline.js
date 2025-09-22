@@ -102,6 +102,10 @@ function CompareBlock({ baseUrl, baseTitle, baseCity }){
   );
 }
 
+                <div>
+                  <div className="text-xs mb-1" style={{color:'#9CA3AF'}}>Recent genre ups (7d)</div>
+                  <SuggestInput value={recentGenreUps} setValue={setRecentGenreUps} searchUrl="/api/search/genres" labelKey="genre" placeholder="Add recent genre (type to search)" />
+                </div>
 function Chip({ label, onRemove }){
   return (
     <span className="inline-flex items-center px-2 py-0.5 mr-1 mb-1 rounded text-[11px]" style={{background:'#122035',border:'1px solid rgba(0,255,255,0.2)',color:'#BBD0E8'}}>
@@ -165,6 +169,7 @@ function ChipMulti({ value, setValue, placeholder, searchUrl, labelKey='name', m
 function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
   const [userArtists, setUserArtists] = React.useState([]);
   const [userGenres, setUserGenres] = React.useState([]);
+  const [recentGenreUps, setRecentGenreUps] = React.useState([]);
   const [energy, setEnergy] = React.useState('');
   const [danceability, setDanceability] = React.useState('');
   const [valence, setValence] = React.useState('');
@@ -176,13 +181,15 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
   const buildOverrides = React.useCallback(() => ({
     userArtists: userArtists.length ? userArtists : undefined,
     userGenres: userGenres.length ? userGenres : undefined,
+    recentGenreUps: recentGenreUps.length ? recentGenreUps : undefined,
+    userRecentGenreUps: recentGenreUps.length ? recentGenreUps : undefined,
     userAudioProfile: (energy!==''||danceability!==''||valence!=='') ? {
       energy: energy===''? undefined : Number(energy),
       danceability: danceability===''? undefined : Number(danceability),
       valence: valence===''? undefined : Number(valence)
     } : undefined,
     userVenueTypes: venueTypes ? venueTypes.split(',').map(s=>s.trim()).filter(Boolean) : undefined
-  }), [userArtists, userGenres, energy, danceability, valence, venueTypes]);
+  }), [userArtists, userGenres, recentGenreUps, energy, danceability, valence, venueTypes]);
 
   const persistOverrides = React.useCallback((ovr) => {
     try {
@@ -209,6 +216,19 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
         if (useDefaults) {
           if (tg.length) setUserGenres(tg);
           if (ta.length) setUserArtists(ta);
+          // Derive recent genre ups from weekly deltas cache if available; otherwise seed from top genres
+          try {
+            let ups = [];
+            if (j && j.weeklyDeltas && j.weeklyDeltas.genres) {
+              ups = Object.entries(j.weeklyDeltas.genres)
+                .filter(([_,v]) => v && typeof v.change === 'number' && v.change > 0)
+                .sort((a,b) => Math.abs(b[1].change) - Math.abs(a[1].change))
+                .slice(0,5)
+                .map(([g]) => g);
+            }
+            if (!ups.length && tg.length) ups = tg.slice(0,2);
+            if (ups.length) setRecentGenreUps(ups);
+          } catch {}
           if (ap) {
             if (typeof ap.energy==='number') setEnergy(String(Math.round((ap.energy > 1 ? ap.energy : ap.energy*100))));
             if (typeof ap.danceability==='number') setDanceability(String(Math.round((ap.danceability > 1 ? ap.danceability : ap.danceability*100))));
@@ -220,6 +240,7 @@ function SimulatedUserForm({ baseUrl, baseTitle, baseCity }){
               const ovr = {
                 userArtists: (ta && ta.length) ? ta : undefined,
                 userGenres: (tg && tg.length) ? tg : undefined,
+                recentGenreUps: (Array.isArray(recentGenreUps) && recentGenreUps.length) ? recentGenreUps : undefined,
                 userAudioProfile: ap ? {
                   energy: typeof ap.energy==='number' ? (ap.energy > 1 ? ap.energy : Math.round(ap.energy*100)) : undefined,
                   danceability: typeof ap.danceability==='number' ? (ap.danceability > 1 ? ap.danceability : Math.round(ap.danceability*100)) : undefined,
@@ -315,6 +336,7 @@ function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
   const eventGenres = Array.isArray(row?.event?.normalizedGenres) ? row.event.normalizedGenres : [];
   const eventArtists = Array.isArray(row?.event?.artists) ? row.event.artists : [];
   const eventArtistNames = eventArtists.map(a => (a && typeof a === 'object' ? (a.name || a.id || '') : String(a))).filter(Boolean);
+  const eventAudio = (row?.event?.audioProfile && typeof row.event.audioProfile === 'object') ? row.event.audioProfile : null;
   const userGenres = Array.isArray(row?.user?.preferredGenres) ? row.user.preferredGenres : [];
   const userTopArtists = Array.isArray(row?.user?.topArtists) ? row.user.topArtists : [];
   const userArtistNames = userTopArtists.map(a => (a && typeof a === 'object' ? (a.name || a.id || '') : String(a))).filter(Boolean);
@@ -352,8 +374,20 @@ function SimulatedMatchView({ baseUrl, baseTitle, baseCity }){
           <div className="mt-0.5">
             Artists: {matchedArtists.length ? matchedArtists.join(', ') : '—'}
           </div>
+          {eventArtistNames.length ? (
+            <div className="mt-0.5" style={{color:'#8B93A6'}}>
+              Lineup: {eventArtists.map(a=>{
+                const nm = (a && typeof a==='object') ? (a.name || a.id || '') : String(a);
+                const hl = a && typeof a==='object' && a.headliner ? ' (headliner)' : '';
+                return nm ? `${nm}${hl}` : null;
+              }).filter(Boolean).join(', ')}
+            </div>
+          ) : null}
           <div className="mt-0.5">
             Venue: {eventVenueType ? `${eventVenueType}${venueMatched ? ' (matched)' : ''}` : '—'}
+          </div>
+          <div className="mt-0.5">
+            Audio: {eventAudio ? `energy ${Math.round((eventAudio.energy??0)*100)} • dance ${Math.round((eventAudio.danceability??0)*100)} • valence ${Math.round((eventAudio.valence??0)*100)}${eventAudio.acousticness!=null?` • acoustic ${Math.round((eventAudio.acousticness)*100)}`:''}` : 'not enriched'}
           </div>
         </div>
         <div className="mt-2">
@@ -1586,6 +1620,25 @@ export default function PipelineHealth() {
                               <SimulatedMatchView baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
                             </div>
                           </div>
+                          {/* Mirror Diagnostics here for one-stop review */}
+                          {r.classification && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Diagnostics (duplicate)</summary>
+                              <div className="mt-1" style={{color:'#9CA3AF'}}>
+                                artistsCount: {typeof r.artistsCount==='number'? r.artistsCount : '—'} • genresCount: {typeof r.genresCount==='number'? r.genresCount : '—'}<br/>
+                                hasEDMGenre: {String(r.classification?.hasEDMGenre)} • hasNonEDMGenre: {String(r.classification?.hasNonEDMGenre)} • musicHint: {String(r.classification?.hasMusicHint)}<br/>
+                                reasons: {(Array.isArray(r.classification?.reasons) && r.classification.reasons.length) ? r.classification.reasons.join(', ') : '—'}
+                                <div className="mt-2" style={{color:'#7a8aa0'}}>
+                                  <div>Match:</div>
+                                  <div className="text-[11px]">
+                                    matched fields: {r.match && r.match.matched ? Object.keys(r.match.matched).join(', ') : '—'}<br/>
+                                    upcoming filter matched: {String(r?.match?.upcoming)} • fallback used: {String(lookupResults?.usedFallback)}<br/>
+                                    sourceId: {r?.identifiers?.sourceId || '—'} • ext: {r?.identifiers?.externalIds ? Object.entries(r.identifiers.externalIds).map(([k,v])=>`${k}:${v}`).join(', ') : '—'}
+                                  </div>
+                                </div>
+                              </div>
+                            </details>
+                          )}
                         </div>
                       </details>
                     </div>

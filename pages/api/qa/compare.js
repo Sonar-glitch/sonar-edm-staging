@@ -93,6 +93,13 @@ export default async function handler(req, res){
           .map(a => (typeof a === 'string' ? { name: a } : a))
           .filter(a => { const n = toKey(a?.name||a?.id); if(!n) return false; if(seenA.has(n)) return false; seenA.add(n); return true; });
       }
+      // Map recent genre ups from either name for compatibility
+      const rawUps = Array.isArray(overrides.recentGenreUps) ? overrides.recentGenreUps
+        : (Array.isArray(overrides.userRecentGenreUps) ? overrides.userRecentGenreUps : []);
+      if (rawUps.length) {
+        const seenU = new Set();
+        userPrefs.recentGenreUps = rawUps.map(toKey).filter(g=>{ if(!g||g==='edm') return false; if(seenU.has(g)) return false; seenU.add(g); return true; });
+      }
   if (overrides.userAudioProfile && typeof overrides.userAudioProfile === 'object') {
         const ap = overrides.userAudioProfile;
         const norm = (v) => {
