@@ -1605,10 +1605,12 @@ export default function PipelineHealth() {
                               <div className="font-semibold mb-1" style={{color:'#E6E6E6'}}>Event</div>
                               <div className="text-[12px]" style={{color:'#9CA3AF'}}>
                                 Genres: {(r?.classification?.displayGenres||[]).filter(x=>String(x).toLowerCase()!=='edm').join(', ')||'—'}<br/>
-                                Artists: {(Array.isArray(r.artists)? r.artists: []).map(a=>a.name||a).join(', ')||'—'}<br/>
+                                Lineup: {(Array.isArray(r.artists)? r.artists: []).map(a=>{
+                                  const n = a?.name || a; const h = a && typeof a==='object' && a.headliner ? ' (headliner)' : ''; return n ? `${n}${h}` : null;
+                                }).filter(Boolean).join(', ') || '—'}<br/>
                                 Provider: {r?.classification?.provider || '—'}<br/>
                                 Venue: {r.venueName || '—'}<br/>
-                                Audio: {Array.isArray(r?.musicApiData?.audioProfile ? Object.keys(r.musicApiData.audioProfile) : []) && Object.keys(r?.musicApiData?.audioProfile||{}).length>0 ? 'ready' : 'not enriched'}<br/>
+                                Audio: {(() => { const ap = r?.musicApiData?.audioProfile; if (!ap || Object.keys(ap).length===0) return 'not enriched'; const e=Math.round((ap.energy??0)*100), d=Math.round((ap.danceability??0)*100), v=Math.round((ap.valence??0)*100), a = ap.acousticness!=null?` • acoustic ${Math.round(ap.acousticness*100)}`:''; return `energy ${e} • dance ${d} • valence ${v}${a}`; })()}<br/>
                                 Similar: {Array.isArray(r?.musicApiData?.recommendations?.similarArtists) && r.musicApiData.recommendations.similarArtists.length ? r.musicApiData.recommendations.similarArtists.slice(0,5).join(', ') : '—'}
                               </div>
                             </div>
@@ -1621,25 +1623,7 @@ export default function PipelineHealth() {
                               <SimulatedMatchView baseUrl={r.url} baseTitle={r.name} baseCity={lookupCity || 'Toronto'} />
                             </div>
                           </div>
-                          {/* Mirror Diagnostics here for one-stop review */}
-                          {r.classification && (
-                            <details className="mt-2">
-                              <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Diagnostics (duplicate)</summary>
-                              <div className="mt-1" style={{color:'#9CA3AF'}}>
-                                artistsCount: {typeof r.artistsCount==='number'? r.artistsCount : '—'} • genresCount: {typeof r.genresCount==='number'? r.genresCount : '—'}<br/>
-                                hasEDMGenre: {String(r.classification?.hasEDMGenre)} • hasNonEDMGenre: {String(r.classification?.hasNonEDMGenre)} • musicHint: {String(r.classification?.hasMusicHint)}<br/>
-                                reasons: {(Array.isArray(r.classification?.reasons) && r.classification.reasons.length) ? r.classification.reasons.join(', ') : '—'}
-                                <div className="mt-2" style={{color:'#7a8aa0'}}>
-                                  <div>Match:</div>
-                                  <div className="text-[11px]">
-                                    matched fields: {r.match && r.match.matched ? Object.keys(r.match.matched).join(', ') : '—'}<br/>
-                                    upcoming filter matched: {String(r?.match?.upcoming)} • fallback used: {String(lookupResults?.usedFallback)}<br/>
-                                    sourceId: {r?.identifiers?.sourceId || '—'} • ext: {r?.identifiers?.externalIds ? Object.entries(r.identifiers.externalIds).map(([k,v])=>`${k}:${v}`).join(', ') : '—'}
-                                  </div>
-                                </div>
-                              </div>
-                            </details>
-                          )}
+                          {/* Duplicate Diagnostics removed to reduce clutter */}
                         </div>
                       </details>
                     </div>

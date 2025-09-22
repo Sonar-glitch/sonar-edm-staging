@@ -271,17 +271,16 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     }
     // Medium: event artist in user's similar set
     const mediumHits = eventArtistNames.filter(nm => userSimilar.has(nm)).length;
-  if (mediumHits > 0) { const v = Math.min(8, mediumHits * 4); score += v; breakdown.push(['artist-overlap', v]); }
+    if (mediumHits > 0) { const v = Math.min(8, mediumHits * 4); score += v; breakdown.push(['artist-overlap', v]); }
     // Light: user artist in event's similar set
     const lightHits = Array.from(userArtistNames).filter(nm => eventSimilar.has(nm)).length;
-  if (lightHits > 0) { const v = Math.min(6, lightHits * 3); score += v; breakdown.push(['artist-overlap', v]); }
+    if (lightHits > 0) { const v = Math.min(6, lightHits * 3); score += v; breakdown.push(['artist-overlap', v]); }
   } catch {}
 
   // NEW: Similar-artist proximity via precomputed user similarArtistVector
   try {
     const vec = Array.isArray(userPrefs?.similarArtistVector) ? userPrefs.similarArtistVector : [];
     if (vec.length && artists.length) {
-      // Diagnostic only: compute but do not influence score
       const map = new Map();
       vec.forEach(x => { const key = String(x?.name || x?.id || '').toLowerCase(); if (key) map.set(key, Number(x?.weight || 0)); });
       let simSum = 0;
@@ -293,8 +292,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
         }
       });
       if (simSum > 0) {
-        const v = Math.min(12, Math.round(simSum * 15));
-        if (v !== 0) { breakdown.push(['similar-artist-proximity', 0]); }
+        const v = Math.min(10, Math.round(simSum * 10));
+        if (v !== 0) { score += v; breakdown.push(['similar-artist-proximity', v]); }
       }
     }
   } catch {}
@@ -393,6 +392,50 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
       const v = Math.max(-10, Math.min(10, Math.round((vm - 50) / 5)));
       if (v !== 0) { score += v; breakdown.push(['vibe-match', v]); }
     }
+  } catch {}
+
+  // High-level OR-style elevation: if ANY of (direct artist match, strong audio vibe, genre match)
+  // then ensure a noticeable boost so promising events rise even without stacking every signal.
+  try {
+    // Gather signals freshly to avoid relying on prior local variables
+    const eventArtistNames = Array.isArray(artists) ? artists.map(a => (typeof a === 'object' ? (a.name || a.id || '') : String(a))).map(s => s.toLowerCase()) : [];
+    const userTopArtists = Array.isArray(userPrefs?.topArtists)
+      ? userPrefs.topArtists.map(a => String(typeof a === 'object' ? (a.name || a.id || '') : a).toLowerCase())
+      : [];
+    const directArtistHits = userTopArtists.length && eventArtistNames.length
+      ? eventArtistNames.filter(n => userTopArtists.some(u => u === n || n.includes(u) || u.includes(n))).length
+      : 0;
+    const preferredGenres = Array.isArray(userPrefs?.preferredGenres)
+      ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()).filter(g => g !== 'edm')
+      : [];
+    const recentUps = Array.isArray(userPrefs?.recentGenreUps)
+      ? userPrefs.recentGenreUps.map(g => String(g).toLowerCase()).filter(g => g !== 'edm')
+      : [];
+    const genreOverlap = genres.filter(g => preferredGenres.includes(String(g).toLowerCase())).length;
+    const recentOverlap = genres.filter(g => recentUps.includes(String(g).toLowerCase())).length;
+    // Compute vibe again against event audio
+    let vibeBoost = 0;
+    try {
+      const usp = userPrefs?.audioProfile;
+      if (usp && (usp.energy!=null || usp.danceability!=null || usp.valence!=null)) {
+        const evSound = deriveSoundProfile(event);
+        const vm = computeVibeMatch({
+          energy: clamp01(Number(usp.energy ?? 0.6)),
+          danceability: clamp01(Number(usp.danceability ?? 0.6)),
+          valence: clamp01(Number(usp.valence ?? 0.5))
+        }, evSound);
+        if (vm >= 70) vibeBoost = Math.round((vm - 65) / 3); // 2..12 typical
+      }
+    } catch {}
+
+    const hasAudio = vibeBoost >= 4; // at least modestly strong
+    const hasGenre = (genreOverlap + recentOverlap) > 0;
+    const hasArtist = directArtistHits > 0;
+    const orApplied = { key: '', val: 0 };
+    if (hasArtist) { orApplied.key = 'or-boost:artist'; orApplied.val = Math.max(10, 16 + Math.min(6, directArtistHits * 3)); }
+    else if (hasGenre && hasAudio) { orApplied.key = 'or-boost:genre+audio'; orApplied.val = Math.max(8, Math.min(16, 8 + Math.round(vibeBoost/2))); }
+    else if (hasGenre || hasAudio) { orApplied.key = 'or-boost'; orApplied.val = Math.max(6, Math.min(12, 6 + Math.round(vibeBoost/3))); }
+    if (orApplied.val > 0) { score += orApplied.val; breakdown.push([orApplied.key, orApplied.val]); }
   } catch {}
 
   // Venue-type classification & user venue preferences
