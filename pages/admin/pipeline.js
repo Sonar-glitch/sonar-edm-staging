@@ -1503,6 +1503,29 @@ export default function PipelineHealth() {
                             if (!label && !value) return null;
                             return (<div key={j}>{label || '—'}: {value ?? '—'}</div>);
                           })}
+                          {Array.isArray(r.breakdown) && r.breakdown.length > 5 && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Breakdown (full)</summary>
+                              <div className="mt-1 text-[11px]" style={{color:'#9CA3AF'}}>
+                                {r.breakdown.map((b,j)=>{
+                                  const label = Array.isArray(b) ? b[0] : (b && b.label);
+                                  const value = Array.isArray(b) ? b[1] : (b && b.value);
+                                  if (!label && !value) return null;
+                                  return (<div key={j}>{label || '—'}: {value ?? '—'}</div>);
+                                })}
+                                {(() => { try {
+                                  const sum = r.breakdown.reduce((s, x) => s + (Array.isArray(x) ? (Number(x[1])||0) : (Number(x?.value)||0)), 0);
+                                  const mismatch = Number.isFinite(sum) && Number.isFinite(r.score) && sum !== r.score;
+                                  return (
+                                    <div className="mt-2">
+                                      <div>Sum: {Number.isFinite(sum) ? sum : '—'} • Shown score: {typeof r.score==='number'? r.score : '—'} {mismatch ? '(clamp/cap mismatch possible)' : ''}</div>
+                                      {r.hardCap ? <div>Hard Cap: {r.hardCap}</div> : null}
+                                    </div>
+                                  );
+                                } catch { return null; } })()}
+                              </div>
+                            </details>
+                          )}
                           {r.classification && (
                             <details className="mt-2">
                               <summary className="cursor-pointer" style={{color:'#00d1ff'}}>Diagnostics</summary>
