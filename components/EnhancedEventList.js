@@ -1126,8 +1126,14 @@ export default function EnhancedEventList({
                   return;
                 }
                 
-                // Use event.url instead of ticketUrl (based on DB analysis)
-                if (event.url && event.url !== '#') {
+                // Choose best link; avoid edmtrain when possible
+                const isBad = (u) => typeof u === 'string' && /(^|\.)edmtrain\.com\b/i.test(u);
+                const candidates = [event.url, event.ticketUrl, event?.tickets?.ticketUrl, ...(Array.isArray(event.urls)?event.urls:[])];
+                const best = candidates.find(u => u && u !== '#' && !isBad(u)) || candidates.find(u => u && u !== '#');
+                if (best) {
+                  console.log('🚀 Opening best event URL:', best);
+                  window.open(best, '_blank');
+                } else if (event.url && event.url !== '#') {
                   console.log('🚀 Opening event URL:', event.url);
                   window.open(event.url, '_blank');
                 } else if (event.ticketUrl && event.ticketUrl !== '#') {

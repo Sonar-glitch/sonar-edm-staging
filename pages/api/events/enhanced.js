@@ -916,7 +916,8 @@ export default async function handler(req, res) {
     }
   } catch {}
 
-  const withScores = baseEvents.map(ev => {
+  // Build base scored list
+  let withScores = baseEvents.map(ev => {
       // Always recompute details; ignore stale legacy personalizedScore in DB so new logic applies
       const legacy = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : null);
       const details = computeFallbackScoreDetailed(ev, userPrefs);
@@ -953,6 +954,98 @@ export default async function handler(req, res) {
   _debugBreakdownSum: details.breakdownSum
       };
     });
+
+    // Helper: pick a preferred external URL (avoid edmtrain)
+    function pickBestUrl(e) {
+      const urls = [];
+      const push = (u) => { if (typeof u === 'string' && u.trim() && u !== '#') urls.push(u.trim()); };
+      push(e.ticketUrl);
+      push(e?.tickets?.ticketUrl);
+      push(e.url);
+      if (Array.isArray(e.urls)) e.urls.forEach(push);
+      // Deprioritize edmtrain links
+      const isBad = (u) => /(^|\.)edmtrain\.com\b/i.test(u);
+      const preferred = urls.find(u => !isBad(u)) || urls.find(u => u) || null;
+      return preferred;
+    }
+
+    // Helper: timezone-aware YYYY-MM-DD for requested city (fallback UTC)
+    const cityToTz = (c) => {
+      const m = String(c||'').toLowerCase();
+      if (m.includes('toronto')) return 'America/Toronto';
+      if (m.includes('montreal')) return 'America/Toronto';
+      if (m.includes('vancouver')) return 'America/Vancouver';
+      if (m.includes('new york') || m.includes('nyc')) return 'America/New_York';
+      if (m.includes('los angeles') || m.includes('la')) return 'America/Los_Angeles';
+      if (m.includes('london')) return 'Europe/London';
+      if (m.includes('berlin')) return 'Europe/Berlin';
+      return 'UTC';
+    };
+    const normStr = (s) => String(s||'')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g,'')
+      .replace(/[^a-z0-9]+/g,' ')
+      .trim()
+      .replace(/\s+/g,' ');
+    const localDayKey = (e) => {
+      try {
+        const tz = cityToTz(city || e?.venue?.city || '');
+        const d = new Date(e.date || e.startUtc || e.startTime || e.endTime || Date.now());
+        // en-CA yields YYYY-MM-DD
+        return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit' }).format(d);
+      } catch { return String(e?.date||'').slice(0,10); }
+    };
+
+    // Dedupe by normalized [day|venue|title], merge best data and select best URL
+    function dedupeEvents(list, reqCity) {
+      const byKey = new Map();
+      for (const e of list) {
+        const venueName = (typeof e.venue === 'object' ? (e.venue?.name || e.displayVenue) : e.venue) || e.displayVenue || '';
+        const key = `${localDayKey(e)}|${normStr(venueName)}|${normStr(e.name)}`;
+        const bestUrl = pickBestUrl(e);
+        const cur = byKey.get(key);
+        if (!cur) {
+          byKey.set(key, {
+            ...e,
+            url: bestUrl || e.url || null,
+            ticketUrl: bestUrl || e.ticketUrl || e?.tickets?.ticketUrl || null,
+            urls: Array.from(new Set([...(Array.isArray(e.urls)?e.urls:[]), bestUrl].filter(Boolean)))
+          });
+        } else {
+          // Prefer non-edmtrain URL and higher score; union artists/genres/urls
+          const rankUrl = (u) => {
+            if (!u) return 0;
+            const s = String(u).toLowerCase();
+            if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|frontgatetickets|ra\.co|residentadvisor|universe\.com|club|venue)/.test(s)) return 3;
+            if (/edmtrain\.com/.test(s)) return 1;
+            return 2;
+          };
+          const candUrl = bestUrl;
+          const curUrl = cur.url || cur.ticketUrl;
+          const pickUrl = rankUrl(candUrl) > rankUrl(curUrl) ? candUrl : curUrl;
+          const mergedArtists = Array.from(new Set([...(Array.isArray(cur.artists)?cur.artists:[]), ...(Array.isArray(e.artists)?e.artists:[])].map(a=>typeof a==='object'? (a.name||'') : a).filter(Boolean)));
+          const mergedGenres = Array.from(new Set([...(Array.isArray(cur.normalizedGenres)?cur.normalizedGenres:[]), ...(Array.isArray(e.normalizedGenres)?e.normalizedGenres:[]), ...(Array.isArray(cur.genres)?cur.genres:[]), ...(Array.isArray(e.genres)?e.genres:[])]));
+          const mergedUrls = Array.from(new Set([...(Array.isArray(cur.urls)?cur.urls:[]), ...(Array.isArray(e.urls)?e.urls:[]), candUrl].filter(Boolean)));
+          const betterScore = (e.personalizedScore||0) > (cur.personalizedScore||0) ? e.personalizedScore : cur.personalizedScore;
+          byKey.set(key, {
+            ...( (e.personalizedScore||0) > (cur.personalizedScore||0) ? e : cur ),
+            artists: mergedArtists,
+            genres: mergedGenres,
+            normalizedGenres: mergedGenres,
+            urls: mergedUrls,
+            url: pickUrl || cur.url || null,
+            ticketUrl: pickUrl || cur.ticketUrl || null,
+            personalizedScore: betterScore,
+            classification: (cur.classification?.isEDM === true || e.classification?.isEDM === true) ? { ...(cur.classification||{}), ...(e.classification||{}), isEDM: true } : (cur.classification || e.classification)
+          });
+        }
+      }
+      return Array.from(byKey.values());
+    }
+
+    // Apply dedupe before any further processing
+    withScores = dedupeEvents(withScores, city);
 
     // Inject synthetic Marsh sample for QA if requested and missing
     try {

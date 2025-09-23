@@ -122,6 +122,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
     return names.slice(0,2);
   })();
   const ticketUrl = ev.ticketUrl || ev?.tickets?.ticketUrl || ev.url || ev.sourceUrl || '#';
+  const hasArtists = Array.isArray(ev.artists) && ev.artists.length > 0;
 
   return (
     <div
@@ -137,10 +138,12 @@ function EventCard({ ev, interested, onToggleInterest }) {
           <div style={{ display:'flex', gap: 8, flexWrap:'wrap', width:'100%', justifyContent:'flex-start' }}>
             {genres.map(g => <GenreLabel key={g} text={g} />)}
           </div>
-          {similar.length > 0 && (
+          {hasArtists && (
             <div style={{ display:'flex', gap: 8, flexWrap:'wrap', alignItems:'center' }}>
-              <span style={{ fontSize: 14, color: '#999999' }}>Similar to</span>
-              {similar.map(s => <span key={s} style={{ fontSize: 14, fontWeight: 500, color: '#00CFFF' }}>{s}</span>)}
+              <span style={{ fontSize: 14, color: '#999999' }}>Featuring</span>
+              { (Array.isArray(ev.artists)? ev.artists.slice(0,2).map(a=> (typeof a==='object'? a.name : a)).filter(Boolean) : []).map(s => (
+                <span key={s} style={{ fontSize: 14, fontWeight: 500, color: '#00CFFF' }}>{s}</span>
+              ))}
             </div>
           )}
           <span style={{ fontSize: 15, fontWeight: 600, color: price === 'Free' ? '#00CFFF' : '#999999' }}>{price}</span>
