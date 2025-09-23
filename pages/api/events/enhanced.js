@@ -194,7 +194,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   try {
     const artistNamesLower = artists.map(a => (typeof a === 'object' ? (a?.name || '') : String(a)).toLowerCase());
     const edmArtistAliases = [
-        'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz','armin van buuren','tiesto','martin garrix','hardwell','nina kraviz','charlotte de witte','amelie lens','adam beyer','enrico sangiuliano','uz','seven lions','kaskade','swedish house mafia','zeds dead','excision','illeniun','illenium','gareth emery','cosmic gate','boris brejcha','claptone','markus schulz','paul kalkbrenner','john digweed','sasha','gorgon city','fisher','chris lake','mathame'
+        'marsh','lane 8','spencer brown','grum','above & beyond','ilan bluestone','jody wisternoff','yotto','ben böhmer','ben bohmer','deadmau5','eric prydz','armin van buuren','tiesto','martin garrix','hardwell','nina kraviz','charlotte de witte','amelie lens','adam beyer','enrico sangiuliano','uz','seven lions','kaskade','swedish house mafia','zeds dead','excision','illeniun','illenium','gareth emery','cosmic gate','boris brejcha','claptone','markus schulz','paul kalkbrenner','john digweed','sasha','gorgon city','fisher','chris lake','mathame','popof'
       ];
     if (!textEDMMatch && artistNamesLower.some(n => edmArtistAliases.some(a => n === a || n.includes(a)))) {
       textEDMMatch = true;
@@ -626,7 +626,7 @@ export default async function handler(req, res) {
       enhance = 'true',
       edmFocus = 'true',
       userId = 'default',
-      limit = '100',
+      limit = '250',
       max = '50',
       vibeMatch = '0',
       background = 'false'
@@ -638,7 +638,7 @@ export default async function handler(req, res) {
     const { db } = await connectToDatabase();
   const eventsCollection = db.collection('events_unified');
     
-    // Build query for events near the location OR with matching city, and upcoming by date
+    // Build query for upcoming events; prefer city match first, then geo proximity
     const numLat = parseFloat(lat);
     const numLon = parseFloat(lon);
     const numRadius = parseInt(radius);
@@ -656,67 +656,81 @@ export default async function handler(req, res) {
     const escapeRegExp = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const cityRegexExact = new RegExp(`^${escapeRegExp(city)}$`, 'i');
     const cityRegexPrefix = new RegExp(`^${escapeRegExp(city)}(,|\\b)`, 'i');
+    // Tokenize city by first segment (before comma) to allow matching variants like "Toronto, ON"
+    const cityToken = String(city || '').split(',')[0].trim();
+    const tokenRegexExact = cityToken ? new RegExp(`^${escapeRegExp(cityToken)}$`, 'i') : null;
+    const tokenRegexPrefix = cityToken ? new RegExp(`^${escapeRegExp(cityToken)}(,|\\b)`, 'i') : null;
+    const tokenRegexContains = cityToken ? new RegExp(`${escapeRegExp(cityToken)}`, 'i') : null;
 
-    let combinedQuery;
-    if (String(scope).toLowerCase() === 'national') {
-      combinedQuery = upcomingFilter;
-    } else {
-      const locationFilter = {
-        $or: [
-          {
-            location: {
-              $near: {
-                $geometry: { type: 'Point', coordinates: [numLon, numLat] },
-                $maxDistance: numRadius * 1609.34
-              }
-            }
-          },
-          {
-            'venue.location': {
-              $near: {
-                $geometry: { type: 'Point', coordinates: [numLon, numLat] },
-                $maxDistance: numRadius * 1609.34
-              }
-            }
-          },
-          { 'venue.city': cityRegexExact },
-          { city: cityRegexExact },
-          // Prefix match handles values like "Toronto, ON"
-          { 'venue.city': cityRegexPrefix },
-          { city: cityRegexPrefix }
-        ]
-      };
-      combinedQuery = { $and: [upcomingFilter, locationFilter] };
-    }
+    // City-first OR conditions (robust: exact, prefix, token exact/prefix/contains)
+    const cityOr = [
+      { 'venue.city': cityRegexExact },
+      { city: cityRegexExact },
+      { 'venue.city': cityRegexPrefix },
+      { city: cityRegexPrefix },
+      ...(tokenRegexExact ? [ { 'venue.city': tokenRegexExact }, { city: tokenRegexExact } ] : []),
+      ...(tokenRegexPrefix ? [ { 'venue.city': tokenRegexPrefix }, { city: tokenRegexPrefix } ] : []),
+      ...(tokenRegexContains ? [ { 'venue.city': tokenRegexContains }, { city: tokenRegexContains } ] : [])
+    ];
 
     let baseEvents = [];
     try {
-      console.log('🔍 Enhanced API MongoDB Query (combined):', JSON.stringify(combinedQuery, null, 2));
-      baseEvents = await eventsCollection
-        .find(combinedQuery)
-        .limit(parseInt(limit) || 100)
-        .toArray();
-      // NEW: If near query returns zero, attempt city/date fallback before giving up (local scope only)
-      if (String(scope).toLowerCase() !== 'national' && (!baseEvents || baseEvents.length === 0)) {
-        const cityFallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
-        console.log('ℹ️ Near returned 0; trying city/date fallback:', JSON.stringify(cityFallbackQuery, null, 2));
+      if (String(scope).toLowerCase() === 'national') {
+        console.log('🔍 Enhanced API MongoDB Query (national):', JSON.stringify(upcomingFilter, null, 2));
         baseEvents = await eventsCollection
-          .find(cityFallbackQuery)
+          .find(upcomingFilter)
+          .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
           .limit(parseInt(limit) || 100)
           .toArray();
-      }
-    } catch (geoErr) {
-      // Fallback if there is no 2dsphere index or $near not supported on fields
-      console.warn('⚠️ Geo $near query failed, falling back to city/date filter:', geoErr.message);
-      let fallbackQuery;
-      if (String(scope).toLowerCase() === 'national') {
-        fallbackQuery = upcomingFilter;
       } else {
-        fallbackQuery = { $and: [ upcomingFilter, { $or: [ { 'venue.city': cityRegexExact }, { city: cityRegexExact }, { 'venue.city': cityRegexPrefix }, { city: cityRegexPrefix } ] } ] };
+        // 1) City-first query
+        const cityQuery = { $and: [ upcomingFilter, { $or: cityOr } ] };
+        console.log('🔍 Enhanced API MongoDB Query (city-first):', JSON.stringify(cityQuery, null, 2));
+        baseEvents = await eventsCollection
+          .find(cityQuery)
+          .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
+          .limit(parseInt(limit) || 100)
+          .toArray();
+
+        // 2) If still empty, attempt geo-near queries sequentially (avoid $near in $or)
+        if (!baseEvents || baseEvents.length === 0 && Number.isFinite(numLat) && Number.isFinite(numLon) && Number.isFinite(numRadius) && numRadius > 0) {
+          const maxDist = numRadius * 1609.34;
+          const nearOpts = { $geometry: { type: 'Point', coordinates: [numLon, numLat] }, $maxDistance: maxDist };
+          try {
+            const nearQuery1 = { $and: [ upcomingFilter, { location: { $near: nearOpts } } ] };
+            console.log('ℹ️ City returned 0; trying geo $near on location:', JSON.stringify(nearQuery1, null, 2));
+            baseEvents = await eventsCollection
+              .find(nearQuery1)
+              .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
+              .limit(parseInt(limit) || 100)
+              .toArray();
+          } catch (e1) {
+            console.warn('⚠️ Geo $near on location failed:', e1.message);
+          }
+          if (!baseEvents || baseEvents.length === 0) {
+            try {
+              const nearQuery2 = { $and: [ upcomingFilter, { 'venue.location': { $near: nearOpts } } ] };
+              console.log('ℹ️ Trying geo $near on venue.location:', JSON.stringify(nearQuery2, null, 2));
+              baseEvents = await eventsCollection
+                .find(nearQuery2)
+                .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
+                .limit(parseInt(limit) || 100)
+                .toArray();
+            } catch (e2) {
+              console.warn('⚠️ Geo $near on venue.location failed:', e2.message);
+            }
+          }
+        }
       }
+    } catch (err) {
+      console.warn('⚠️ Query error, falling back to city-only filter:', err.message);
+      const fallbackQuery = String(scope).toLowerCase() === 'national'
+        ? upcomingFilter
+        : { $and: [ upcomingFilter, { $or: cityOr } ] };
       console.log('🔍 Enhanced API MongoDB Query (fallback):', JSON.stringify(fallbackQuery, null, 2));
       baseEvents = await eventsCollection
         .find(fallbackQuery)
+        .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
         .limit(parseInt(limit) || 100)
         .toArray();
     }

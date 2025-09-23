@@ -288,6 +288,8 @@ export default function EnhancedEventList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [debugInfo, setDebugInfo] = useState(null);
+  // Lightweight debug toggle (hidden by default). Enable via UI chip or URL ?debug=1
+  const [showDebug, setShowDebug] = useState(false);
   // SURGICAL ADDITION: Location state for debugging
   const [userLocation, setUserLocation] = useState(null);
   // NEW: Notice when we fall back from detected/selected location
@@ -308,6 +310,14 @@ export default function EnhancedEventList({
   const showClientQA = (typeof window !== 'undefined')
     ? (new URLSearchParams(window.location.search).get('qa') === '1')
     : false;
+  // Initialize debug from URL flag once on mount
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined') return;
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('debug') === '1') setShowDebug(true);
+    } catch {}
+  }, []);
 
   // Sync when userProfile changes
   useEffect(() => { setSavedIds(new Set(userProfile?.savedEventIds || [])); }, [userProfile?.savedEventIds]);
@@ -321,7 +331,7 @@ export default function EnhancedEventList({
   // SURGICAL ADDITION: Trigger reload when filters change
   useEffect(() => {
     // Client cache to avoid constant refetching on navigation within session
-  const CACHE_KEY = 'tiko_events_cache_v2';
+    const CACHE_KEY = 'tiko_events_cache_v2';
     const keyParts = [
       location?.city || 'unknown',
       location?.latitude || 'lat',
@@ -336,27 +346,32 @@ export default function EnhancedEventList({
       const raw = sessionStorage.getItem(scopedKey);
       if (raw) {
         const cached = JSON.parse(raw);
-  // 60 min TTL (hourly cache)
-  if (Date.now() - cached._ts < 60 * 60 * 1000 && Array.isArray(cached.events)) {
-          setEvents(cached.events);
-          setLoading(false);
-          setDebugInfo({
-            query: `Cached: ${cached.events.length} events`,
-            timestamp: new Date().toISOString(),
-            source: 'client-cache',
-            vibeMatchFilter: vibeMatch
-          });
-          if (onDataSourceUpdate) {
-            onDataSourceUpdate({
-              isReal: true,
-              lastFetch: new Date().toISOString(),
-              eventsFound: cached.events.length,
-              vibeMatchFilter: vibeMatch,
-              location: location?.city || 'Toronto',
-              source: 'client-cache'
+        // 60 min TTL (hourly cache). Only trust cache if it has > 0 events.
+        if (Date.now() - cached._ts < 60 * 60 * 1000 && Array.isArray(cached.events)) {
+          if ((cached.events || []).length > 0) {
+            setEvents(cached.events);
+            setLoading(false);
+            setDebugInfo({
+              query: `Cached: ${cached.events.length} events`,
+              timestamp: new Date().toISOString(),
+              source: 'client-cache',
+              vibeMatchFilter: vibeMatch
             });
+            if (onDataSourceUpdate) {
+              onDataSourceUpdate({
+                isReal: true,
+                lastFetch: new Date().toISOString(),
+                eventsFound: cached.events.length,
+                vibeMatchFilter: vibeMatch,
+                location: location?.city || 'Toronto',
+                source: 'client-cache'
+              });
+            }
+            return; // Skip network
+          } else {
+            // Clear stale zero-result cache so we fetch fresh data
+            try { sessionStorage.removeItem(scopedKey); } catch {}
           }
-          return; // Skip network
         }
       }
     } catch {}
@@ -435,7 +450,8 @@ export default function EnhancedEventList({
 
   // Helper to build a deterministic scoped cache key
   const buildScopedKey = () => {
-    const CACHE_KEY = 'tiko_events_cache_v1';
+    // Align with main cache key version to avoid mismatches on retry
+    const CACHE_KEY = 'tiko_events_cache_v2';
     const keyParts = [
       location?.city || userLocation?.city || 'unknown',
       (location?.latitude || userLocation?.latitude || 'lat').toString(),
@@ -878,6 +894,22 @@ export default function EnhancedEventList({
           }}
         >
           ♥ favourites
+        </button>
+
+        <button
+          onClick={() => setShowDebug(prev => !prev)}
+          aria-pressed={showDebug}
+          className="filter-chip"
+          title="Toggle debug panel"
+          style={{
+            padding:'6px 10px',
+            borderRadius:999,
+            background: showDebug ? 'linear-gradient(90deg, rgba(0,207,255,0.18), rgba(255,0,204,0.18))' : '#0f1420',
+            color:'#E6E6E6',
+            border:'1px solid rgba(0,255,255,0.2)'
+          }}
+        >
+          🧪 debug
         </button>
 
         <button
@@ -1330,7 +1362,7 @@ export default function EnhancedEventList({
       </div>
 
       {/* PRESERVED: Debug information for successful loads (unchanged) */}
-      {debugInfo && (
+      {debugInfo && showDebug && (
         <div className={styles.debugInfo}>
           <h4>Debug Information</h4>
           <p><strong>Query:</strong> {debugInfo.query}</p>
