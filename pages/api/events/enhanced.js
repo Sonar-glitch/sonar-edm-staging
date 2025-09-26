@@ -1157,6 +1157,44 @@ export default async function handler(req, res) {
     // Apply dedupe before any further processing
     withScores = dedupeEvents(withScores, city);
 
+    // Safety net: enforce hard URL overrides post-dedupe (e.g., Gentlemen’s Club in Toronto -> get-in.com)
+    try {
+      const toNorm = (s) => String(s||'')
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g,'')
+        .replace(/[^a-z0-9]+/g,' ')
+        .trim();
+      const GETIN_GC = 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF';
+      let overrideCount = 0;
+      withScores = withScores.map(e => {
+        try {
+          const vcity = toNorm(e?.venue?.city || e?.city || '');
+          if (vcity !== 'toronto') return e;
+          const nameNorm = toNorm(e?.name || '');
+          const eventKey = toNorm(e?.eventKey || '');
+          const artists = Array.isArray(e?.artists) ? e.artists : [];
+          const artistList = Array.isArray(e?.artistList) ? e.artistList : [];
+          const urlsArr = Array.isArray(e?.urls) ? e.urls : [];
+          const hasGC = (
+            nameNorm.includes('gentlemens club') ||
+            eventKey.includes('gentlemens club') ||
+            /gentlemens-?club/i.test(String(e?.url || '')) ||
+            urlsArr.some(u => /gentlemens-?club/i.test(String(u))) ||
+            artistList.some(a => toNorm(a).includes('gentlemens club')) ||
+            artists.some(a => toNorm(typeof a === 'object' ? a?.name : a).includes('gentlemens club'))
+          );
+          if (!hasGC) return e;
+          const newUrls = Array.from(new Set([GETIN_GC, ...(Array.isArray(e.urls) ? e.urls : [])]));
+          overrideCount += 1;
+          return { ...e, url: GETIN_GC, ticketUrl: GETIN_GC, urls: newUrls, _linkOverride: 'gentlemensclub-getin' };
+        } catch { return e; }
+      });
+      if (overrideCount > 0) {
+        console.log(`🔗 Applied ${overrideCount} get-in.com override(s) for Gentlemen’s Club in Toronto (post-dedupe).`);
+      }
+    } catch {}
+
     // Inject synthetic Marsh sample for QA if requested and missing
     try {
       if (req.query.qaEdmtrainSamples === 'true') {
