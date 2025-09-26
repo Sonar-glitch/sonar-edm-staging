@@ -85,30 +85,75 @@ function formatPrice(priceRange) {
   return 'Price TBA';
 }
 
+// Helper: robust local event start datetime from mixed fields
+function getEventStartLocal(ev) {
+  try {
+    // Prefer explicit local, then UTC, then compose from date+startTime
+    if (ev?.startLocal) {
+      const d = new Date(ev.startLocal); if (!isNaN(d)) return d;
+    }
+    if (ev?.startUtc) {
+      const d = new Date(ev.startUtc); if (!isNaN(d)) return d;
+    }
+    if (ev?.date && ev?.startTime) {
+      // Compose local datetime from ISO date and time string HH:MM[:SS]
+      const t = String(ev.startTime).trim();
+      const [hh='00', mm='00', ss='00'] = t.split(':');
+      const d = new Date(ev.date);
+      if (!isNaN(d)) {
+        d.setHours(Number(hh)||0, Number(mm)||0, Number(ss)||0, 0);
+        return d;
+      }
+    }
+    if (ev?.date) { const d = new Date(ev.date); if (!isNaN(d)) return d; }
+  } catch {}
+  return null;
+}
+
 function toLocalParts(ev) {
-  const dt = ev?.date ? new Date(ev.date) : (ev?.startLocal ? new Date(ev.startLocal) : (ev?.startUtc ? new Date(ev.startUtc) : null));
-  if (!dt || isNaN(dt)) return { dateStr: 'Date TBD', timeStr: '' };
+  const dt = getEventStartLocal(ev);
+  if (!dt || isNaN(dt)) return { dateStr: 'Date TBD', timeStr: '', dt: null };
   const dateStr = dt.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
   const timeStr = dt.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', hour12:true });
   return { dateStr, timeStr, dt };
 }
 
-function relDaysText(dt) {
+// Human friendly relative label with hours/minutes within 24h
+function relativeTimeLabel(dt) {
   if (!dt) return '';
-  const today = new Date();
-  const diff = Math.ceil((dt.getTime() - today.getTime()) / 86400000);
-  if (diff <= 0) return 'Today';
-  if (diff === 1) return 'in 1 day';
-  return `in ${diff} days`;
+  const now = new Date();
+  const ms = dt.getTime() - now.getTime();
+  const past = ms < 0;
+  const absMs = Math.abs(ms);
+  const minutes = Math.round(absMs / 60000);
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+
+  const startOfToday = new Date(now); startOfToday.setHours(0,0,0,0);
+  const endOfToday = new Date(now); endOfToday.setHours(23,59,59,999);
+  const startOfTomorrow = new Date(startOfToday); startOfTomorrow.setDate(startOfToday.getDate()+1);
+  const endOfTomorrow = new Date(endOfToday); endOfTomorrow.setDate(endOfToday.getDate()+1);
+
+  if (!past && dt <= endOfToday) {
+    if (hours === 0) return `in ${mins}m`;
+    return `in ${hours}h${mins?` ${mins}m`:''}`;
+  }
+  if (!past && dt > endOfToday && dt <= endOfTomorrow) return 'Tomorrow';
+  if (past && dt >= startOfToday && dt <= endOfToday) return 'Started';
+  if (past && dt < startOfToday) return 'Past';
+  // Fallback for future dates > 1 day
+  const days = Math.ceil(ms / 86400000);
+  return days === 1 ? 'in 1 day' : `in ${days} days`;
 }
 
 function EventCard({ ev, interested, onToggleInterest }) {
   const { dateStr, timeStr, dt } = toLocalParts(ev);
-  const rel = relDaysText(dt);
+  const rel = relativeTimeLabel(dt);
   const price = formatPrice(ev.priceRange);
   const title = ev.name || ev.title || 'Untitled Event';
   const venueName = typeof ev.venue === 'object' ? (ev.venue?.name || ev.venue?.title || ev.venue?.venue || 'Venue TBD') : (ev.venue || 'Venue TBD');
-  const match = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : 0);
+  const baseMatch = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : 0);
+  const match = Number.isFinite(ev.displayScore) ? ev.displayScore : baseMatch;
   const breakdown = ev.personalizedScoreBreakdown || ev.scoreBreakdown || [];
   const hardCap = ev.hardCap;
   const genres = Array.isArray(ev.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres.slice(0,2).map(g => String(g).replace(/\b\w/g, c=>c.toUpperCase())) : (Array.isArray(ev.genres) ? ev.genres.slice(0,2) : []);
@@ -314,15 +359,69 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
       const txt = `${e?.city||''} ${(e?.venue?.city)||''}`.toLowerCase();
       return /(new york|los angeles|miami|london|berlin|amsterdam|paris|madrid|rome|barcelona|tokyo|sydney|melbourne|mexico city|chicago|las vegas|san francisco|boston|seattle|detroit|philadelphia)/.test(txt);
     });
-    return list;
+    // Only future/upcoming events (exclude past dates)
+    const now = new Date();
+    return list.filter(e => {
+      const d = getEventStartLocal(e); return d && d.getTime() >= now.getTime();
+    });
   }, [events, savedIds, filters]);
 
-  // Grouping: Must See (score > 90) and Tomorrow (others for demo)
+  // Grouping + Local score amplifier (recency + repeated series)
   // Apply vibe threshold locally for display (vibeMatch is min score)
   const minScore = Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0);
-  const thresholded = filtered.filter(e => (e.personalizedScore||0) >= minScore);
-  const mustSee = thresholded.filter(e => (e.personalizedScore||0) > 90);
-  const tomorrow = thresholded;
+  const now = new Date();
+  const startOfToday = new Date(now); startOfToday.setHours(0,0,0,0);
+  const endOfToday = new Date(now); endOfToday.setHours(23,59,59,999);
+  const startOfTomorrow = new Date(startOfToday); startOfTomorrow.setDate(startOfToday.getDate()+1);
+  const endOfTomorrow = new Date(endOfToday); endOfTomorrow.setDate(endOfToday.getDate()+1);
+  const weekAhead = new Date(now.getTime() + 7*86400000);
+
+  // Build series frequency map (use name prefix before dash as coarse series key)
+  const seriesCounts = (() => {
+    const m = new Map();
+    for (const e of filtered) {
+      const key = String(e?.name || e?.title || '').toLowerCase().split(' - ')[0].trim();
+      if (!key) continue;
+      m.set(key, (m.get(key) || 0) + 1);
+    }
+    return m;
+  })();
+
+  // Compute adjusted display scores and cache dt
+  const thresholded = filtered.map(e => {
+    const dt = getEventStartLocal(e);
+    const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
+    let boost = 0;
+    if (dt) {
+      const hoursUntil = (dt.getTime() - now.getTime()) / 3600000;
+      if (hoursUntil <= 3) boost += 10; else
+      if (hoursUntil <= 6) boost += 8; else
+      if (hoursUntil <= 12) boost += 6; else
+      if (hoursUntil <= 24) boost += 5; else
+      if (hoursUntil <= 48) boost += 3; else
+      if (hoursUntil <= 72) boost += 2;
+    }
+    const sKey = String(e?.name || e?.title || '').toLowerCase().split(' - ')[0].trim();
+    const freq = seriesCounts.get(sKey) || 0;
+    if (freq >= 3) boost += 6; else if (freq === 2) boost += 3;
+    const displayScore = Math.max(0, Math.min(100, Math.round(base + boost)));
+    return { ...e, displayScore, _computedDt: dt };
+  }).filter(e => (e.displayScore >= minScore));
+
+  // Buckets
+  const tonight = thresholded.filter(e => e._computedDt && e._computedDt <= endOfToday);
+  const tomorrow = thresholded.filter(e => e._computedDt && e._computedDt > endOfToday && e._computedDt <= endOfTomorrow);
+  const upcoming = thresholded.filter(e => e._computedDt && e._computedDt > endOfTomorrow);
+
+  // Must See: top by adjusted score within 7 days
+  const within7d = thresholded.filter(e => e._computedDt && e._computedDt <= weekAhead);
+  const mustSee = within7d.sort((a,b) => (b.displayScore - a.displayScore)).slice(0, 6);
+
+  // Exclude Must See from other sections to avoid duplication
+  const mustIds = new Set(mustSee.map(e => String(e._id || e.id || e.sourceId || e.eventId || e.name)));
+  const tonightFinal = tonight.filter(e => !mustIds.has(String(e._id || e.id || e.sourceId || e.eventId || e.name)));
+  const tomorrowFinal = tomorrow.filter(e => !mustIds.has(String(e._id || e.id || e.sourceId || e.eventId || e.name)));
+  const upcomingFinal = upcoming.filter(e => !mustIds.has(String(e._id || e.id || e.sourceId || e.eventId || e.name)));
 
   const onToggleInterest = async (ev) => {
     const id = String(ev._id || ev.id || ev.eventId || ev.sourceId || '');
@@ -351,13 +450,25 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
         ))}
       </Section>
 
-      <Section title='Tomorrow' defaultOpen>
-        {tomorrow.map(ev => (
-          <EventCard key={`t-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
+      <Section title='Tonight' defaultOpen>
+        {tonightFinal.map(ev => (
+          <EventCard key={`ton-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
 
-      {mustSee.length === 0 && tomorrow.length === 0 && (
+      <Section title='Tomorrow' defaultOpen>
+        {tomorrowFinal.map(ev => (
+          <EventCard key={`tom-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
+        ))}
+      </Section>
+
+      <Section title='Upcoming' defaultOpen>
+        {upcomingFinal.map(ev => (
+          <EventCard key={`up-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
+        ))}
+      </Section>
+
+      {mustSee.length === 0 && tonightFinal.length === 0 && tomorrowFinal.length === 0 && upcomingFinal.length === 0 && (
         <div style={{
           marginTop: 12,
           padding: '12px 16px',
