@@ -1000,11 +1000,22 @@ export default async function handler(req, res) {
         const vname = toNorm(e?.venue?.name || e?.displayVenue || '');
         const vcity = toNorm(e?.venue?.city || e?.city || '');
         const key = `${vname}|${vcity}`;
-        const OVERRIDES = new Map([
+        // Venue-based exact override
+        const VENUE_OVERRIDES = new Map([
           ['gentlemens club|toronto', 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF']
         ]);
-        const overrideUrl = OVERRIDES.get(key);
-        if (overrideUrl) push(overrideUrl);
+        const venueOverride = VENUE_OVERRIDES.get(key);
+        if (venueOverride) push(venueOverride);
+
+        // Artist/Event-name based override (broader and more reliable than venue match)
+        const nameNorm = toNorm(e?.name || '');
+        const artists = Array.isArray(e?.artists) ? e.artists : [];
+        const artistMatch = artists.some(a => toNorm(typeof a === 'object' ? a?.name : a).includes('gentlemens club'));
+        const eventMatch = nameNorm.includes('gentlemens club');
+        const cityMatch = vcity === 'toronto';
+        if (cityMatch && (artistMatch || eventMatch)) {
+          push('https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF');
+        }
       } catch {}
       push(e.ticketUrl);
       push(e?.tickets?.ticketUrl);
