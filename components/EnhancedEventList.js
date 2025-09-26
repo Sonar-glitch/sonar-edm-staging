@@ -1146,20 +1146,8 @@ export default function EnhancedEventList({
                   return;
                 }
                 
-                // Choose best link; explicitly prioritize get-in and direct ticketing; avoid edmtrain when possible
-                const candidates = [event.url, event.ticketUrl, event?.tickets?.ticketUrl, ...(Array.isArray(event.urls)?event.urls:[])].filter(Boolean);
-                const lc = (u) => String(u).toLowerCase();
-                const best =
-                  // 1) get-in.com exact match
-                  candidates.find(u => /\bget-in\.com\b/i.test(u)) ||
-                  // 2) common direct ticketing domains
-                  candidates.find(u => /(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|showclix|frontgatetickets|universe\.com)\b/i.test(u)) ||
-                  // 3) RA direct
-                  candidates.find(u => /(^|\.)ra\.co\b|residentadvisor/i.test(u)) ||
-                  // 4) any non-edmtrain link
-                  candidates.find(u => !/(^|\.)edmtrain\.com\b/i.test(lc(u))) ||
-                  // 5) last resort
-                  candidates.find(u => u && u !== '#');
+                // Use the same helper as the ticket button so behavior is consistent
+                const best = pickBestLink(event);
                 if (best) {
                   console.log('🚀 Opening best event URL:', best);
                   window.open(best, '_blank');

@@ -21,13 +21,49 @@ export default async function handler(req, res) {
     const twentyFourHoursAgo = new Date();
     twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
 
-    const cachedResult = await db.collection('events_cache').findOne({ 
+    const forceRefresh = String(req.query.force || req.query.refresh || 'false').toLowerCase() === 'true';
+    const cachedResult = !forceRefresh ? await db.collection('events_cache').findOne({ 
       userId,
       timestamp: { $gte: twentyFourHoursAgo }
-    });
+    }) : null;
+
+    // Helper: normalize and enforce Gentlemen's Club override on any event list
+    const enforceOverrides = (list) => {
+      try {
+        const toNorm = (s) => String(s||'')
+          .toLowerCase()
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g,'')
+          .replace(/[^a-z0-9]+/g,' ')
+          .trim();
+        const GETIN_GC = 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF';
+        return (Array.isArray(list) ? list : []).map(e => {
+          try {
+            const vcity = toNorm(e?.venue?.city || e?.city || '');
+            if (vcity !== 'toronto') return e;
+            const nameNorm = toNorm(e?.name || '');
+            const eventKey = toNorm(e?.eventKey || '');
+            const artists = Array.isArray(e?.artists) ? e.artists : [];
+            const artistList = Array.isArray(e?.artistList) ? e.artistList : [];
+            const urlsArr = Array.isArray(e?.urls) ? e.urls : [];
+            const hasGC = (
+              nameNorm.includes('gentlemens club') ||
+              eventKey.includes('gentlemens club') ||
+              /gentlemens-?club/i.test(String(e?.url || '')) ||
+              urlsArr.some(u => /gentlemens-?club/i.test(String(u))) ||
+              artistList.some(a => toNorm(a).includes('gentlemens club')) ||
+              artists.some(a => toNorm(typeof a === 'object' ? a?.name : a).includes('gentlemens club'))
+            );
+            if (!hasGC) return e;
+            const newUrls = Array.from(new Set([GETIN_GC, ...(Array.isArray(e.urls) ? e.urls : [])]));
+            return { ...e, url: GETIN_GC, ticketUrl: GETIN_GC, urls: newUrls, _linkOverride: 'gentlemensclub-getin' };
+          } catch { return e; }
+        });
+      } catch { return Array.isArray(list) ? list : []; }
+    };
 
     if (cachedResult) {
-      const cachedEvents = cachedResult.events || [];
+      const cachedEvents = enforceOverrides(cachedResult.events || []);
       console.log(`🚀 Cache hit - returning ${cachedEvents.length} cached events (age: ${Math.floor((new Date() - cachedResult.timestamp) / 1000 / 60)} min)`);
       
       return res.status(200).json({
@@ -50,7 +86,7 @@ export default async function handler(req, res) {
     // 🔄 Cache miss - try immediate live fetch from enhanced API
     console.log(`⚡ Cache miss - attempting live fetch from /api/events/enhanced`);
 
-    let fetchedEvents = [];
+  let fetchedEvents = [];
     let enhancementStats = null;
     try {
       const base = process.env.NEXTAUTH_URL || process.env.VERCEL_URL || process.env.SITE_URL;
@@ -59,7 +95,7 @@ export default async function handler(req, res) {
         const resp = await fetch(url);
         if (resp.ok) {
           const body = await resp.json();
-          fetchedEvents = body.events || [];
+          fetchedEvents = enforceOverrides(body.events || []);
           enhancementStats = body.enhancementStats || null;
 
           // Cache the fresh data for this (possibly public) user
@@ -91,7 +127,7 @@ export default async function handler(req, res) {
           .sort({ date: 1 })
           .limit(20)
           .toArray();
-        fetchedEvents = fallback || [];
+        fetchedEvents = enforceOverrides(fallback || []);
       } catch (e) {
         console.warn('⚠️ DB fallback for cache miss failed:', e.message);
       }
