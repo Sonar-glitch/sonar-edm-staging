@@ -991,6 +991,52 @@ export default async function handler(req, res) {
       };
     });
 
+    // Helper: sanitize outbound URLs to remove edmtrain referral tags and unsafe params
+    // Optional: add affiliate tags for official vendors (placeholder; returns unchanged until configured)
+    function maybeAddAffiliate(u) {
+      try {
+        if (!u) return u;
+        const url = new URL(u);
+        const host = (url.hostname || '').toLowerCase();
+        // Example stubs (disabled):
+        // if (host.includes('ticketmaster.com')) {
+        //   // Ticketmaster typically uses 'brand' or partner links; affiliate handled via LinkinBio or Rakuten; placeholder
+        // }
+        // if (host.includes('eventbrite.com')) {
+        //   // Eventbrite affiliate example would use eb_id or affiliate param set via Partner Program; placeholder
+        // }
+        return url.toString();
+      } catch { return u; }
+    }
+
+    function sanitizeOutboundUrl(u) {
+      try {
+        if (!u) return u;
+        const url = new URL(maybeAddAffiliate(u));
+        const host = (url.hostname || '').toLowerCase();
+        // If it's an edmtrain link, drop referral/query entirely and keep canonical path
+        if (host.includes('edmtrain.com')) {
+          url.search = '';
+          return url.toString();
+        }
+        // Remove only edmtrain-attributed referral/tracking params on external sellers
+        const params = url.searchParams;
+        const keys = Array.from(params.keys());
+        let changed = false;
+        for (const k of keys) {
+          const v = params.get(k) || '';
+          const isUTM = /^utm_/i.test(k);
+          const isRef = /^(ref|referrer|src|source|via|aff|affiliate|utm_source)$/i.test(k);
+          const isRefersion = /^rfsn$/i.test(k);
+          if ((isUTM || isRef || isRefersion) && /edmtrain/i.test(v)) {
+            params.delete(k);
+            changed = true;
+          }
+        }
+        return url.toString();
+      } catch { return u; }
+    }
+
     // Helper: pick a preferred external URL with explicit ranking (prefer get-in and direct ticketing; avoid edmtrain)
     async function pickBestUrlAsync(e, { db } = {}) {
       const urls = [];
@@ -1094,10 +1140,10 @@ export default async function handler(req, res) {
       try {
         if (best && /edmtrain\.com/.test(String(best).toLowerCase())) {
           const resolved = await resolveEdmtrainLink(best, { db });
-          if (resolved && rankUrl(resolved) > rankUrl(best)) return resolved;
+          if (resolved && rankUrl(resolved) > rankUrl(best)) return sanitizeOutboundUrl(resolved);
         }
       } catch {}
-      return best || null;
+      return best ? sanitizeOutboundUrl(best) : null;
     }
 
     // Helper: timezone-aware YYYY-MM-DD for requested city (fallback UTC)
@@ -1141,7 +1187,7 @@ export default async function handler(req, res) {
             ...e,
             url: bestUrl || e.url || null,
             ticketUrl: bestUrl || e.ticketUrl || e?.tickets?.ticketUrl || null,
-            urls: Array.from(new Set([...(Array.isArray(e.urls)?e.urls:[]), bestUrl].filter(Boolean)))
+            urls: Array.from(new Set([...(Array.isArray(e.urls)?e.urls:[]), bestUrl].filter(Boolean))).map(sanitizeOutboundUrl)
           });
         } else {
           // Prefer non-edmtrain URL and higher score; union artists/genres/urls
@@ -1159,7 +1205,7 @@ export default async function handler(req, res) {
           const pickUrl = rankUrl(candUrl) > rankUrl(curUrl) ? candUrl : curUrl;
           const mergedArtists = Array.from(new Set([...(Array.isArray(cur.artists)?cur.artists:[]), ...(Array.isArray(e.artists)?e.artists:[])].map(a=>typeof a==='object'? (a.name||'') : a).filter(Boolean)));
           const mergedGenres = Array.from(new Set([...(Array.isArray(cur.normalizedGenres)?cur.normalizedGenres:[]), ...(Array.isArray(e.normalizedGenres)?e.normalizedGenres:[]), ...(Array.isArray(cur.genres)?cur.genres:[]), ...(Array.isArray(e.genres)?e.genres:[])]));
-          const mergedUrls = Array.from(new Set([...(Array.isArray(cur.urls)?cur.urls:[]), ...(Array.isArray(e.urls)?e.urls:[]), candUrl].filter(Boolean)));
+          const mergedUrls = Array.from(new Set([...(Array.isArray(cur.urls)?cur.urls:[]), ...(Array.isArray(e.urls)?e.urls:[]), candUrl].filter(Boolean))).map(sanitizeOutboundUrl);
           const betterScore = (e.personalizedScore||0) > (cur.personalizedScore||0) ? e.personalizedScore : cur.personalizedScore;
           byKey.set(key, {
             ...( (e.personalizedScore||0) > (cur.personalizedScore||0) ? e : cur ),
@@ -1167,8 +1213,8 @@ export default async function handler(req, res) {
             genres: mergedGenres,
             normalizedGenres: mergedGenres,
             urls: mergedUrls,
-            url: pickUrl || cur.url || null,
-            ticketUrl: pickUrl || cur.ticketUrl || null,
+            url: pickUrl ? sanitizeOutboundUrl(pickUrl) : (cur.url ? sanitizeOutboundUrl(cur.url) : null),
+            ticketUrl: pickUrl ? sanitizeOutboundUrl(pickUrl) : (cur.ticketUrl ? sanitizeOutboundUrl(cur.ticketUrl) : null),
             personalizedScore: betterScore,
             classification: (cur.classification?.isEDM === true || e.classification?.isEDM === true) ? { ...(cur.classification||{}), ...(e.classification||{}), isEDM: true } : (cur.classification || e.classification)
           });
@@ -1233,8 +1279,8 @@ export default async function handler(req, res) {
           // Only replace if current is edmtrain or clearly worse
           if (curRank <= 0 || candidate.rank - curRank >= 10) {
             harmonized++;
-            const newUrl = candidate.url;
-            const newUrls = Array.from(new Set([newUrl, ...(Array.isArray(ev.urls)? ev.urls : [])]));
+            const newUrl = sanitizeOutboundUrl(candidate.url);
+            const newUrls = Array.from(new Set([newUrl, ...(Array.isArray(ev.urls)? ev.urls : [])])).map(sanitizeOutboundUrl);
             return { ...ev, url: newUrl, ticketUrl: newUrl, urls: newUrls };
           }
           return ev;
@@ -1263,7 +1309,8 @@ export default async function handler(req, res) {
           };
           if (rank(best) > rank(cur)) {
             adjusted++;
-            resolvedList.push({ ...ev, url: best, ticketUrl: best, urls: Array.from(new Set([best, ...(Array.isArray(ev.urls)?ev.urls:[])])) });
+            const clean = sanitizeOutboundUrl(best);
+            resolvedList.push({ ...ev, url: clean, ticketUrl: clean, urls: Array.from(new Set([clean, ...(Array.isArray(ev.urls)?ev.urls:[])])).map(sanitizeOutboundUrl) });
           } else {
             resolvedList.push(ev);
           }
@@ -1301,9 +1348,9 @@ export default async function handler(req, res) {
             artists.some(a => toNorm(typeof a === 'object' ? a?.name : a).includes('gentlemens club'))
           );
           if (!hasGC) return e;
-          const newUrls = Array.from(new Set([GETIN_GC, ...(Array.isArray(e.urls) ? e.urls : [])]));
+          const newUrls = Array.from(new Set([GETIN_GC, ...(Array.isArray(e.urls) ? e.urls : [])])).map(sanitizeOutboundUrl);
           overrideCount += 1;
-          return { ...e, url: GETIN_GC, ticketUrl: GETIN_GC, urls: newUrls, _linkOverride: 'gentlemensclub-getin' };
+          return { ...e, url: sanitizeOutboundUrl(GETIN_GC), ticketUrl: sanitizeOutboundUrl(GETIN_GC), urls: newUrls, _linkOverride: 'gentlemensclub-getin' };
         } catch { return e; }
       });
       if (overrideCount > 0) {

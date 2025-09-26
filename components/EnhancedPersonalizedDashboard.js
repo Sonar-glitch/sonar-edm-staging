@@ -413,15 +413,9 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
   const tomorrow = thresholded.filter(e => e._computedDt && e._computedDt > endOfToday && e._computedDt <= endOfTomorrow);
   const upcoming = thresholded.filter(e => e._computedDt && e._computedDt > endOfTomorrow);
 
-  // Must See: top by adjusted score within 7 days
-  const within7d = thresholded.filter(e => e._computedDt && e._computedDt <= weekAhead);
+  // Must See: top by adjusted score within 7 days, stricter threshold >=85
+  const within7d = thresholded.filter(e => e._computedDt && e._computedDt <= weekAhead && e.displayScore >= 85);
   const mustSee = within7d.sort((a,b) => (b.displayScore - a.displayScore)).slice(0, 6);
-
-  // Exclude Must See from other sections to avoid duplication
-  const mustIds = new Set(mustSee.map(e => String(e._id || e.id || e.sourceId || e.eventId || e.name)));
-  const tonightFinal = tonight.filter(e => !mustIds.has(String(e._id || e.id || e.sourceId || e.eventId || e.name)));
-  const tomorrowFinal = tomorrow.filter(e => !mustIds.has(String(e._id || e.id || e.sourceId || e.eventId || e.name)));
-  const upcomingFinal = upcoming.filter(e => !mustIds.has(String(e._id || e.id || e.sourceId || e.eventId || e.name)));
 
   const onToggleInterest = async (ev) => {
     const id = String(ev._id || ev.id || ev.eventId || ev.sourceId || '');
@@ -444,31 +438,31 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
 
   return (
     <div>
-      <Section title='Must See' defaultOpen>
+      <Section title='Must See' defaultOpen={false}>
         {mustSee.map(ev => (
           <EventCard key={String(ev._id||ev.id)} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
 
-      <Section title='Tonight' defaultOpen>
-        {tonightFinal.map(ev => (
+      <Section title='Tonight' defaultOpen={false}>
+        {tonight.map(ev => (
           <EventCard key={`ton-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
 
-      <Section title='Tomorrow' defaultOpen>
-        {tomorrowFinal.map(ev => (
+      <Section title='Tomorrow' defaultOpen={false}>
+        {tomorrow.map(ev => (
           <EventCard key={`tom-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
 
-      <Section title='Upcoming' defaultOpen>
-        {upcomingFinal.map(ev => (
+      <Section title='Upcoming' defaultOpen={false}>
+        {upcoming.map(ev => (
           <EventCard key={`up-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
         ))}
       </Section>
 
-      {mustSee.length === 0 && tonightFinal.length === 0 && tomorrowFinal.length === 0 && upcomingFinal.length === 0 && (
+      {mustSee.length === 0 && tonight.length === 0 && tomorrow.length === 0 && upcoming.length === 0 && (
         <div style={{
           marginTop: 12,
           padding: '12px 16px',
