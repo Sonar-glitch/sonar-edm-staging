@@ -672,6 +672,9 @@ export default async function handler(req, res) {
       ...(tokenRegexPrefix ? [ { 'venue.city': tokenRegexPrefix }, { city: tokenRegexPrefix } ] : []),
       ...(tokenRegexContains ? [ { 'venue.city': tokenRegexContains }, { city: tokenRegexContains } ] : [])
     ];
+    // Normalized city equality fast-path
+    const toNorm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+    const cityNorm = toNorm(city);
 
     let baseEvents = [];
     try {
@@ -683,14 +686,46 @@ export default async function handler(req, res) {
           .limit(parseInt(limit) || 100)
           .toArray();
       } else {
-        // 1) City-first query
-        const cityQuery = { $and: [ upcomingFilter, { $or: cityOr } ] };
-        console.log('🔍 Enhanced API MongoDB Query (city-first):', JSON.stringify(cityQuery, null, 2));
+        // 1) City-first queries: normalized equality fast-paths to maximize index coverage
+        const fastCityEq = { $or: [ { 'venue.cityNorm': cityNorm }, { cityNorm: cityNorm } ] };
+        const q1 = { $and: [ { date: { $gte: now } }, fastCityEq ] };
+        console.log('🔍 Enhanced API MongoDB Query (city-eq date>=now):', JSON.stringify(q1, null, 2));
         baseEvents = await eventsCollection
-          .find(cityQuery)
-          .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
+          .find(q1)
+          .sort({ date: 1, createdAt: 1 })
           .limit(parseInt(limit) || 100)
           .toArray();
+
+        if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
+          const q2 = { $and: [ { startUtc: { $gte: now } }, fastCityEq ] };
+          console.log('ℹ️ Fallback city-eq startUtc>=now:', JSON.stringify(q2, null, 2));
+          baseEvents = await eventsCollection
+            .find(q2)
+            .sort({ startUtc: 1, createdAt: 1 })
+            .limit(parseInt(limit) || 100)
+            .toArray();
+        }
+
+        if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
+          const q3 = { $and: [ { startLocal: { $gte: now } }, fastCityEq ] };
+          console.log('ℹ️ Fallback city-eq startLocal>=now:', JSON.stringify(q3, null, 2));
+          baseEvents = await eventsCollection
+            .find(q3)
+            .sort({ startLocal: 1, createdAt: 1 })
+            .limit(parseInt(limit) || 100)
+            .toArray();
+        }
+
+        // 2) If still empty, attempt regex city matching (slow path)
+        if (!baseEvents || baseEvents.length === 0) {
+          const cityQuery = { $and: [ upcomingFilter, { $or: cityOr } ] };
+          console.log('ℹ️ City-eq returned 0; trying regex city match:', JSON.stringify(cityQuery, null, 2));
+          baseEvents = await eventsCollection
+            .find(cityQuery)
+            .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
+            .limit(parseInt(limit) || 100)
+            .toArray();
+        }
 
         // 2) If still empty, attempt geo-near queries sequentially (avoid $near in $or)
         if (!baseEvents || baseEvents.length === 0 && Number.isFinite(numLat) && Number.isFinite(numLon) && Number.isFinite(numRadius) && numRadius > 0) {
@@ -955,7 +990,7 @@ export default async function handler(req, res) {
       };
     });
 
-    // Helper: pick a preferred external URL (avoid edmtrain)
+    // Helper: pick a preferred external URL with explicit ranking (prefer get-in and direct ticketing; avoid edmtrain)
     function pickBestUrl(e) {
       const urls = [];
       const push = (u) => { if (typeof u === 'string' && u.trim() && u !== '#') urls.push(u.trim()); };
@@ -963,10 +998,31 @@ export default async function handler(req, res) {
       push(e?.tickets?.ticketUrl);
       push(e.url);
       if (Array.isArray(e.urls)) e.urls.forEach(push);
-      // Deprioritize edmtrain links
-      const isBad = (u) => /(^|\.)edmtrain\.com\b/i.test(u);
-      const preferred = urls.find(u => !isBad(u)) || urls.find(u => u) || null;
-      return preferred;
+      const rankUrl = (u) => {
+        if (!u) return -1;
+        const s = String(u).toLowerCase();
+        // Highest priority: get-in.com direct seller
+        if (/\bget-in\.com\b/.test(s)) return 100;
+        // Primary direct ticketing
+        if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|showclix|frontgatetickets|universe\.com)\b/.test(s)) return 90;
+        // Official venue or club domain (heuristic)
+        if (/(club|venue|tickets?)/.test(s) && !/edmtrain\.com/.test(s)) return 70;
+        // RA direct event page
+        if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
+        // Socials (okay fallback)
+        if (/facebook\.com\/events|instagram\.com|linktr\.ee/.test(s)) return 40;
+        // EDMTrain should be last resort
+        if (/edmtrain\.com/.test(s)) return 0;
+        // Generic
+        return 50;
+      };
+      let best = null;
+      let bestScore = -1;
+      for (const u of urls) {
+        const sc = rankUrl(u);
+        if (sc > bestScore) { bestScore = sc; best = u; }
+      }
+      return best || null;
     }
 
     // Helper: timezone-aware YYYY-MM-DD for requested city (fallback UTC)
@@ -1017,8 +1073,10 @@ export default async function handler(req, res) {
           const rankUrl = (u) => {
             if (!u) return 0;
             const s = String(u).toLowerCase();
-            if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|frontgatetickets|ra\.co|residentadvisor|universe\.com|club|venue)/.test(s)) return 3;
+            if (/\bget-in\.com\b/.test(s)) return 5;
+            if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|frontgatetickets|axs\.com|tixr\.com|seetickets|showclix|universe\.com|ra\.co|residentadvisor)/.test(s)) return 4;
             if (/edmtrain\.com/.test(s)) return 1;
+            if (/(club|venue|tickets?)/.test(s)) return 3;
             return 2;
           };
           const candUrl = bestUrl;

@@ -1,6 +1,7 @@
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
 import { isAdmin } from '../../../lib/admin';
+import { connectToDatabase } from '../../../lib/mongodb';
 
 const edmLocationsBase = process.env.EDMTRAIN_API_LOCATIONS || 'https://edmtrain.com/api/locations';
 
@@ -35,7 +36,25 @@ export default async function handler(req, res) {
     if (!apiKey) return res.status(400).json({ ok:false, error:'EDMTRAIN_API_KEY not set' });
 
     const q = String(req.query.q || '').trim().toLowerCase();
-    let data = await fetchJson(edmLocationsBase, { client: apiKey }, { apiKey });
+    const { db } = await connectToDatabase();
+    const control = db.collection('pipeline_control');
+    const cacheId = 'edmtrain:locations';
+    const maxAgeMs = Number(process.env.EDMTRAIN_LOCATIONS_CACHE_MS || (24 * 60 * 60 * 1000));
+    const now = Date.now();
+    let cached = await control.findOne({ _id: cacheId }).catch(()=>null);
+    let data;
+    if (cached && cached.data && cached.fetchedAt && (now - new Date(cached.fetchedAt).getTime() < maxAgeMs)) {
+      data = cached.data;
+    } else {
+      data = await fetchJson(edmLocationsBase, { client: apiKey }, { apiKey });
+      try {
+        await control.updateOne(
+          { _id: cacheId },
+          { $set: { data, fetchedAt: new Date() } },
+          { upsert: true }
+        );
+      } catch {}
+    }
     const locs = Array.isArray(data?.locations) ? data.locations : (Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []));
     let rows = locs.map(li => ({
       id: li?.id || li?.locationId || li?.value,
