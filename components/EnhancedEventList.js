@@ -284,6 +284,26 @@ export default function EnhancedEventList({
   onLocationResolved,
   onDebugUpdate
 }) {
+  // Helper to choose best outbound link for an event (get-in > direct tickets > RA > non-edmtrain > edmtrain)
+  const pickBestLink = (evt) => {
+    const candidates = [evt?.url, evt?.ticketUrl, evt?.tickets?.ticketUrl, ...(Array.isArray(evt?.urls)?evt.urls:[])].filter(u => typeof u === 'string' && u.trim() && u !== '#');
+    if (candidates.length === 0) return null;
+    const rank = (u) => {
+      const s = String(u).toLowerCase();
+      if (/\bget-in\.com\b/.test(s)) return 100;
+      if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|showclix|frontgatetickets|universe\.com)\b/.test(s)) return 90;
+      if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
+      if (/edmtrain\.com/.test(s)) return 0;
+      return 50;
+    };
+    let best = candidates[0];
+    let bestScore = rank(best);
+    for (let i = 1; i < candidates.length; i++) {
+      const sc = rank(candidates[i]);
+      if (sc > bestScore) { bestScore = sc; best = candidates[i]; }
+    }
+    return best;
+  };
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -1350,9 +1370,9 @@ export default function EnhancedEventList({
 
               {/* Compact action row */}
               <div className={styles.compactActions}>
-                {event.ticketUrl && !event.isSoldOut && (
+                {pickBestLink(event) && !event.isSoldOut && (
                   <a
-                    href={event.ticketUrl}
+                    href={pickBestLink(event)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={styles.compactTicketButton}
