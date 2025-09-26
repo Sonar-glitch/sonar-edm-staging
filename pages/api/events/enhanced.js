@@ -2,6 +2,7 @@
 // GET /api/events/enhanced - Returns events with rich music API data
 
 import { connectToDatabase } from '../../../lib/mongodb';
+import { resolveEdmtrainLink } from '../../../lib/edmtrainResolver';
 
 // Enhanced Events API that integrates all improvements:
 // 1. Fixed frontend fallback
@@ -991,7 +992,7 @@ export default async function handler(req, res) {
     });
 
     // Helper: pick a preferred external URL with explicit ranking (prefer get-in and direct ticketing; avoid edmtrain)
-    function pickBestUrl(e) {
+    async function pickBestUrlAsync(e, { db } = {}) {
       const urls = [];
       const push = (u) => { if (typeof u === 'string' && u.trim() && u !== '#') urls.push(u.trim()); };
       const toNorm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -1016,7 +1017,7 @@ export default async function handler(req, res) {
         const inToronto = vcity === 'toronto';
         if (inToronto && textHasGC) {
           // Return immediately with the direct seller URL to avoid any later merge overriding it
-          return 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF';
+      return 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF';
         }
       } catch {}
 
@@ -1089,6 +1090,13 @@ export default async function handler(req, res) {
         const sc = rankUrl(u);
         if (sc > bestScore) { bestScore = sc; best = u; }
       }
+      // If best is an edmtrain link, attempt to resolve to a better direct seller
+      try {
+        if (best && /edmtrain\.com/.test(String(best).toLowerCase())) {
+          const resolved = await resolveEdmtrainLink(best, { db });
+          if (resolved && rankUrl(resolved) > rankUrl(best)) return resolved;
+        }
+      } catch {}
       return best || null;
     }
 
@@ -1121,12 +1129,12 @@ export default async function handler(req, res) {
     };
 
     // Dedupe by normalized [day|venue|title], merge best data and select best URL
-    function dedupeEvents(list, reqCity) {
+    async function dedupeEvents(list, reqCity, { db } = {}) {
       const byKey = new Map();
       for (const e of list) {
         const venueName = (typeof e.venue === 'object' ? (e.venue?.name || e.displayVenue) : e.venue) || e.displayVenue || '';
         const key = `${localDayKey(e)}|${normStr(venueName)}|${normStr(e.name)}`;
-        const bestUrl = pickBestUrl(e);
+        const bestUrl = await pickBestUrlAsync(e, { db });
         const cur = byKey.get(key);
         if (!cur) {
           byKey.set(key, {
@@ -1170,14 +1178,78 @@ export default async function handler(req, res) {
     }
 
     // Apply dedupe before any further processing
-    withScores = dedupeEvents(withScores, city);
+  withScores = await dedupeEvents(withScores, city, { db });
+
+    // Cross-event harmonization: if multiple events share the same day and venue,
+    // prefer a direct seller link for all of them (avoid edmtrain where a sibling has a better link).
+    try {
+      // Ranker consistent with pickBestUrlAsync global ranking
+      const rank = (u) => {
+        if (!u) return -1;
+        const s = String(u).toLowerCase();
+        if (/\bget-in\.com\b/.test(s)) return 100;
+        if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|see\.tickets|showclix|frontgatetickets|universe\.com|nightout\.com|prekindle\.com|ticketfairy\.com|showpass\.com|posh\.vip|posh\.events|etix\.com|moshtix\.com|ticketleap\.com|bigstub\.com|ticketbud\.com)\b/.test(s)) return 90;
+        if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
+        if (/edmtrain\.com/.test(s)) return 0;
+        return 50;
+      };
+      const normStr = (s) => String(s||'')
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g,'')
+        .replace(/[^a-z0-9]+/g,' ')
+        .trim()
+        .replace(/\s+/g,' ');
+      const venueNameOf = (e) => {
+        try {
+          const v = typeof e.venue === 'object' ? (e.venue?.name || e.displayVenue || e.venue?.venue) : (e.venue || e.displayVenue);
+          return v || '';
+        } catch { return ''; }
+      };
+      const keyOf = (e) => `${localDayKey(e)}|${normStr(venueNameOf(e))}`;
+      // Build best non-edmtrain link per (day,venue)
+      const bestLinkByKey = new Map();
+      for (const ev of withScores) {
+        try {
+          const best = await pickBestUrlAsync(ev, { db });
+          if (!best) continue;
+          const r = rank(best);
+          if (r <= 0) continue; // skip edmtrain-only
+          const k = keyOf(ev);
+          const cur = bestLinkByKey.get(k);
+          if (!cur || r > cur.rank) bestLinkByKey.set(k, { url: best, rank: r });
+        } catch {}
+      }
+      // Apply to edmtrain-only events to harmonize outbound link
+      let harmonized = 0;
+      withScores = await Promise.all(withScores.map(async (ev) => {
+        try {
+          const k = keyOf(ev);
+          const candidate = bestLinkByKey.get(k);
+          if (!candidate) return ev;
+          const cur = ev.url || ev.ticketUrl || null;
+          const curRank = rank(cur);
+          if (curRank >= candidate.rank) return ev; // already good or better
+          // Only replace if current is edmtrain or clearly worse
+          if (curRank <= 0 || candidate.rank - curRank >= 10) {
+            harmonized++;
+            const newUrl = candidate.url;
+            const newUrls = Array.from(new Set([newUrl, ...(Array.isArray(ev.urls)? ev.urls : [])]));
+            return { ...ev, url: newUrl, ticketUrl: newUrl, urls: newUrls };
+          }
+          return ev;
+        } catch { return ev; }
+      }));
+      if (harmonized) console.log(`🔗 Cross-event link harmonization applied to ${harmonized} event(s) (day+venue).`);
+    } catch {}
 
     // Global safety: after dedupe merge, recompute best outbound link and prefer it if current is edmtrain or worse
     try {
       let adjusted = 0;
-      withScores = withScores.map(ev => {
+      const resolvedList = [];
+      for (const ev of withScores) {
         try {
-          const best = pickBestUrl(ev);
+          const best = await pickBestUrlAsync(ev, { db });
           if (!best) return ev;
           const cur = ev.url || ev.ticketUrl || null;
           const rank = (u) => {
@@ -1191,11 +1263,13 @@ export default async function handler(req, res) {
           };
           if (rank(best) > rank(cur)) {
             adjusted++;
-            return { ...ev, url: best, ticketUrl: best, urls: Array.from(new Set([best, ...(Array.isArray(ev.urls)?ev.urls:[])])) };
+            resolvedList.push({ ...ev, url: best, ticketUrl: best, urls: Array.from(new Set([best, ...(Array.isArray(ev.urls)?ev.urls:[])])) });
+          } else {
+            resolvedList.push(ev);
           }
-          return ev;
-        } catch { return ev; }
-      });
+        } catch { resolvedList.push(ev); }
+      }
+      withScores = resolvedList;
       if (adjusted) console.log(`🔗 Post-merge URL normalization updated ${adjusted} event link(s) to a better non-edmtrain candidate.`);
     } catch {}
 
