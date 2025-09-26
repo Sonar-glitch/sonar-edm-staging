@@ -994,6 +994,18 @@ export default async function handler(req, res) {
     function pickBestUrl(e) {
       const urls = [];
       const push = (u) => { if (typeof u === 'string' && u.trim() && u !== '#') urls.push(u.trim()); };
+      // Overrides for known venues/cities -> inject first so they win
+      try {
+        const toNorm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+        const vname = toNorm(e?.venue?.name || e?.displayVenue || '');
+        const vcity = toNorm(e?.venue?.city || e?.city || '');
+        const key = `${vname}|${vcity}`;
+        const OVERRIDES = new Map([
+          ['gentlemens club|toronto', 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF']
+        ]);
+        const overrideUrl = OVERRIDES.get(key);
+        if (overrideUrl) push(overrideUrl);
+      } catch {}
       push(e.ticketUrl);
       push(e?.tickets?.ticketUrl);
       push(e.url);
