@@ -1,3 +1,4 @@
+import React from "react";
 import { SessionProvider, useSession } from "next-auth/react";
 import LocationProvider from "../components/LocationProvider";
 import { useRouter } from "next/router";
@@ -64,6 +65,13 @@ function Auth({ children, requiredAuth }) {
 function MyApp({ Component, pageProps: { session, ...pageProps } }) {
   // Check if the page requires authentication
   const requiredAuth = Component.auth?.requiredAuth;
+
+  // Client-side safety shim: ensure global React exists for any legacy/classic-runtime chunks
+  // This avoids ReferenceError: React is not defined in rare cases where a bundle expects React global.
+  if (typeof window !== "undefined" && !window.React) {
+    // Assign once; do not overwrite if already present
+    window.React = React;
+  }
 
   return (
     <SessionProvider session={session}>
