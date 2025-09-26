@@ -194,6 +194,18 @@ function EventCard({ ev, interested, onToggleInterest }) {
   })();
 
   // Choose the best outbound link (prefer get-in/direct tickets/RA/venue, avoid edmtrain)
+  const sanitizeOutboundUrl = (u) => {
+    try {
+      if (!u) return u;
+      const url = new URL(u);
+      if ((url.hostname||'').toLowerCase().includes('edmtrain.com')) {
+        url.search = '';
+        return url.toString();
+      }
+      return url.toString();
+    } catch { return u; }
+  };
+
   const pickBestLink = (evt) => {
     const cands = [evt?.url, evt?.ticketUrl, evt?.tickets?.ticketUrl, evt?.tickets?.url, evt?.tickets?.purchaseUrl, evt?.tickets?.buyLink, evt?.sourceUrl, evt?.providerLink, evt?.eventUrl, evt?.purchaseUrl, evt?.bookingUrl, evt?.registrationUrl, evt?.listingUrl, ...(Array.isArray(evt?.urls)?evt.urls:[])]
       .filter(u => typeof u === 'string' && u.trim() && u !== '#');
@@ -209,7 +221,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
     };
     let best = null, bestSc = -1;
     for (const u of cands) { const sc = score(u); if (sc > bestSc) { best = u; bestSc = sc; } }
-    return best || null;
+    return best ? sanitizeOutboundUrl(best) : null;
   };
   const ticketUrl = pickBestLink(ev) || '#';
   const hasArtists = Array.isArray(ev.artists) && ev.artists.length > 0;
