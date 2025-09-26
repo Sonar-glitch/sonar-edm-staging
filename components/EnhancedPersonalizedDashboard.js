@@ -112,15 +112,42 @@ function EventCard({ ev, interested, onToggleInterest }) {
   const breakdown = ev.personalizedScoreBreakdown || ev.scoreBreakdown || [];
   const hardCap = ev.hardCap;
   const genres = Array.isArray(ev.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres.slice(0,2).map(g => String(g).replace(/\b\w/g, c=>c.toUpperCase())) : (Array.isArray(ev.genres) ? ev.genres.slice(0,2) : []);
-  const similar = (() => {
-    try {
-      const rec = ev.musicApiData?.recommendations?.similarArtists || [];
-      if (Array.isArray(rec) && rec.length) return rec.slice(0,2).map(r => (typeof r === 'string' ? r : (r.name||r.title||''))).filter(Boolean);
-    } catch {}
-    const arts = Array.isArray(ev.artists) ? ev.artists : [];
-    const names = arts.map(a => (typeof a === 'object' ? (a.name||'') : a)).filter(Boolean);
-    return names.slice(0,2);
+  const [showFullLineup, setShowFullLineup] = React.useState(false);
+
+  // Build lineup with match% and headliner flag
+  const effective = Number.isFinite(ev.vibeMatch) ? (ev.vibeMatch <= 1 && ev.vibeMatch >= 0 ? ev.vibeMatch * 100 : ev.vibeMatch) : match;
+  const lineup = (() => {
+    if (!Array.isArray(ev.artists) || ev.artists.length === 0) {
+      return [{ name: (ev.name || '').split(' - ')[0] || 'TBA', matchScore: Math.round((effective || 0) * 0.9), headliner: true }];
+    }
+    return ev.artists.map(a => {
+      const name = typeof a === 'string' ? a : (a?.name || 'Artist');
+      const aScore = (a && typeof a === 'object' && Number.isFinite(a.matchScore)) ? Math.round(a.matchScore) : Math.round((effective || 0) * 0.9);
+      const headliner = !!(a && typeof a === 'object' && a.headliner);
+      return { name, matchScore: aScore, headliner };
+    });
   })();
+  const visibleLineup = showFullLineup ? lineup : lineup.slice(0,3);
+
+  // Similar artists from recommendations; always keep separate from lineup
+  const similarArtists = (() => {
+    try {
+      const rec = ev.musicApiData?.recommendations?.similarArtists;
+      if (Array.isArray(rec) && rec.length) {
+        const lineupNames = new Set(lineup.map(a => (a.name || '').toLowerCase()));
+        return rec
+          .map(r => (typeof r === 'string' ? { name: r } : r))
+          .filter(r => r && r.name && !lineupNames.has(String(r.name).toLowerCase()))
+          .slice(0, 3)
+          .map(r => ({
+            name: r.name,
+            match: Number.isFinite(r.matchScore) ? Math.round(r.matchScore) : (Number.isFinite(r.correlationScore) ? Math.round(r.correlationScore) : Math.round((effective || 0) * 0.8))
+          }));
+      }
+    } catch {}
+    return [];
+  })();
+
   const ticketUrl = ev.ticketUrl || ev?.tickets?.ticketUrl || ev.url || ev.sourceUrl || '#';
   const hasArtists = Array.isArray(ev.artists) && ev.artists.length > 0;
 
@@ -139,14 +166,36 @@ function EventCard({ ev, interested, onToggleInterest }) {
             {genres.map(g => <GenreLabel key={g} text={g} />)}
           </div>
           {hasArtists && (
-            <div style={{ display:'flex', gap: 8, flexWrap:'wrap', alignItems:'center' }}>
-              <span style={{ fontSize: 14, color: '#999999' }}>Featuring</span>
-              { (Array.isArray(ev.artists)? ev.artists.slice(0,2).map(a=> (typeof a==='object'? a.name : a)).filter(Boolean) : []).map(s => (
-                <span key={s} style={{ fontSize: 14, fontWeight: 500, color: '#00CFFF' }}>{s}</span>
-              ))}
+            <div style={{ display:'flex', flexDirection:'column', gap: 6, width: '100%' }}>
+              <div style={{ display:'flex', gap: 8, flexWrap:'wrap', alignItems:'center' }}>
+                <span style={{ fontSize: 14, color: '#999999' }}>Featuring</span>
+                {visibleLineup.map(a => (
+                  <span key={a.name} style={{ fontSize: 14, fontWeight: a.headliner ? 700 : 500, color: a.headliner ? '#FFD700' : '#00CFFF' }}>
+                    {a.name}{a.headliner ? ' • Headliner' : ''} <span style={{ color:'#82DDF0' }}>{a.matchScore}%</span>
+                  </span>
+                ))}
+              </div>
+              {lineup.length > 3 && (
+                <button onClick={() => setShowFullLineup(v => !v)} style={{ background:'none', border:'none', color:'#00CFFF', fontSize:13, cursor:'pointer', padding:0, textAlign:'left', width:'fit-content' }}>
+                  {showFullLineup ? 'Hide lineup' : `+${lineup.length - 3} more`}
+                </button>
+              )}
             </div>
           )}
           <span style={{ fontSize: 15, fontWeight: 600, color: price === 'Free' ? '#00CFFF' : '#999999' }}>{price}</span>
+
+          {/* Similar to section */}
+          {similarArtists.length > 0 && (
+            <div style={{ display:'flex', flexDirection:'column', gap: 4, marginTop: 6, width:'100%' }}>
+              <span style={{ fontSize: 14, color: '#999999' }}>Similar to</span>
+              {similarArtists.map(s => (
+                <div key={s.name} style={{ display:'flex', justifyContent:'space-between' }}>
+                  <span style={{ fontSize: 14, color: '#DADADA' }}>{s.name}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: '#00CFFF' }}>{s.match}%</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Center */}
@@ -178,14 +227,12 @@ function EventCard({ ev, interested, onToggleInterest }) {
             </button>
             <a
               href={ticketUrl}
-              target='_blank'
-              rel='noreferrer'
-              style={{
-                height: 28, padding: '0 12px', borderRadius: 8, fontSize: 14, fontWeight: 600,
-                background: `linear-gradient(135deg, #00CFFF, #FF00CC)`, color:'#000',
-                display:'inline-flex', alignItems:'center', textDecoration:'none'
-              }}
-            >Tickets</a>
+              target="_blank"
+              rel="noreferrer"
+              style={{ height: 28, padding: '0 12px', borderRadius: 8, fontSize: 14, fontWeight: 700, display:'flex', alignItems:'center', background:'#00CFFF', color:'#000' }}
+            >
+              Tickets
+            </a>
           </div>
         </div>
       </div>
