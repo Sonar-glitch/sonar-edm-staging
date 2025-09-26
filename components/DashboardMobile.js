@@ -104,7 +104,25 @@ function EventCard({ ev, interested, onToggleInterest }) {
     const names = arts.map(a => (typeof a === 'object' ? (a.name||'') : a)).filter(Boolean);
     return names.slice(0,2);
   })();
-  const ticketUrl = ev.ticketUrl || ev?.tickets?.ticketUrl || ev.url || ev.sourceUrl || '#';
+  // Choose best outbound link with same ranking used elsewhere
+  const pickBestLink = (evt) => {
+    const cands = [evt?.url, evt?.ticketUrl, evt?.tickets?.ticketUrl, evt?.tickets?.url, evt?.tickets?.purchaseUrl, evt?.tickets?.buyLink, evt?.sourceUrl, evt?.providerLink, evt?.eventUrl, evt?.purchaseUrl, evt?.bookingUrl, evt?.registrationUrl, evt?.listingUrl, ...(Array.isArray(evt?.urls)?evt.urls:[])]
+      .filter(u => typeof u === 'string' && u.trim() && u !== '#');
+    const score = (u) => {
+      const s = String(u).toLowerCase();
+      if (/\bget-in\.com\b/.test(s)) return 100;
+      if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|see\.tickets|showclix|frontgatetickets|universe\.com|nightout\.com|prekindle\.com|ticketfairy\.com|showpass\.com|posh\.vip|posh\.events|etix\.com|moshtix\.com|ticketleap\.com|bigstub\.com|ticketbud\.com)\b/.test(s)) return 90;
+      if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
+      if (/edmtrain\.com/.test(s)) return 0;
+      if (/(club|venue|tickets?|boxoffice|buy|purchase)/.test(s) && !/edmtrain\.com/.test(s)) return 70;
+      if (/facebook\.com\/events|instagram\.com|linktr\.ee/.test(s)) return 40;
+      return 50;
+    };
+    let best = null, bestSc = -1;
+    for (const u of cands) { const sc = score(u); if (sc > bestSc) { best = u; bestSc = sc; } }
+    return best || null;
+  };
+  const ticketUrl = pickBestLink(ev) || '#';
 
   return (
     <div

@@ -1043,10 +1043,25 @@ export default async function handler(req, res) {
         }
       } catch {}
 
-      // 2) Consider any already present links
+      // 2) Consider any already present links (broadened set across fields)
       push(e.ticketUrl);
       push(e?.tickets?.ticketUrl);
+      push(e?.tickets?.url);
+      push(e?.tickets?.purchaseUrl);
+      push(e?.tickets?.buyLink);
       push(e.url);
+      push(e.sourceUrl);
+      push(e.providerLink);
+      push(e.eventUrl);
+      push(e.purchaseUrl);
+      push(e.bookingUrl);
+      push(e.registrationUrl);
+      push(e.listingUrl);
+      if (e?.links && typeof e.links === 'object') {
+        try { push(e.links.ticket); } catch {}
+        try { push(e.links.primary); } catch {}
+        try { push(e.links.buy); } catch {}
+      }
       if (Array.isArray(e.urls)) e.urls.forEach(push);
 
       // 3) Rank links by desirability
@@ -1055,10 +1070,10 @@ export default async function handler(req, res) {
         const s = String(u).toLowerCase();
         // Highest priority: get-in.com direct seller
         if (/\bget-in\.com\b/.test(s)) return 100;
-        // Primary direct ticketing
-        if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|showclix|frontgatetickets|universe\.com)\b/.test(s)) return 90;
+  // Primary direct ticketing
+  if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|see\.tickets|showclix|frontgatetickets|universe\.com|nightout\.com|prekindle\.com|ticketfairy\.com|showpass\.com|posh\.vip|posh\.events|etix\.com|moshtix\.com|ticketleap\.com|bigstub\.com|ticketbud\.com)\b/.test(s)) return 90;
         // Official venue or club domain (heuristic)
-        if (/(club|venue|tickets?)/.test(s) && !/edmtrain\.com/.test(s)) return 70;
+  if (/(club|venue|tickets?|boxoffice|buy|purchase)/.test(s) && !/edmtrain\.com/.test(s)) return 70;
         // RA direct event page
         if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
         // Socials (okay fallback)
@@ -1156,6 +1171,33 @@ export default async function handler(req, res) {
 
     // Apply dedupe before any further processing
     withScores = dedupeEvents(withScores, city);
+
+    // Global safety: after dedupe merge, recompute best outbound link and prefer it if current is edmtrain or worse
+    try {
+      let adjusted = 0;
+      withScores = withScores.map(ev => {
+        try {
+          const best = pickBestUrl(ev);
+          if (!best) return ev;
+          const cur = ev.url || ev.ticketUrl || null;
+          const rank = (u) => {
+            if (!u) return -1;
+            const s = String(u).toLowerCase();
+            if (/\bget-in\.com\b/.test(s)) return 100;
+            if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|see\.tickets|showclix|frontgatetickets|universe\.com|nightout\.com|prekindle\.com|ticketfairy\.com|showpass\.com|posh\.vip|posh\.events|etix\.com|moshtix\.com|ticketleap\.com|bigstub\.com|ticketbud\.com)\b/.test(s)) return 90;
+            if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
+            if (/edmtrain\.com/.test(s)) return 0;
+            return 50;
+          };
+          if (rank(best) > rank(cur)) {
+            adjusted++;
+            return { ...ev, url: best, ticketUrl: best, urls: Array.from(new Set([best, ...(Array.isArray(ev.urls)?ev.urls:[])])) };
+          }
+          return ev;
+        } catch { return ev; }
+      });
+      if (adjusted) console.log(`🔗 Post-merge URL normalization updated ${adjusted} event link(s) to a better non-edmtrain candidate.`);
+    } catch {}
 
     // Safety net: enforce hard URL overrides post-dedupe (e.g., Gentlemen’s Club in Toronto -> get-in.com)
     try {
