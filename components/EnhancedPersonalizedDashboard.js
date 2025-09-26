@@ -2,7 +2,7 @@
 // ADDS: Custom themed tooltips, weekly delta indicators, comprehensive data source info
 // REMOVES: Redundant red section as requested
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import styles from '../styles/EnhancedPersonalizedDashboard.module.css';
@@ -112,7 +112,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
   const breakdown = ev.personalizedScoreBreakdown || ev.scoreBreakdown || [];
   const hardCap = ev.hardCap;
   const genres = Array.isArray(ev.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres.slice(0,2).map(g => String(g).replace(/\b\w/g, c=>c.toUpperCase())) : (Array.isArray(ev.genres) ? ev.genres.slice(0,2) : []);
-  const [showFullLineup, setShowFullLineup] = React.useState(false);
+  const [showFullLineup, setShowFullLineup] = useState(false);
 
   // Build lineup with match% and headliner flag
   const effective = Number.isFinite(ev.vibeMatch) ? (ev.vibeMatch <= 1 && ev.vibeMatch >= 0 ? ev.vibeMatch * 100 : ev.vibeMatch) : match;
