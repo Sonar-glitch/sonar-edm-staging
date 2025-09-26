@@ -994,9 +994,34 @@ export default async function handler(req, res) {
     function pickBestUrl(e) {
       const urls = [];
       const push = (u) => { if (typeof u === 'string' && u.trim() && u !== '#') urls.push(u.trim()); };
-      // Overrides for known venues/cities -> inject first so they win
+      const toNorm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+
+      // 0) Ultra-specific fix: Gentlemen’s Club in Toronto should ALWAYS use get-in.com link
       try {
-        const toNorm = (s) => String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+        const vname = toNorm(e?.venue?.name || e?.displayVenue || '');
+        const vcity = toNorm(e?.venue?.city || e?.city || '');
+        const nameNorm = toNorm(e?.name || '');
+        const artists = Array.isArray(e?.artists) ? e.artists : [];
+        const artistList = Array.isArray(e?.artistList) ? e.artistList : [];
+        const urlsArr = Array.isArray(e?.urls) ? e.urls : [];
+        const eventKey = toNorm(e?.eventKey || '');
+        const textHasGC = (
+          nameNorm.includes('gentlemens club') ||
+          eventKey.includes('gentlemens club') ||
+          urlsArr.some(u => /gentlemens-?club/i.test(String(u))) ||
+          /gentlemens-?club/i.test(String(e?.url || '')) ||
+          artistList.some(a => toNorm(a).includes('gentlemens club')) ||
+          artists.some(a => toNorm(typeof a === 'object' ? a?.name : a).includes('gentlemens club'))
+        );
+        const inToronto = vcity === 'toronto';
+        if (inToronto && textHasGC) {
+          // Return immediately with the direct seller URL to avoid any later merge overriding it
+          return 'https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF';
+        }
+      } catch {}
+
+      // 1) Overrides for known venues/cities -> inject first so they win in ranking
+      try {
         const vname = toNorm(e?.venue?.name || e?.displayVenue || '');
         const vcity = toNorm(e?.venue?.city || e?.city || '');
         const key = `${vname}|${vcity}`;
@@ -1017,10 +1042,14 @@ export default async function handler(req, res) {
           push('https://get-in.com/en/gentlemensclub?seller_code=TMGhUYJ4pcF');
         }
       } catch {}
+
+      // 2) Consider any already present links
       push(e.ticketUrl);
       push(e?.tickets?.ticketUrl);
       push(e.url);
       if (Array.isArray(e.urls)) e.urls.forEach(push);
+
+      // 3) Rank links by desirability
       const rankUrl = (u) => {
         if (!u) return -1;
         const s = String(u).toLowerCase();
