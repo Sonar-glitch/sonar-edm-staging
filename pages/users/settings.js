@@ -32,6 +32,7 @@ export default function SettingsPage() {
   
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [services, setServices] = useState({ spotify: { connected: false }, soundcloud: { connected: false }, appleMusic: { connected: false } });
   
   // Redirect if not authenticated
   useEffect(() => {
@@ -71,6 +72,21 @@ export default function SettingsPage() {
       console.error('Error fetching user preferences:', error);
     }
   };
+
+  // Fetch service connection status (connected means we have collected data)
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const r = await fetch('/api/user/services-status');
+        if (r.ok) {
+          const d = await r.json();
+          if (mounted && d?.services) setServices(d.services);
+        }
+      } catch {}
+    })();
+    return () => { mounted = false; };
+  }, []);
   
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -188,15 +204,23 @@ export default function SettingsPage() {
                 </div>
               )}
               <div>
-                <p className={styles.spotifyConnected}>
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                    <path d="M8 0C3.6 0 0 3.6 0 8C0 12.4 3.6 16 8 16C12.4 16 16 12.4 16 8C16 3.6 12.4 0 8 0ZM11.7 11.5C11.6 11.7 11.3 11.8 11.1 11.7C9.2 10.5 6.8 10.3 4 10.9C3.8 11 3.6 10.8 3.5 10.6C3.4 10.4 3.6 10.2 3.8 10.1C6.8 9.4 9.5 9.7 11.6 11C11.8 11.1 11.8 11.4 11.7 11.5ZM12.7 9.3C12.5 9.5 12.2 9.6 12 9.4C9.8 8 6.6 7.6 4 8.4C3.7 8.5 3.4 8.3 3.3 8C3.2 7.7 3.4 7.4 3.7 7.3C6.7 6.5 10.2 6.8 12.7 8.5C12.9 8.6 13 9 12.7 9.3ZM12.8 7C10.2 5.5 5.9 5.3 3.5 6.1C3.2 6.2 2.8 6 2.7 5.7C2.6 5.4 2.8 5 3.1 4.9C5.9 4 10.6 4.2 13.6 6C13.9 6.2 14 6.6 13.8 6.9C13.6 7.1 13.2 7.2 12.8 7Z" fill="#1DB954"/>
-                  </svg>
-                  Connected to Spotify
-                </p>
-                <p className={styles.note}>
-                  Profile picture is linked to your Spotify account
-                </p>
+                {services.spotify?.connected ? (
+                  <>
+                    <p className={styles.spotifyConnected}>
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                        <path d="M8 0C3.6 0 0 3.6 0 8C0 12.4 3.6 16 8 16C12.4 16 16 12.4 16 8C16 3.6 12.4 0 8 0ZM11.7 11.5C11.6 11.7 11.3 11.8 11.1 11.7C9.2 10.5 6.8 10.3 4 10.9C3.8 11 3.6 10.8 3.5 10.6C3.4 10.4 3.6 10.2 3.8 10.1C6.8 9.4 9.5 9.7 11.6 11C11.8 11.1 11.8 11.4 11.7 11.5ZM12.7 9.3C12.5 9.5 12.2 9.6 12 9.4C9.8 8 6.6 7.6 4 8.4C3.7 8.5 3.4 8.3 3.3 8C3.2 7.7 3.4 7.4 3.7 7.3C6.7 6.5 10.2 6.8 12.7 8.5C12.9 8.6 13 9 12.7 9.3ZM12.8 7C10.2 5.5 5.9 5.3 3.5 6.1C3.2 6.2 2.8 6 2.7 5.7C2.6 5.4 2.8 5 3.1 4.9C5.9 4 10.6 4.2 13.6 6C13.9 6.2 14 6.6 13.8 6.9C13.6 7.1 13.2 7.2 12.8 7Z" fill="#1DB954"/>
+                      </svg>
+                      Connected to Spotify
+                    </p>
+                    <p className={styles.note}>
+                      Profile picture is linked to your Spotify account
+                    </p>
+                  </>
+                ) : (
+                  <p className={styles.note}>
+                    Connect a service below to build your taste profile.
+                  </p>
+                )}
               </div>
             </div>
             
@@ -374,19 +398,23 @@ export default function SettingsPage() {
           
           <div className={styles.formSection}>
             <h2 className={styles.sectionTitle}>Streaming Services</h2>
-            <p className={styles.note}>We combine your taste across all connected services. Spotify is supported today; SoundCloud and Apple Music are coming next.</p>
-            <div className={styles.checkboxGroup}>
-              <input type="checkbox" id="spotifyConnected" checked={!!session} readOnly />
-              <label htmlFor="spotifyConnected">Spotify Connected</label>
-            </div>
-            <div className={styles.checkboxGroup}>
-              <input type="checkbox" id="soundcloudConnected" checked={false} readOnly />
-              <label htmlFor="soundcloudConnected">SoundCloud (coming soon)</label>
-            </div>
-            <div className={styles.checkboxGroup}>
-              <input type="checkbox" id="appleMusicConnected" checked={false} readOnly />
-              <label htmlFor="appleMusicConnected">Apple Music (coming soon)</label>
-            </div>
+            <p className={styles.note}>We’ll build your taste from all connected services. “Connected” means we’ve successfully collected your music data.</p>
+            <ServiceRow
+              name="Spotify"
+              connected={!!services.spotify?.connected}
+              onConnect={() => window.location.href = '/api/auth/signin/spotify?callbackUrl=/users/settings'}
+              onDisconnect={async () => { try { await fetch('/api/user/disconnect-service', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ service:'spotify' }) }); setServices(s=>({ ...s, spotify:{ connected:false } })); } catch {} }}
+            />
+            <ServiceRow
+              name="SoundCloud"
+              connected={!!services.soundcloud?.connected}
+              disabled
+            />
+            <ServiceRow
+              name="Apple Music"
+              connected={!!services.appleMusic?.connected}
+              disabled
+            />
           </div>
 
           <div className={styles.formActions}>
@@ -454,6 +482,34 @@ function AccountDangerZone() {
         <button type="button" className={styles.disconnectButton} onClick={deleteProfile} disabled={busy}>
           Delete Profile
         </button>
+      </div>
+    </div>
+  );
+}
+
+function ServiceRow({ name, connected, onConnect, onDisconnect, disabled }) {
+  const label = connected ? 'Disconnect' : 'Connect';
+  return (
+    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 12px', border:'1px solid rgba(255,255,255,0.15)', borderRadius:8, margin:'8px 0', opacity: disabled ? 0.6 : 1 }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+        <div style={{ width:28, height:28, borderRadius:6, background:'rgba(255,255,255,0.06)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+          <span style={{ fontSize:12 }}>{name.substring(0,1)}</span>
+        </div>
+        <div>
+          <div style={{ fontWeight:600 }}>{name}</div>
+          <div style={{ fontSize:12, color:'rgba(255,255,255,0.7)' }}>
+            {connected ? 'Connected' : (disabled ? 'Coming soon' : 'Not connected')}
+          </div>
+        </div>
+      </div>
+      <div>
+        {connected ? (
+          <button type="button" className={styles.disconnectButton} onClick={onDisconnect} disabled={disabled}>Disconnect</button>
+        ) : (
+          <button type="button" className={styles.saveButton} onClick={onConnect} disabled={disabled}>
+            Connect
+          </button>
+        )}
       </div>
     </div>
   );
