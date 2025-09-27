@@ -20,6 +20,17 @@
   --text-dark: #111827;
   --text-dim: #4b5563;
   --border-light: #e5e7eb;
+
+  /* Dashboard Mobile White Theme (as provided) */
+  --dm-bg: #E5E7EB; /* darker gray background */
+  --dm-card-bg: #F8F9FA; /* lighter card background */
+  --dm-card-border: #D1D5DB; /* subtle border */
+  --dm-text-primary: #111111;
+  --dm-text-secondary: #333333;
+  --dm-interactive: #0099CC;
+  --dm-cta: #CC0099;
+  --dm-genre: #AA5500;
+  --dm-urgency: #B91C1C;
 }
 
 * {
@@ -40,8 +51,9 @@ body {
 
 /* White theme (light) — applied when ThemeContext sets data-theme="white" */
 :root[data-theme='white'] body {
-  background-color: var(--bg-white);
-  color: var(--text-dark);
+  /* Use mobile dashboard background by default to match shared aesthetic */
+  background-color: var(--dm-bg);
+  color: var(--dm-text-primary);
 }
 
 :root[data-theme='white'] a {
@@ -58,9 +70,9 @@ body {
 :root[data-theme='white'] .panel,
 :root[data-theme='white'] .card,
 :root[data-theme='white'] .surface {
-  background: var(--bg-gray-50);
-  border: 1px solid var(--border-light);
-  color: var(--text-dark);
+  background: var(--dm-card-bg);
+  border: 1px solid var(--dm-card-border);
+  color: var(--dm-text-primary);
 }
 
 /* Buttons: keep glow for brand, but lighten default */

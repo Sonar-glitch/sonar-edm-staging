@@ -645,11 +645,15 @@ export default async function handler(req, res) {
     const numRadius = parseInt(radius);
     const now = new Date();
 
+    // Bound the time window to avoid scanning far-future docs unnecessarily
+    const maxDays = Math.min(Math.max(parseInt(req.query.maxDays || '180', 10) || 180, 7), 365);
+    const end = new Date(now.getTime() + maxDays * 24 * 60 * 60 * 1000);
+
     const upcomingFilter = {
       $or: [
-        { date: { $gte: now } },
-        { startUtc: { $gte: now } },
-        { startLocal: { $gte: now } }
+        { date: { $gte: now, $lte: end } },
+        { startUtc: { $gte: now, $lte: end } },
+        { startLocal: { $gte: now, $lte: end } }
       ]
     };
 
@@ -683,35 +687,40 @@ export default async function handler(req, res) {
         console.log('🔍 Enhanced API MongoDB Query (national):', JSON.stringify(upcomingFilter, null, 2));
         baseEvents = await eventsCollection
           .find(upcomingFilter)
+          // Encourage the planner to use the {date:1} index when possible
+          .hint({ date: 1 })
           .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
           .limit(parseInt(limit) || 100)
           .toArray();
       } else {
         // 1) City-first queries: normalized equality fast-paths to maximize index coverage
         const fastCityEq = { $or: [ { 'venue.cityNorm': cityNorm }, { cityNorm: cityNorm } ] };
-        const q1 = { $and: [ { date: { $gte: now } }, fastCityEq ] };
+        const q1 = { $and: [ { date: { $gte: now, $lte: end } }, fastCityEq ] };
         console.log('🔍 Enhanced API MongoDB Query (city-eq date>=now):', JSON.stringify(q1, null, 2));
         baseEvents = await eventsCollection
           .find(q1)
+          .hint({ 'venue.cityNorm': 1, date: 1 })
           .sort({ date: 1, createdAt: 1 })
           .limit(parseInt(limit) || 100)
           .toArray();
 
         if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
-          const q2 = { $and: [ { startUtc: { $gte: now } }, fastCityEq ] };
+          const q2 = { $and: [ { startUtc: { $gte: now, $lte: end } }, fastCityEq ] };
           console.log('ℹ️ Fallback city-eq startUtc>=now:', JSON.stringify(q2, null, 2));
           baseEvents = await eventsCollection
             .find(q2)
+            .hint({ 'venue.cityNorm': 1, startUtc: 1 })
             .sort({ startUtc: 1, createdAt: 1 })
             .limit(parseInt(limit) || 100)
             .toArray();
         }
 
         if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
-          const q3 = { $and: [ { startLocal: { $gte: now } }, fastCityEq ] };
+          const q3 = { $and: [ { startLocal: { $gte: now, $lte: end } }, fastCityEq ] };
           console.log('ℹ️ Fallback city-eq startLocal>=now:', JSON.stringify(q3, null, 2));
           baseEvents = await eventsCollection
             .find(q3)
+            .hint({ 'venue.cityNorm': 1, startLocal: 1 })
             .sort({ startLocal: 1, createdAt: 1 })
             .limit(parseInt(limit) || 100)
             .toArray();
@@ -723,6 +732,8 @@ export default async function handler(req, res) {
           console.log('ℹ️ City-eq returned 0; trying regex city match:', JSON.stringify(cityQuery, null, 2));
           baseEvents = await eventsCollection
             .find(cityQuery)
+            // Prefer (venue.city, date) compound index for the regex-prefixed branches
+            .hint({ 'venue.city': 1, date: 1 })
             .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
             .limit(parseInt(limit) || 100)
             .toArray();
@@ -766,6 +777,7 @@ export default async function handler(req, res) {
       console.log('🔍 Enhanced API MongoDB Query (fallback):', JSON.stringify(fallbackQuery, null, 2));
       baseEvents = await eventsCollection
         .find(fallbackQuery)
+        .hint({ date: 1 })
         .sort({ date: 1, startUtc: 1, startLocal: 1, createdAt: 1 })
         .limit(parseInt(limit) || 100)
         .toArray();

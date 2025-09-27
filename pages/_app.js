@@ -4,6 +4,7 @@ import LocationProvider from "../components/LocationProvider";
 import { useRouter } from "next/router";
 import { useEffect } from "react";
 import "../styles/globals.css";
+import { ThemeProvider } from "../contexts/ThemeContext";
 
 // Component to handle protected routes and redirects
 function Auth({ children, requiredAuth }) {
@@ -43,8 +44,8 @@ function Auth({ children, requiredAuth }) {
   // Show loading state while checking authentication
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-black">
-        <div className="w-12 h-12 border-t-4 border-cyan-500 rounded-full animate-spin"></div>
+      <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-white)', color: 'var(--text-dark)' }}>
+        <div className="w-12 h-12 border-t-4 rounded-full animate-spin" style={{ borderColor: 'var(--dm-interactive)' }}></div>
       </div>
     );
   }
@@ -52,8 +53,8 @@ function Auth({ children, requiredAuth }) {
   // If authentication is required and user is not logged in, show nothing
   if (requiredAuth && !isUser) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-black">
-        <div className="w-12 h-12 border-t-4 border-cyan-500 rounded-full animate-spin"></div>
+      <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-white)', color: 'var(--text-dark)' }}>
+        <div className="w-12 h-12 border-t-4 rounded-full animate-spin" style={{ borderColor: 'var(--dm-interactive)' }}></div>
       </div>
     );
   }
@@ -75,15 +76,17 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }) {
 
   return (
     <SessionProvider session={session}>
-      <LocationProvider>
-      {requiredAuth ? (
-        <Auth requiredAuth={requiredAuth}>
-          <Component {...pageProps} />
-        </Auth>
-      ) : (
-        <Component {...pageProps} />
-      )}
-          </LocationProvider>
+      <ThemeProvider>
+        <LocationProvider>
+          {requiredAuth ? (
+            <Auth requiredAuth={requiredAuth}>
+              <Component {...pageProps} />
+            </Auth>
+          ) : (
+            <Component {...pageProps} />
+          )}
+        </LocationProvider>
+      </ThemeProvider>
     </SessionProvider>
   );
 }

@@ -65,6 +65,20 @@ export default async function handler(req, res) {
       results.events_top_citynorm_startLocal = await events.createIndex({ cityNorm: 1, startLocal: 1 });
     } catch (e) { results.events_top_citynorm_startLocal = e?.message || String(e); }
 
+    // - top-level city (legacy docs) for regex-prefix queries combined with date
+    try {
+      results.events_top_city_date = await events.createIndex({ city: 1, date: 1 });
+    } catch (e) { results.events_top_city_date = e?.message || String(e); }
+
+    // Ensure normalized city is present for consistent fast-paths
+    // Optional partial index to skip docs missing venue.cityNorm
+    try {
+      results.events_citynorm_partial = await events.createIndex(
+        { 'venue.cityNorm': 1, date: 1 },
+        { partialFilterExpression: { 'venue.cityNorm': { $type: 'string' } } }
+      );
+    } catch (e) { results.events_citynorm_partial = e?.message || String(e); }
+
     // - by location 2dsphere and date
     try {
       results.events_geo_date = await events.createIndex({ location: '2dsphere', date: 1 });
