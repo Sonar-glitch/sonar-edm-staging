@@ -22,7 +22,8 @@ export default async function handler(req, res) {
     };
     
     // Set cookie with location data
-    res.setHeader('Set-Cookie', `userLocation=${JSON.stringify(locationData)}; Path=/; Max-Age=${30 * 24 * 60 * 60}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
+  const cookieVal = encodeURIComponent(JSON.stringify(locationData));
+  res.setHeader('Set-Cookie', `userLocation=${cookieVal}; Path=/; Max-Age=${30 * 24 * 60 * 60}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
     
     return res.status(200).json({ success: true });
   } catch (error) {
