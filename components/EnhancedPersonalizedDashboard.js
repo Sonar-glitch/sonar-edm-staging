@@ -22,8 +22,8 @@ const ScoreBreakdownPopover = dynamic(() => import('./ScoreBreakdownPopover'), {
 // Mobile dashboard components
 function FilterChip({ label, active, onClick }) {
   const activeStyle = active
-    ? { background: 'linear-gradient(90deg, #00CFFF, #FF00CC)', color: '#000', boxShadow: '0 2px 8px rgba(0,0,0,0.35)', border: 'none' }
-    : { border: '1px solid rgba(0,255,255,0.2)', color: '#DADADA', background: 'transparent' };
+    ? { background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))', color: '#fff', boxShadow: '0 2px 8px rgba(0,0,0,0.25)', border: 'none' }
+    : { border: '1px solid var(--surface-border)', color: 'var(--surface-text)', background: 'var(--surface-bg)' };
   return (
     <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap: 6, padding: '6px 10px', borderRadius: 999, fontSize: 14, fontWeight: 500, whiteSpace:'nowrap', cursor: 'pointer', ...activeStyle }}>{label}</button>
   );
@@ -38,11 +38,11 @@ function Section({ title, children, defaultOpen = false }) {
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           marginBottom: 8, cursor: 'pointer', padding: '6px 8px', borderRadius: 8,
-          background: 'linear-gradient(90deg, #00CFFF22, #FF00CC22)'
+          background: 'linear-gradient(90deg, #00CFFF33, #FF00CC33)'
         }}
       >
-        <h2 style={{ fontSize: 16, fontWeight: 600, color: '#DADADA', margin: 0 }}>{title}</h2>
-        <span style={{ fontSize: 12, color: '#999999' }}>{open ? '▲' : '▼'}</span>
+        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--surface-text)', margin: 0 }}>{title}</h2>
+        <span style={{ fontSize: 12, color: 'var(--dm-text-secondary)' }}>{open ? '▲' : '▼'}</span>
       </div>
       {open && <div style={{ display: 'grid', gap: 12 }}>{children}</div>}
     </div>
@@ -56,11 +56,11 @@ function MatchCircle({ value, breakdown, hardCap }) {
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: size, height: size }}>
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ filter: 'drop-shadow(0 0 10px #FF00CC88)' }}>
-          <circle cx={size/2} cy={size/2} r={r} stroke='rgba(0,255,255,0.15)' strokeWidth={stroke} fill='none' />
-          <circle cx={size/2} cy={size/2} r={r} stroke='#FF00CC' strokeWidth={stroke} strokeLinecap='round' strokeDasharray={`${dash} ${c-dash}`} transform={`rotate(-90 ${size/2} ${size/2})`} fill='none' />
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ filter: 'drop-shadow(0 0 6px #FF00CC55)' }}>
+          <circle cx={size/2} cy={size/2} r={r} stroke='var(--dm-card-border)' strokeWidth={stroke} fill='none' />
+          <circle cx={size/2} cy={size/2} r={r} stroke='var(--dm-cta)' strokeWidth={stroke} strokeLinecap='round' strokeDasharray={`${dash} ${c-dash}`} transform={`rotate(-90 ${size/2} ${size/2})`} fill='none' />
         </svg>
-        <span style={{ position:'absolute', fontSize: 14, fontWeight: 800, color: '#DADADA' }}>{Math.round(pct)}%</span>
+        <span style={{ position:'absolute', fontSize: 14, fontWeight: 800, color: 'var(--surface-text)' }}>{Math.round(pct)}%</span>
       </div>
       <ScoreBreakdownPopover 
         score={value} 
@@ -72,7 +72,7 @@ function MatchCircle({ value, breakdown, hardCap }) {
 }
 
 function GenreLabel({ text }) {
-  return <span style={{ fontSize: 14, fontWeight: 600, color: '#FFD700' }}>{text}</span>;
+  return <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--dm-genre)' }}>{text}</span>;
 }
 
 function formatPrice(priceRange) {
@@ -229,44 +229,44 @@ function EventCard({ ev, interested, onToggleInterest }) {
   return (
     <div
       style={{
-        position:'relative', borderRadius: 12, boxShadow: '0 6px 18px rgba(0,0,0,0.35)', padding: '12px 12px',
-        background: 'rgba(21,21,31,0.9)', backdropFilter:'blur(18px)', border: '1px solid rgba(0,255,255,0.1)'
+        position:'relative', borderRadius: 12, boxShadow: '0 6px 18px rgba(0,0,0,0.10)', padding: '12px 12px',
+        background: 'var(--surface-bg)', WebkitBackdropFilter:'blur(18px)', backdropFilter:'blur(18px)', border: '1px solid var(--surface-border)'
       }}
     >
       <div style={{ display:'grid', gridTemplateColumns:'1fr auto 140px', columnGap: 12, alignItems:'start' }}>
         {/* Left */}
         <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems: 'flex-start' }}>
-          <h3 style={{ fontSize: 19, fontWeight: 600, lineHeight: 1.1, color: '#DADADA', margin: 0 }}>{title}</h3>
+          <h3 style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.1, color: 'var(--surface-text)', margin: 0 }}>{title}</h3>
           <div style={{ display:'flex', gap: 8, flexWrap:'wrap', width:'100%', justifyContent:'flex-start' }}>
             {genres.map(g => <GenreLabel key={g} text={g} />)}
           </div>
           {hasArtists && (
             <div style={{ display:'flex', flexDirection:'column', gap: 6, width: '100%' }}>
               <div style={{ display:'flex', gap: 8, flexWrap:'wrap', alignItems:'center' }}>
-                <span style={{ fontSize: 14, color: '#999999' }}>Featuring</span>
+                <span style={{ fontSize: 14, color: 'var(--dm-text-secondary)' }}>Featuring</span>
                 {visibleLineup.map(a => (
-                  <span key={a.name} style={{ fontSize: 14, fontWeight: a.headliner ? 700 : 500, color: a.headliner ? '#FFD700' : '#00CFFF' }}>
-                    {a.name}{a.headliner ? ' • Headliner' : ''} <span style={{ color:'#82DDF0' }}>{a.matchScore}%</span>
+                  <span key={a.name} style={{ fontSize: 14, fontWeight: a.headliner ? 800 : 600, color: a.headliner ? 'var(--dm-genre)' : 'var(--dm-interactive)' }}>
+                    {a.name}{a.headliner ? ' • Headliner' : ''} <span style={{ color:'var(--dm-interactive)' }}>{a.matchScore}%</span>
                   </span>
                 ))}
               </div>
               {lineup.length > 3 && (
-                <button onClick={() => setShowFullLineup(v => !v)} style={{ background:'none', border:'none', color:'#00CFFF', fontSize:13, cursor:'pointer', padding:0, textAlign:'left', width:'fit-content' }}>
+                <button onClick={() => setShowFullLineup(v => !v)} style={{ background:'none', border:'none', color:'var(--dm-interactive)', fontSize:13, cursor:'pointer', padding:0, textAlign:'left', width:'fit-content' }}>
                   {showFullLineup ? 'Hide lineup' : `+${lineup.length - 3} more`}
                 </button>
               )}
             </div>
           )}
-          <span style={{ fontSize: 15, fontWeight: 600, color: price === 'Free' ? '#00CFFF' : '#999999' }}>{price}</span>
+          <span style={{ fontSize: 15, fontWeight: 700, color: price === 'Free' ? 'var(--dm-interactive)' : 'var(--dm-text-secondary)' }}>{price}</span>
 
           {/* Similar to section */}
           {similarArtists.length > 0 && (
             <div style={{ display:'flex', flexDirection:'column', gap: 4, marginTop: 6, width:'100%' }}>
-              <span style={{ fontSize: 14, color: '#999999' }}>Similar to</span>
+              <span style={{ fontSize: 14, color: 'var(--dm-text-secondary)' }}>Similar to</span>
               {similarArtists.map(s => (
                 <div key={s.name} style={{ display:'flex', justifyContent:'space-between' }}>
-                  <span style={{ fontSize: 14, color: '#DADADA' }}>{s.name}</span>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: '#00CFFF' }}>{s.match}%</span>
+                  <span style={{ fontSize: 14, color: 'var(--surface-text)' }}>{s.name}</span>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--dm-interactive)' }}>{s.match}%</span>
                 </div>
               ))}
             </div>
@@ -276,8 +276,8 @@ function EventCard({ ev, interested, onToggleInterest }) {
         {/* Center */}
         <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems:'center', justifyContent:'flex-start' }}>
           <div style={{ display:'flex', alignItems:'center', gap: 8 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#DADADA' }}>{dateStr} · {timeStr} · {venueName}</div>
-            <span style={{ padding: '2px 6px', borderRadius: 999, fontSize: 11, background:'#1f293733', color: '#FFD700', border:'1px solid rgba(255,215,0,0.35)' }}>{rel}</span>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--surface-text)' }}>{dateStr} · {timeStr} · {venueName}</div>
+            <span style={{ padding: '2px 6px', borderRadius: 999, fontSize: 11, background:'var(--dm-card-bg)', color: 'var(--dm-urgency)', border:'1px solid var(--dm-card-border)' }}>{rel}</span>
           </div>
           <div style={{ display:'flex', gap: 16, justifyContent:'center' }}>
             {ev.spotifyUrl && <a href={ev.spotifyUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#1DB954' }}>Spotify</a>}
@@ -292,10 +292,10 @@ function EventCard({ ev, interested, onToggleInterest }) {
             <button
               onClick={onToggleInterest}
               style={{
-                height: 28, padding: '0 10px', borderRadius: 8, fontSize: 14, fontWeight: 600,
+                height: 28, padding: '0 10px', borderRadius: 8, fontSize: 14, fontWeight: 700,
                 display:'flex', alignItems:'center', gap: 6, cursor: 'pointer',
-                background: interested ? 'linear-gradient(90deg, #00CFFF, #FF00CC)' : 'transparent',
-                color: interested ? '#000' : '#DADADA', border: interested ? 'none' : '1px solid rgba(255,255,255,0.25)'
+                background: interested ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
+                color: interested ? '#fff' : 'var(--surface-text)', border: interested ? 'none' : '1px solid var(--surface-border)'
               }}
             >
               <span style={{ marginRight: 4 }}>{interested ? '★' : '☆'}</span> Interested
@@ -304,7 +304,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
               href={ticketUrl}
               target="_blank"
               rel="noreferrer"
-              style={{ height: 28, padding: '0 12px', borderRadius: 8, fontSize: 14, fontWeight: 700, display:'flex', alignItems:'center', background:'#00CFFF', color:'#000' }}
+              style={{ height: 28, padding: '0 12px', borderRadius: 8, fontSize: 14, fontWeight: 800, display:'flex', alignItems:'center', background:'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))', color:'#fff' }}
             >
               Tickets
             </a>
