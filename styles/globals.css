@@ -66,6 +66,52 @@ body {
   color: var(--dm-text-primary);
 }
 
+/* White theme global overrides to keep page slightly darker and cards lighter */
+:root[data-theme='white'] .surface,
+:root[data-theme='white'] .card,
+:root[data-theme='white'] .panel,
+:root[data-theme='white'] [class*="card"],
+:root[data-theme='white'] [class*="Card"],
+:root[data-theme='white'] [class*="panel"],
+:root[data-theme='white'] [class*="Panel"],
+:root[data-theme='white'] [class*="surface"],
+:root[data-theme='white'] [class*="Surface"] {
+  background: var(--dm-card-bg) !important;
+  border: 1px solid var(--dm-card-border) !important;
+  color: var(--dm-text-primary) !important;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.08) !important;
+}
+
+/* Tooltips/popovers/modals should also match the light card surface */
+:root[data-theme='white'] [class*="tooltip"],
+:root[data-theme='white'] [class*="Tooltip"],
+:root[data-theme='white'] [class*="popover"],
+:root[data-theme='white'] [class*="Popover"],
+:root[data-theme='white'] [class*="modal"],
+:root[data-theme='white'] [class*="Modal"],
+:root[data-theme='white'] [class*="dialog"],
+:root[data-theme='white'] [class*="Dialog"] {
+  background: rgba(248,249,250,0.98) !important;
+  border: 1px solid var(--dm-card-border) !important;
+  color: var(--dm-text-primary) !important;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+/* Inactive/outline buttons and chips should read well in white theme */
+:root[data-theme='white'] button {
+  color: var(--dm-text-primary);
+}
+
+:root[data-theme='white'] button[aria-pressed="false"],
+:root[data-theme='white'] button[aria-selected="false"],
+:root[data-theme='white'] .chip,
+:root[data-theme='white'] [class*="chip"],
+:root[data-theme='white'] [class*="Chip"] {
+  background: var(--dm-card-bg);
+  border: 1px solid var(--dm-card-border);
+}
+
 :root[data-theme='white'] a {
   color: #0ea5e9;
 }

@@ -44,7 +44,7 @@ function Auth({ children, requiredAuth }) {
   // Show loading state while checking authentication
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-white)', color: 'var(--text-dark)' }}>
+      <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--app-page-bg)', color: 'var(--text-dark)' }}>
         <div className="w-12 h-12 border-t-4 rounded-full animate-spin" style={{ borderColor: 'var(--dm-interactive)' }}></div>
       </div>
     );
@@ -53,7 +53,7 @@ function Auth({ children, requiredAuth }) {
   // If authentication is required and user is not logged in, show nothing
   if (requiredAuth && !isUser) {
     return (
-      <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-white)', color: 'var(--text-dark)' }}>
+      <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--app-page-bg)', color: 'var(--text-dark)' }}>
         <div className="w-12 h-12 border-t-4 rounded-full animate-spin" style={{ borderColor: 'var(--dm-interactive)' }}></div>
       </div>
     );

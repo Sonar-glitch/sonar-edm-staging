@@ -1,7 +1,7 @@
 .wrapper{position:relative;display:flex;align-items:center;margin-right:12px}
 .toggle{background:transparent;border:1px solid rgba(255,255,255,0.2);color:#fff;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px}
 .toggle:hover{border-color:#fff}
-.popover{position:absolute;right:0;bottom:34px;background:#0f0f1a;color:#fff;border:1px solid rgba(255,255,255,0.1);border-radius:8px;min-width:220px;max-width:320px;box-shadow:0 8px 24px rgba(0,0,0,0.4);z-index:20}
+.popover{position:absolute;right:0;bottom:34px;background:var(--surface-bg);color:var(--surface-text);border:1px solid var(--surface-border);border-radius:8px;min-width:220px;max-width:320px;box-shadow:0 8px 24px rgba(0,0,0,0.2);z-index:20;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .header{padding:8px 10px;border-bottom:1px solid rgba(255,255,255,0.08)}
 .body{max-height:260px;overflow:auto;padding:6px 10px}
 .row{display:flex;justify-content:space-between;gap:16px;padding:4px 0}
