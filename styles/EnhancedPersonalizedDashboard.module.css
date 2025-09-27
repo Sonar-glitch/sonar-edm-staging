@@ -6,7 +6,7 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
-  background: #0D0C1D; /* TIKO page background */
+  background: var(--app-page-bg); /* themable */
   min-height: 100vh;
   position: relative; /* For tooltip positioning */
 }
@@ -49,7 +49,7 @@
 
 .tagline {
   font-size: 0.9rem;
-  color: #888;
+  color: var(--text-dim);
   margin-top: 4px;
 }
 
@@ -61,7 +61,7 @@
 /* 🎵 NAVIGATION TABS */
 .navigation {
   width: 100%;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid var(--surface-border);
   padding-bottom: 0;
 }
 
@@ -74,7 +74,7 @@
 
 .navTab {
   padding: 12px 24px;
-  color: #888;
+  color: var(--text-dim);
   text-decoration: none;
   font-weight: 500;
   font-size: 0.95rem;
@@ -88,7 +88,7 @@
 }
 
 .navTab:hover {
-  color: #fff;
+  color: var(--text-light);
   background: rgba(255, 255, 255, 0.05);
 }
 
@@ -177,7 +177,8 @@
 
 /* TIKO GLASSMORPHIC CARDS - SURGICAL FIX: REMOVED BORDERS */
 .card {
-  background: rgba(21, 21, 31, 0.8); /* TIKO accent sections */
+  background: var(--surface-bg); /* themable */
+  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   border-radius: 16px;
   padding: 20px;
@@ -187,8 +188,8 @@
   
   /* TIKO depth and glow */
   box-shadow: 
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 8px 32px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 var(--surface-border);
   
   transition: all 0.3s ease;
 }
@@ -254,6 +255,7 @@
 
 .tooltipContent {
   background: rgba(21, 21, 31, 0.95); /* Match card background */
+  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   border: 1px solid rgba(102, 126, 234, 0.3);
   border-radius: 12px;
@@ -303,6 +305,7 @@
   padding: 2px 6px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.2);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
 

@@ -37,8 +37,8 @@ export default function UserDashboard() {
         justifyContent: 'center', 
         alignItems: 'center', 
         height: '100vh',
-        background: 'linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 50%, #16213e 100%)',
-        color: '#fff'
+        background: 'var(--app-page-bg)',
+        color: 'var(--surface-text)'
       }}>
         <div>Loading...</div>
       </div>

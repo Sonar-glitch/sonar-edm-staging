@@ -21,6 +21,12 @@
   --text-dim: #4b5563;
   --border-light: #e5e7eb;
 
+  /* App-wide themable surfaces */
+  --app-page-bg: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 50%, #16213e 100%);
+  --surface-bg: rgba(21, 21, 31, 0.8);
+  --surface-border: rgba(255, 255, 255, 0.08);
+  --surface-text: #DADADA;
+
   /* Dashboard Mobile White Theme (as provided) */
   --dm-bg: #E5E7EB; /* darker gray background */
   --dm-card-bg: #F8F9FA; /* lighter card background */
@@ -45,14 +51,18 @@ body {
   overflow-x: hidden;
   font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Oxygen,
     Ubuntu, Cantarell, Fira Sans, Droid Sans, Helvetica Neue, sans-serif;
-  background-color: var(--primary-dark);
+  background: var(--app-page-bg);
   color: var(--text-light);
 }
 
 /* White theme (light) — applied when ThemeContext sets data-theme="white" */
 :root[data-theme='white'] body {
   /* Use mobile dashboard background by default to match shared aesthetic */
-  background-color: var(--dm-bg);
+  --app-page-bg: var(--dm-bg);
+  --surface-bg: var(--dm-card-bg);
+  --surface-border: var(--dm-card-border);
+  --surface-text: var(--dm-text-primary);
+  background: var(--app-page-bg);
   color: var(--dm-text-primary);
 }
 

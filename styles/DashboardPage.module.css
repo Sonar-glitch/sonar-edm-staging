@@ -1,8 +1,8 @@
 /* styles/DashboardPage.module.css */
 .pageContainer {
   min-height: 100vh;
-  background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 50%, #16213e 100%);
-  color: #fff;
+  background: var(--app-page-bg);
+  color: var(--surface-text);
   padding: 1rem; /* Consistent padding for the page */
   display: flex;
   flex-direction: column;
@@ -44,11 +44,12 @@
   display: flex;
   justify-content: center;
   gap: 0.5rem; /* Small gap between tabs */
-  background: rgba(15, 15, 25, 0.8);
+  background: var(--surface-bg);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   border-radius: 50px;
   padding: 0.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--surface-border);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
   max-width: 600px; /* Control max width */
   margin: 0 auto 1rem auto; /* Center and add bottom margin */
@@ -68,18 +69,12 @@
   white-space: nowrap;
 }
 
-.tabButton:hover {
-  color: rgba(255, 255, 255, 0.9);
-  background: rgba(255, 255, 255, 0.05);
-}
+.tabButton:hover { color: rgba(255, 255, 255, 0.9); background: rgba(255, 255, 255, 0.05); }
+:root[data-theme='white'] .tabButton { color: var(--dm-text-secondary); }
+:root[data-theme='white'] .tabButton:hover { color: var(--dm-text-primary); background: rgba(0,0,0,0.03); }
 
-.activeTabButton {
-  color: #fff !important;
-  background: linear-gradient(90deg, rgba(255, 0, 110, 0.2), rgba(0, 212, 255, 0.2)) !important;
-  border: 1px solid rgba(255, 0, 110, 0.3);
-  box-shadow: 0 0 20px rgba(255, 0, 110, 0.2);
-  text-shadow: 0 0 10px rgba(255, 0, 110, 0.5);
-}
+.activeTabButton { color: #fff !important; background: linear-gradient(90deg, rgba(255, 0, 110, 0.2), rgba(0, 212, 255, 0.2)) !important; border: 1px solid rgba(255, 0, 110, 0.3); box-shadow: 0 0 20px rgba(255, 0, 110, 0.2); text-shadow: 0 0 10px rgba(255, 0, 110, 0.5); }
+:root[data-theme='white'] .activeTabButton { color: var(--dm-text-primary) !important; text-shadow: none; box-shadow: none; border: 1px solid var(--dm-card-border); background: var(--dm-card-bg) !important; }
 
 .activeTabButton::after {
   content: '';
