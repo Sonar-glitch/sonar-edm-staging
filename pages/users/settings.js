@@ -5,33 +5,30 @@ import Head from 'next/head';
 import Image from 'next/image';
 import Link from 'next/link';
 import styles from '@/styles/Settings.module.css';
+import EnhancedLocationSearch from '@/components/EnhancedLocationSearch';
+import { useTheme, THEMES } from '@/contexts/ThemeContext';
 
 export default function SettingsPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const { theme, changeTheme } = useTheme();
   
   const [formData, setFormData] = useState({
     displayName: '',
     email: '',
+    // Stored for backward compatibility, but UI uses defaultLocation selector
     location: '',
-    locationRadius: 25,
+    defaultLocation: null,
     notifyEvents: true,
     notifyMatches: true,
     notifyUpdates: false,
     theme: 'dark',
     maxPrice: 100,
+    // Legacy fields kept for compatibility but not exposed in UI
     preferredGenres: [],
     preferredVenues: []
   });
-  
-  const [availableGenres, setAvailableGenres] = useState([
-    'House', 'Techno', 'Trance', 'Drum & Bass', 'Dubstep', 
-    'Melodic House', 'Deep House', 'Progressive House', 'Tech House'
-  ]);
-  
-  const [venueTypes, setVenueTypes] = useState([
-    'Club', 'Warehouse', 'Festival', 'Rooftop', 'Open Air', 'Venue'
-  ]);
+
   
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
@@ -67,6 +64,8 @@ export default function SettingsPage() {
           ...prev,
           ...data
         }));
+        // Apply theme immediately
+        if (data?.theme) changeTheme(data.theme);
       }
     } catch (error) {
       console.error('Error fetching user preferences:', error);
@@ -82,40 +81,25 @@ export default function SettingsPage() {
     }));
   };
   
-  const handleGenreToggle = (genre) => {
-    setFormData(prev => {
-      const current = [...prev.preferredGenres];
-      
-      if (current.includes(genre)) {
-        return {
-          ...prev,
-          preferredGenres: current.filter(g => g !== genre)
-        };
-      } else {
-        return {
-          ...prev,
-          preferredGenres: [...current, genre]
-        };
-      }
-    });
-  };
-  
-  const handleVenueToggle = (venue) => {
-    setFormData(prev => {
-      const current = [...prev.preferredVenues];
-      
-      if (current.includes(venue)) {
-        return {
-          ...prev,
-          preferredVenues: current.filter(v => v !== venue)
-        };
-      } else {
-        return {
-          ...prev,
-          preferredVenues: [...current, venue]
-        };
-      }
-    });
+  // Default location selection
+  const handleDefaultLocation = (loc) => {
+    if (!loc) return;
+    const label = loc.formattedAddress || [loc.city, loc.region || loc.stateCode, loc.country].filter(Boolean).join(', ');
+    setFormData(prev => ({
+      ...prev,
+      defaultLocation: loc,
+      location: label
+    }));
+    // Persist cookie for immediate dashboard usage
+    try {
+      fetch('/api/user/set-location', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        latitude: loc.latitude || loc.lat,
+        longitude: loc.longitude || loc.lon,
+        city: loc.city,
+        region: loc.region || loc.stateCode,
+        country: loc.country
+      })}).catch(()=>{});
+    } catch {}
   };
   
   const handleSubmit = async (e) => {
@@ -243,44 +227,19 @@ export default function SettingsPage() {
                 Email is managed through your Spotify account
               </p>
             </div>
-            
+
             <div className={styles.inputGroup}>
-              <label htmlFor="location">Location</label>
-              <input
-                type="text"
-                id="location"
-                name="location"
-                value={formData.location}
-                onChange={handleChange}
-                placeholder="City, Country"
+              <label>Default Location</label>
+              <EnhancedLocationSearch
+                selectedLocation={formData.defaultLocation}
+                onLocationSelect={handleDefaultLocation}
               />
-            </div>
-            
-            <div className={styles.inputGroup}>
-              <label htmlFor="locationRadius">
-                Distance Radius: {formData.locationRadius} miles
-              </label>
-              <input
-                type="range"
-                id="locationRadius"
-                name="locationRadius"
-                min="5"
-                max="100"
-                value={formData.locationRadius}
-                onChange={handleChange}
-                className={styles.rangeInput}
-              />
-              <div className={styles.rangeLabels}>
-                <span>5mi</span>
-                <span>50mi</span>
-                <span>100mi</span>
-              </div>
+              <p className={styles.note}>This location will be used on your dashboard by default. You can change it any time.</p>
             </div>
           </div>
           
           <div className={styles.formSection}>
             <h2 className={styles.sectionTitle}>Event Preferences</h2>
-            
             <div className={styles.inputGroup}>
               <label htmlFor="maxPrice">
                 Maximum Ticket Price: ${formData.maxPrice}
@@ -300,42 +259,6 @@ export default function SettingsPage() {
                 <span>$0</span>
                 <span>$150</span>
                 <span>$300+</span>
-              </div>
-            </div>
-            
-            <div className={styles.genreSection}>
-              <label>Preferred Genres</label>
-              <div className={styles.tagContainer}>
-                {availableGenres.map(genre => (
-                  <button
-                    key={genre}
-                    type="button"
-                    className={`${styles.tagButton} ${
-                      formData.preferredGenres.includes(genre) ? styles.tagSelected : ''
-                    }`}
-                    onClick={() => handleGenreToggle(genre)}
-                  >
-                    {genre}
-                  </button>
-                ))}
-              </div>
-            </div>
-            
-            <div className={styles.venueSection}>
-              <label>Preferred Venue Types</label>
-              <div className={styles.tagContainer}>
-                {venueTypes.map(venue => (
-                  <button
-                    key={venue}
-                    type="button"
-                    className={`${styles.tagButton} ${
-                      formData.preferredVenues.includes(venue) ? styles.tagSelected : ''
-                    }`}
-                    onClick={() => handleVenueToggle(venue)}
-                  >
-                    {venue}
-                  </button>
-                ))}
               </div>
             </div>
           </div>
@@ -404,7 +327,7 @@ export default function SettingsPage() {
                     name="theme"
                     value="dark"
                     checked={formData.theme === 'dark'}
-                    onChange={handleChange}
+                    onChange={(e) => { handleChange(e); changeTheme('dark'); }}
                   />
                   <div className={styles.themeSwatch} style={{background: '#121212'}}></div>
                   <span>Dark</span>
@@ -416,7 +339,7 @@ export default function SettingsPage() {
                     name="theme"
                     value="hypnotic"
                     checked={formData.theme === 'hypnotic'}
-                    onChange={handleChange}
+                    onChange={(e) => { handleChange(e); changeTheme('purple'); }}
                   />
                   <div className={styles.themeSwatch} style={{background: 'linear-gradient(135deg, #121212, #330066)'}}></div>
                   <span>Hypnotic</span>
@@ -428,15 +351,44 @@ export default function SettingsPage() {
                     name="theme"
                     value="neon"
                     checked={formData.theme === 'neon'}
-                    onChange={handleChange}
+                    onChange={(e) => { handleChange(e); changeTheme('neon'); }}
                   />
                   <div className={styles.themeSwatch} style={{background: 'linear-gradient(135deg, #121212, #ff00ff)'}}></div>
                   <span>Neon</span>
+                </label>
+
+                <label className={`${styles.themeOption} ${formData.theme === 'white' ? styles.themeSelected : ''}`}>
+                  <input
+                    type="radio"
+                    name="theme"
+                    value="white"
+                    checked={formData.theme === 'white'}
+                    onChange={(e) => { handleChange(e); changeTheme('white'); }}
+                  />
+                  <div className={styles.themeSwatch} style={{background: '#ffffff', borderColor:'#e5e7eb'}}></div>
+                  <span>White</span>
                 </label>
               </div>
             </div>
           </div>
           
+          <div className={styles.formSection}>
+            <h2 className={styles.sectionTitle}>Streaming Services</h2>
+            <p className={styles.note}>We combine your taste across all connected services. Spotify is supported today; SoundCloud and Apple Music are coming next.</p>
+            <div className={styles.checkboxGroup}>
+              <input type="checkbox" id="spotifyConnected" checked={!!session} readOnly />
+              <label htmlFor="spotifyConnected">Spotify Connected</label>
+            </div>
+            <div className={styles.checkboxGroup}>
+              <input type="checkbox" id="soundcloudConnected" checked={false} readOnly />
+              <label htmlFor="soundcloudConnected">SoundCloud (coming soon)</label>
+            </div>
+            <div className={styles.checkboxGroup}>
+              <input type="checkbox" id="appleMusicConnected" checked={false} readOnly />
+              <label htmlFor="appleMusicConnected">Apple Music (coming soon)</label>
+            </div>
+          </div>
+
           <div className={styles.formActions}>
             <button
               type="submit"
@@ -448,16 +400,61 @@ export default function SettingsPage() {
           </div>
         </form>
         
-        <div className={styles.dangerZone}>
-          <h2 className={styles.dangerTitle}>Account Management</h2>
-          <p className={styles.dangerText}>
-            Need to take a break? You can disconnect your Spotify account, which will remove your data from TIKO.
-          </p>
-          <button type="button" className={styles.disconnectButton}>
-            Disconnect Spotify Account
-          </button>
-        </div>
+        <AccountDangerZone />
       </div>
     </>
+  );
+}
+
+function AccountDangerZone() {
+  const [busy, setBusy] = useState(false);
+
+  const refreshCache = async () => {
+    try {
+      setBusy(true);
+      const r = await fetch('/api/user/refresh-cache', { method: 'POST' });
+      if (r.ok) {
+        alert('Cache refresh queued. Your dashboard will update shortly.');
+      } else {
+        alert('Failed to refresh cache');
+      }
+    } catch {
+      alert('Error refreshing cache');
+    } finally { setBusy(false); }
+  };
+
+  const deleteProfile = async () => {
+    if (!confirm('Delete your profile and disconnect Spotify? This removes your taste data.')) return;
+    try {
+      setBusy(true);
+      const r = await fetch('/api/user/delete-account', { method: 'DELETE' });
+      try { await fetch('/api/user/delete-sound-profile', { method: 'DELETE' }); } catch {}
+      if (r.ok) {
+        alert('Profile deleted. You will be redirected to sign in.');
+        window.location.href = '/';
+      } else {
+        const e = await r.json().catch(()=>({}));
+        alert('Failed to delete: ' + (e.message || 'Unknown error'));
+      }
+    } catch {
+      alert('Error deleting profile');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className={styles.dangerZone}>
+      <h2 className={styles.dangerTitle}>Account Management</h2>
+      <p className={styles.dangerText}>
+        Manage your account data. You can refresh your cached profile or permanently delete your profile and disconnect.
+      </p>
+      <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}>
+        <button type="button" className={styles.disconnectButton} onClick={refreshCache} disabled={busy}>
+          Refresh Data Cache
+        </button>
+        <button type="button" className={styles.disconnectButton} onClick={deleteProfile} disabled={busy}>
+          Delete Profile
+        </button>
+      </div>
+    </div>
   );
 }

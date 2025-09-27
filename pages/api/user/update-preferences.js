@@ -22,7 +22,7 @@ export default async function handler(req, res) {
 
     const preferences = {
       location: body.location || '',
-      locationRadius: Number(body.locationRadius) || 25,
+      defaultLocation: body.defaultLocation || null,
       notifyEvents: !!body.notifyEvents,
       notifyMatches: !!body.notifyMatches,
       notifyUpdates: !!body.notifyUpdates,

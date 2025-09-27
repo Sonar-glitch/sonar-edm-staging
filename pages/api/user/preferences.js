@@ -25,7 +25,7 @@ export default async function handler(req, res) {
       displayName: userProfile?.displayName || session.user.name || '',
       email,
       location: prefs.location || '',
-      locationRadius: prefs.locationRadius ?? 25,
+      defaultLocation: prefs.defaultLocation || null,
       notifyEvents: prefs.notifyEvents ?? true,
       notifyMatches: prefs.notifyMatches ?? true,
       notifyUpdates: prefs.notifyUpdates ?? false,

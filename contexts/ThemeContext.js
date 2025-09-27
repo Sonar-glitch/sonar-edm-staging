@@ -4,7 +4,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 export const THEMES = {
   NEON: 'neon',
   PURPLE: 'purple',
-  MINIMAL: 'minimal'
+  MINIMAL: 'minimal',
+  WHITE: 'white'
 };
 
 // Theme context

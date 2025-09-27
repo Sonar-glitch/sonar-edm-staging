@@ -12,6 +12,14 @@
   --accent-purple: #6610f2;
   --text-light: #ffffff;
   --text-muted: rgba(255, 255, 255, 0.7);
+
+  /* Light theme tokens */
+  --bg-white: #ffffff;
+  --bg-gray-50: #f8fafc;
+  --bg-gray-100: #f1f5f9;
+  --text-dark: #111827;
+  --text-dim: #4b5563;
+  --border-light: #e5e7eb;
 }
 
 * {
@@ -28,6 +36,36 @@ body {
     Ubuntu, Cantarell, Fira Sans, Droid Sans, Helvetica Neue, sans-serif;
   background-color: var(--primary-dark);
   color: var(--text-light);
+}
+
+/* White theme (light) — applied when ThemeContext sets data-theme="white" */
+:root[data-theme='white'] body {
+  background-color: var(--bg-white);
+  color: var(--text-dark);
+}
+
+:root[data-theme='white'] a {
+  color: #0ea5e9;
+}
+
+:root[data-theme='white'] .neon-text-pink,
+:root[data-theme='white'] .neon-text-cyan,
+:root[data-theme='white'] .neon-text-purple {
+  text-shadow: none;
+}
+
+/* Common panel backgrounds for light theme */
+:root[data-theme='white'] .panel,
+:root[data-theme='white'] .card,
+:root[data-theme='white'] .surface {
+  background: var(--bg-gray-50);
+  border: 1px solid var(--border-light);
+  color: var(--text-dark);
+}
+
+/* Buttons: keep glow for brand, but lighten default */
+:root[data-theme='white'] .btn-glow:after {
+  background: #fff;
 }
 
 a {

@@ -8,6 +8,28 @@ function handler(req, res) {
   }
 
   try {
+    // 0) If user has a default location cookie, honor it first
+    try {
+      const cookie = req.headers?.cookie || '';
+      const match = cookie.split(';').map(s=>s.trim()).find(s=>s.startsWith('userLocation='));
+      if (match) {
+        const v = decodeURIComponent(match.split('=')[1] || '');
+        const j = JSON.parse(v);
+        if (j && j.latitude && j.longitude) {
+          return res.status(200).json({
+            city: j.city || 'Unknown',
+            region: j.region || 'Unknown',
+            country: j.country || 'Unknown',
+            latitude: j.latitude,
+            longitude: j.longitude,
+            lat: j.latitude,
+            lon: j.longitude,
+            source: 'cookie-userLocation'
+          });
+        }
+      }
+    } catch {}
+
     // Best-effort header-based hints (CDN/proxy specific); often unavailable on Heroku
     const h = req.headers || {};
     const hintedCity = h['x-vercel-ip-city'] || h['x-geo-city'] || h['cf-ipcity'] || h['x-appengine-city'];
