@@ -190,3 +190,31 @@ button {
   opacity: 0;
   transition: opacity 300ms;
 }
+
+/* Unified CSS variables per theme via data-theme */
+:root[data-theme='dark'] {
+  --bg-white: #000000;
+  --bg-gray-50: #0b0b0b;
+  --bg-gray-100: #121212;
+  --text-dark: #ffffff;
+  --text-dim: rgba(255,255,255,0.7);
+  --border-light: rgba(255,255,255,0.15);
+}
+
+:root[data-theme='neon'] {
+  --bg-white: #0b0113;
+  --bg-gray-50: #150125;
+  --bg-gray-100: #1e0237;
+  --text-dark: #e6f7ff;
+  --text-dim: #a5f3fc;
+  --border-light: rgba(255,255,255,0.25);
+}
+
+:root[data-theme='purple'] {
+  --bg-white: #0d0517;
+  --bg-gray-50: #1b0b2e;
+  --bg-gray-100: #2b1048;
+  --text-dark: #f8fafc;
+  --text-dim: #c7d2fe;
+  --border-light: rgba(255,255,255,0.25);
+}

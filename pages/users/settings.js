@@ -65,8 +65,8 @@ export default function SettingsPage() {
           ...prev,
           ...data
         }));
-        // Apply theme immediately
-        if (data?.theme) changeTheme(data.theme);
+  // Apply theme immediately (normalize known values)
+  if (data?.theme) changeTheme(data.theme);
       }
     } catch (error) {
       console.error('Error fetching user preferences:', error);
@@ -345,48 +345,48 @@ export default function SettingsPage() {
             <div className={styles.themeSection}>
               <label>Theme</label>
               <div className={styles.themeOptions}>
-                <label className={`${styles.themeOption} ${formData.theme === 'dark' ? styles.themeSelected : ''}`}>
+                <label className={`${styles.themeOption} ${(formData.theme === 'dark' || theme === 'dark') ? styles.themeSelected : ''}`}>
                   <input
                     type="radio"
                     name="theme"
                     value="dark"
-                    checked={formData.theme === 'dark'}
+                    checked={(formData.theme || theme) === 'dark'}
                     onChange={(e) => { handleChange(e); changeTheme('dark'); }}
                   />
                   <div className={styles.themeSwatch} style={{background: '#121212'}}></div>
                   <span>Dark</span>
                 </label>
                 
-                <label className={`${styles.themeOption} ${formData.theme === 'hypnotic' ? styles.themeSelected : ''}`}>
+                <label className={`${styles.themeOption} ${(formData.theme === 'hypnotic' || theme === 'purple') ? styles.themeSelected : ''}`}>
                   <input
                     type="radio"
                     name="theme"
                     value="hypnotic"
-                    checked={formData.theme === 'hypnotic'}
-                    onChange={(e) => { handleChange(e); changeTheme('purple'); }}
+                    checked={(formData.theme || theme) === 'hypnotic'}
+                    onChange={(e) => { handleChange(e); changeTheme('purple'); setFormData(p=>({...p, theme:'hypnotic'})); }}
                   />
                   <div className={styles.themeSwatch} style={{background: 'linear-gradient(135deg, #121212, #330066)'}}></div>
                   <span>Hypnotic</span>
                 </label>
                 
-                <label className={`${styles.themeOption} ${formData.theme === 'neon' ? styles.themeSelected : ''}`}>
+                <label className={`${styles.themeOption} ${(formData.theme === 'neon' || theme === 'neon') ? styles.themeSelected : ''}`}>
                   <input
                     type="radio"
                     name="theme"
                     value="neon"
-                    checked={formData.theme === 'neon'}
+                    checked={(formData.theme || theme) === 'neon'}
                     onChange={(e) => { handleChange(e); changeTheme('neon'); }}
                   />
                   <div className={styles.themeSwatch} style={{background: 'linear-gradient(135deg, #121212, #ff00ff)'}}></div>
                   <span>Neon</span>
                 </label>
 
-                <label className={`${styles.themeOption} ${formData.theme === 'white' ? styles.themeSelected : ''}`}>
+                <label className={`${styles.themeOption} ${(formData.theme === 'white' || theme === 'white') ? styles.themeSelected : ''}`}>
                   <input
                     type="radio"
                     name="theme"
                     value="white"
-                    checked={formData.theme === 'white'}
+                    checked={(formData.theme || theme) === 'white'}
                     onChange={(e) => { handleChange(e); changeTheme('white'); }}
                   />
                   <div className={styles.themeSwatch} style={{background: '#ffffff', borderColor:'#e5e7eb'}}></div>
@@ -402,7 +402,7 @@ export default function SettingsPage() {
             <ServiceRow
               name="Spotify"
               connected={!!services.spotify?.connected}
-              onConnect={() => window.location.href = '/api/auth/signin/spotify?callbackUrl=/users/settings'}
+              onConnect={() => window.location.href = '/api/auth/signin?callbackUrl=/users/settings'}
               onDisconnect={async () => { try { await fetch('/api/user/disconnect-service', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ service:'spotify' }) }); setServices(s=>({ ...s, spotify:{ connected:false } })); } catch {} }}
             />
             <ServiceRow

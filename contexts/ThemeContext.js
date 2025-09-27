@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 
 // Available themes
 export const THEMES = {
+  DARK: 'dark',
   NEON: 'neon',
   PURPLE: 'purple',
   MINIMAL: 'minimal',
@@ -12,36 +13,45 @@ export const THEMES = {
 const ThemeContext = createContext();
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(THEMES.NEON);
+  const [theme, setTheme] = useState(THEMES.DARK);
   
   // Load theme from localStorage on mount
   useEffect(() => {
     const savedTheme = localStorage.getItem('sonarTheme');
-    if (savedTheme && Object.values(THEMES).includes(savedTheme)) {
+    const allowed = new Set(Object.values(THEMES));
+    if (savedTheme && allowed.has(savedTheme)) {
       setTheme(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
+    } else {
+      document.documentElement.setAttribute('data-theme', THEMES.DARK);
     }
   }, []);
   
   // Update theme
-  const changeTheme = (newTheme) => {
+  const changeTheme = (requested) => {
+    // Normalize synonyms coming from UI
+    const map = {
+      dark: THEMES.DARK,
+      neon: THEMES.NEON,
+      purple: THEMES.PURPLE,
+      hypnotic: THEMES.PURPLE,
+      minimal: THEMES.DARK,
+      white: THEMES.WHITE
+    };
+    const newTheme = map[requested] || requested;
     if (Object.values(THEMES).includes(newTheme)) {
       setTheme(newTheme);
       localStorage.setItem('sonarTheme', newTheme);
       document.documentElement.setAttribute('data-theme', newTheme);
-      
+
       // Also save to API if available
       try {
         fetch('/api/user/update-theme', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ theme: newTheme }),
-        }).catch(err => console.log('Could not save theme to API:', err));
-      } catch (error) {
-        console.log('Error saving theme to API:', error);
-      }
+        }).catch(() => {});
+      } catch {}
     }
   };
   
