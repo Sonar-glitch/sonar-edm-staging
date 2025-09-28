@@ -1755,9 +1755,9 @@ export default function EnhancedPersonalizedDashboard() {
               </div>
               <div className={styles.cardContent}>
                 <div style={{
-                  border: '1px solid rgba(255,255,255,0.12)',
+                  border: '1px solid rgba(0,0,0,0.04)',
                   borderRadius: 12,
-                  background: 'rgba(255,255,255,0.03)',
+                  background: 'var(--surface-bg)',
                   padding: '16px',
                   marginBottom: 0
                 }}>
@@ -1781,7 +1781,7 @@ export default function EnhancedPersonalizedDashboard() {
                       flex: 1,
                       maxWidth: 720
                     }}>
-                      <label style={{ display: 'block', marginBottom: 8, color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
+                      <label style={{ display: 'block', marginBottom: 8, color: 'var(--text-dark)', fontSize: '0.95rem', fontWeight: 700 }}>
                         Vibe Match: {eventFilters.vibeMatch}%
                       </label>
                       <div style={{ position: 'relative', width: '100%' }}>
@@ -1836,9 +1836,9 @@ export default function EnhancedPersonalizedDashboard() {
                         onClick={() => setRefreshTick((t) => t + 1)}
                         title="Refresh events"
                         style={{
-                          background: 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+                          background: 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
                           border: '1px solid transparent',
-                          color: '#E0E6FF',
+                          color: 'var(--text-dark)',
                           padding: '0 12px',
                           height: 40,
                           borderRadius: 999,
