@@ -3,6 +3,7 @@
 // REMOVES: Redundant red section as requested
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useSession, signOut } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import styles from '../styles/EnhancedPersonalizedDashboard.module.css';
@@ -37,14 +38,33 @@ function Section({ title, children, defaultOpen = false }) {
         onClick={() => setOpen(!open)}
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginBottom: 8, cursor: 'pointer', padding: '6px 8px', borderRadius: 8,
-          background: 'linear-gradient(90deg, #00CFFF33, #FF00CC33)'
+          marginBottom: 8, cursor: 'pointer', padding: '8px 10px', borderRadius: 10,
+          background: 'linear-gradient(90deg, #00CFFF22, #FF00CC22)'
         }}
       >
-        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--surface-text)', margin: 0 }}>{title}</h2>
-        <span style={{ fontSize: 12, color: 'var(--dm-text-secondary)' }}>{open ? '▲' : '▼'}</span>
+        <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--surface-text)', margin: 0 }}>{title}</h2>
+        <motion.span
+          aria-hidden
+          style={{ fontSize: 12, color: 'var(--dm-text-secondary)', display: 'inline-block' }}
+          animate={{ rotate: open ? 180 : 0 }}
+          transition={{ duration: 0.2 }}
+        >
+          ▼
+        </motion.span>
       </div>
-      {open && <div style={{ display: 'grid', gap: 12 }}>{children}</div>}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            style={{ overflow: 'hidden' }}
+          >
+            <div style={{ display: 'grid', gap: 12 }}>{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -229,7 +249,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
   return (
     <div
       style={{
-        position:'relative', borderRadius: 12, boxShadow: '0 6px 18px rgba(0,0,0,0.10)', padding: '12px 12px',
+        position:'relative', borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.06)', padding: '12px 12px',
         background: 'var(--surface-bg)', WebkitBackdropFilter:'blur(18px)', backdropFilter:'blur(18px)', border: '1px solid var(--surface-border)'
       }}
     >
