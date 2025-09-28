@@ -957,9 +957,9 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: groupFilter==='national' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: groupFilter==='national' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : 'var(--surface-bg)',
+            color: 'var(--surface-text)',
+            border: groupFilter==='national' ? '1px solid transparent' : '1px solid var(--surface-border)'
           }}
         >
           🍁 national
@@ -972,9 +972,9 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: groupFilter==='international' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: groupFilter==='international' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : 'var(--surface-bg)',
+            color: 'var(--surface-text)',
+            border: groupFilter==='international' ? '1px solid transparent' : '1px solid var(--surface-border)'
           }}
         >
           🌍 international
@@ -988,9 +988,9 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: showEdmOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: showEdmOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : 'var(--surface-bg)',
+            color: 'var(--surface-text)',
+            border: showEdmOnly ? '1px solid transparent' : '1px solid var(--surface-border)'
           }}
         >
           ✅ EDM only
@@ -1004,9 +1004,9 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: 'var(--surface-bg)',
+            color: 'var(--surface-text)',
+            border: '1px solid var(--surface-border)'
           }}
         >
           ✕ unselect all

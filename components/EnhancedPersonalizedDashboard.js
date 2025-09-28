@@ -369,10 +369,37 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
         const r = await fetch(url);
         if (r.ok) {
           const j = await r.json();
-          setEvents(Array.isArray(j.events) ? j.events : []);
+          const arr = Array.isArray(j.events) ? j.events : [];
+          setEvents(arr);
           if (typeof onDataSourceUpdate === 'function') onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: Array.isArray(j.events) ? j.events.length : 0, location: location?.city || 'Unknown', vibeMatchFilter: Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0) });
           if (typeof onLocationResolved === 'function') onLocationResolved(location);
           if (typeof onDebugUpdate === 'function') onDebugUpdate(j);
+
+          // Fallback: if EDM-only returned nothing, immediately try without EDM gating once
+          if (filters.edmOnly && (!arr || arr.length === 0)) {
+            try {
+              const qs2 = new URLSearchParams({
+                lat: String(location.lat || location.latitude || 43.6532),
+                lon: String(location.lon || location.longitude || -79.3832),
+                city: location.city || 'Toronto',
+                radius: '50',
+                edmFocus: 'false',
+                enhance: 'false',
+                background: 'true',
+                vibeMatch: String(Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0))
+              });
+              const url2 = `/api/events/enhanced?${qs2.toString()}`;
+              const r2 = await fetch(url2);
+              if (r2.ok) {
+                const j2 = await r2.json();
+                const arr2 = Array.isArray(j2.events) ? j2.events : [];
+                if (arr2.length > 0) {
+                  setEvents(arr2);
+                  if (typeof onDataSourceUpdate === 'function') onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: arr2.length, location: location?.city || 'Unknown', vibeMatchFilter: Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0), fallback: 'no-edm-gate' });
+                }
+              }
+            } catch {}
+          }
         }
       } catch {}
     })();
@@ -420,6 +447,7 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
   })();
 
   // Compute adjusted display scores and cache dt
+  // NOTE: Do not discard events client-side by vibe again; API already applies min vibe
   const thresholded = filtered.map(e => {
     const dt = getEventStartLocal(e);
     const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
@@ -438,7 +466,7 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
     if (freq >= 3) boost += 6; else if (freq === 2) boost += 3;
     const displayScore = Math.max(0, Math.min(100, Math.round(base + boost)));
     return { ...e, displayScore, _computedDt: dt };
-  }).filter(e => (e.displayScore >= minScore));
+  });
 
   // Buckets
   const tonight = thresholded.filter(e => e._computedDt && e._computedDt <= endOfToday);
@@ -1878,9 +1906,9 @@ export default function EnhancedPersonalizedDashboard() {
                   margin: '0.5rem 0 0.75rem',
                   padding: '12px 14px',
                   borderRadius: 12,
-                  border: '1px solid var(--surface-border)',
+                  border: 'none', /* remove inner boundary */
                   background: 'linear-gradient(90deg, rgba(0,207,255,0.06), rgba(255,0,204,0.06))',
-                  boxShadow: '0 4px 14px rgba(0,0,0,0.06)'
+                  boxShadow: 'none'
                 }}>
                   <div style={{ color: 'var(--text-dark)', fontSize: '1rem', fontWeight: 700 }}>
                     See something exciting we’re missing?
@@ -1894,16 +1922,17 @@ export default function EnhancedPersonalizedDashboard() {
                       type="button"
                       onClick={() => setSubmitOpen(v => !v)}
                       style={{
-                        background: submitOpen ? 'var(--surface-bg)' : 'linear-gradient(135deg,#00CFFF,#FF00CC)',
+                        /* TIKO white-theme primary button */
+                        background: submitOpen ? 'var(--surface-bg)' : 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))',
                         border: submitOpen ? '1px solid var(--surface-border)' : '1px solid transparent',
                         color: submitOpen ? 'var(--surface-text)' : '#fff',
-                        padding: '10px 14px',
+                        padding: '10px 18px',
                         borderRadius: 999,
-                        fontWeight: 800,
+                        fontWeight: 700,
                         fontSize: '0.95rem',
                         letterSpacing: 0.2,
-                        boxShadow: submitOpen ? 'none' : '0 6px 16px rgba(255,0,204,0.15)',
-                        transition: 'transform 0.15s ease',
+                        boxShadow: submitOpen ? 'none' : '0 8px 22px rgba(0,0,0,0.12)',
+                        transition: 'transform 0.15s ease, box-shadow 0.2s ease',
                         transform: submitOpen ? 'none' : 'translateY(-1px)'
                       }}
                     >

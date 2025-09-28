@@ -1420,8 +1420,14 @@ export default async function handler(req, res) {
       // Strict EDM-only gating when requested
       let edmFocusApplied = false;
       if (edmFocusB) {
-        filtered = filtered.filter(e => e.classification?.isEDM === true);
-        edmFocusApplied = true;
+        const gated = filtered.filter(e => e.classification?.isEDM === true);
+        if (gated.length >= 5) {
+          filtered = gated;
+          edmFocusApplied = true;
+        } else {
+          console.log(`ℹ️ EDM-only gating would leave ${gated.length} events (<5); skipping gating to preserve results.`);
+          edmFocusApplied = false;
+        }
       }
       // Always include recent user-approved submissions (source: 'user') so they appear in main feed
       try {
@@ -1737,8 +1743,13 @@ export default async function handler(req, res) {
     // Optional EDM focus: if enabled and we have enough EDM events, filter out low-scoring non-EDM
     let edmFocusApplied = false;
     if (parseBool(edmFocus, true)) {
-      filtered = filtered.filter(e => e.classification?.isEDM === true);
-      edmFocusApplied = true;
+      const gated = filtered.filter(e => e.classification?.isEDM === true);
+      if (gated.length >= 5) {
+        filtered = gated;
+        edmFocusApplied = true;
+      } else {
+        console.log(`ℹ️ [enhanced] EDM-only gating would leave ${gated.length} events (<5); skipping gating to preserve results.`);
+      }
     }
     // Always include recent user-approved submissions (source: 'user') so they appear in main feed
     try {

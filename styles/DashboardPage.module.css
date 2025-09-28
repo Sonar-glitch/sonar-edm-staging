@@ -27,10 +27,13 @@
   max-width: 1100px;
   margin: 0.5rem auto 0 auto;
   display: grid;
-  grid-template-columns: 1fr auto; /* tabs centered within available space */
+  grid-template-columns: 1fr auto 1fr; /* spacer | centered tabs | profile */
   align-items: center;
   gap: 0.75rem;
 }
+
+/* Invisible spacer to balance the profile section and center tabs perfectly */
+.headerSpacer { height: 1px; }
 
 .mainLogo {
   margin: 0 0 0.25rem 0;
@@ -125,9 +128,11 @@
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .headerRow {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr; /* mobile stacks */
     gap: 0.5rem;
   }
+
+  .headerSpacer { display: none; }
 
   .tabNavigation {
     flex-direction: column;

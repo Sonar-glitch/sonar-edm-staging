@@ -14,11 +14,11 @@
   align-items: center;
   margin-bottom: 1rem;
   padding: 0.8rem;
-  background: rgba(21, 21, 31, 0.6);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border-radius: 8px;
-  border: 1px solid rgba(0, 255, 255, 0.1); /* TIKO card border */
+  background: transparent; /* remove inner boundary */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-radius: 0;
+  border: none;
 }
 
 .eventsHeader span {
@@ -47,8 +47,8 @@
   padding: 1rem 1.5rem;
   margin-bottom: 0.75rem; /* tighter spacing under group header */
   background: transparent; /* remove inner background boundary */
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border-radius: 12px;
   border-left: 4px solid #FF00CC;
   cursor: pointer;
@@ -192,8 +192,8 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.8rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid rgba(0, 255, 255, 0.1); /* TIKO card border */
+  padding-bottom: 0; /* remove inner separator */
+  border-bottom: none; /* remove inner boundary */
 }
 
 .eventHeader h4 {

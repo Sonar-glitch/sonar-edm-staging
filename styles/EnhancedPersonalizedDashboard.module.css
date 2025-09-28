@@ -117,7 +117,7 @@
 .profileTitle {
   font-size: 1.25rem;
   font-weight: 600;
-  color: var(--text-dark); /* White theme text */
+  color: var(--surface-text); /* theme-aware text */
   line-height: 1.4;
   max-width: 600px;
 }
@@ -181,7 +181,7 @@
   flex-direction: column;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0,0,0,0.05);
   transition: box-shadow 0.2s ease, transform 0.2s ease;
-  color: var(--text-dark);
+  color: var(--surface-text);
 }
 
 .card:hover { transform: translateY(-1px); box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06); }
@@ -262,7 +262,7 @@
 .tooltipArrow { position: absolute; top: -6px; left: 20px; width: 12px; height: 12px; background: var(--popover-bg); border: 1px solid var(--surface-border); border-bottom: none; border-right: none; transform: rotate(45deg); }
 
 /* NEW: Weekly delta indicators */
-.deltaIndicator { font-size: 0.8rem; font-weight: 700; margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 8px; background: var(--chip-bg); color: var(--text-dark); }
+.deltaIndicator { font-size: 0.8rem; font-weight: 700; margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 8px; background: var(--chip-bg); color: var(--surface-text); }
 
 /* CARD CONTENT AREAS */
 .cardContent {
@@ -271,11 +271,11 @@
   flex-direction: column;
   justify-content: center;
   min-height: 0; /* Allow content to shrink */
-  color: var(--text-dark);
+  color: var(--surface-text);
 }
 
 /* Ensure general text in cards is sufficiently dark for readability */
-.card p, .card li, .card span { color: var(--text-dark); }
+.card p, .card li, .card span { color: var(--surface-text); }
 
 /* LOADING AND ERROR STATES */
 .loadingState,

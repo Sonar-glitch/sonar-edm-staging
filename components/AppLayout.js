@@ -26,6 +26,8 @@ const AppLayout = ({ children }) => {
           </div>
         </div>
         <div className={styles.headerRow}>
+          {/* Left spacer to ensure tabs are mathematically centered between equal columns */}
+          <div className={styles.headerSpacer} aria-hidden="true" />
           <nav className={styles.tabNavigation} aria-label="Primary">
             <Link href="/users/dashboard" legacyBehavior>
               <a className={`${styles.tabButton} ${pathname === '/users/dashboard' ? styles.activeTabButton : ''}`}>Dashboard</a>
