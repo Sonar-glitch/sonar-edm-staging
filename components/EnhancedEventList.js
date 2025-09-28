@@ -247,7 +247,7 @@ const groupEventsByTime = (events, userLocation) => {
       eventLocationText.includes('calgary') || eventLocationText.includes('edmonton') ||
       eventLocationText.includes('ottawa') || eventLocationText.includes('winnipeg') ||
       eventLocationText.includes('halifax') || eventLocationText.includes('quebec city')
-    ) && !eventLocationText.includes(userCity);
+  ) && !eventLocationText.includes(userCity);
     
     // Local = Same city (Toronto area)
     const isLocal = !isInternational && !isNational;
@@ -908,9 +908,10 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: showFavouritesOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: showFavouritesOnly ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
+            color: showFavouritesOnly ? '#fff' : 'var(--surface-text)',
+            border: showFavouritesOnly ? '1px solid transparent' : '1px solid var(--surface-border)',
+            boxShadow: showFavouritesOnly ? '0 2px 8px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.06)'
           }}
         >
           ♥ favourites
@@ -924,9 +925,10 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: showDebug ? 'linear-gradient(90deg, rgba(0,207,255,0.18), rgba(255,0,204,0.18))' : '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: showDebug ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
+            color: showDebug ? '#fff' : 'var(--surface-text)',
+            border: showDebug ? '1px solid transparent' : '1px solid var(--surface-border)',
+            boxShadow: showDebug ? '0 2px 8px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.06)'
           }}
         >
           🧪 debug
@@ -939,9 +941,10 @@ export default function EnhancedEventList({
           style={{
             padding:'6px 10px',
             borderRadius:999,
-            background: showMySubmissions ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : '#0f1420',
-            color:'#E6E6E6',
-            border:'1px solid rgba(0,255,255,0.2)'
+            background: showMySubmissions ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
+            color: showMySubmissions ? '#fff' : 'var(--surface-text)',
+            border: showMySubmissions ? '1px solid transparent' : '1px solid var(--surface-border)',
+            boxShadow: showMySubmissions ? '0 2px 8px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.06)'
           }}
         >
           📄 my submissions

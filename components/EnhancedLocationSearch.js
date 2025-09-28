@@ -286,24 +286,26 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        background: 'rgba(21, 21, 31, 0.8)',
-        backdropFilter: 'blur(20px)',
+        background: 'var(--surface-bg)',
+        WebkitBackdropFilter: 'blur(10px)',
+        backdropFilter: 'blur(10px)',
         borderRadius: 999,
-        border: '1px solid rgba(0, 255, 255, 0.25)',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
-        color: '#DADADA',
+        border: '1px solid var(--surface-border)',
+        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.08)',
+        color: 'var(--text-dark)',
         position: 'relative',
         width: '100%',
       }
     : {
-        padding: '1rem',
-        marginBottom: '2rem',
-        background: 'rgba(21, 21, 31, 0.8)',
-        backdropFilter: 'blur(20px)',
-        borderRadius: '8px',
-        border: '1px solid rgba(0, 255, 255, 0.1)',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
-        color: '#DADADA',
+        padding: '0.75rem 1rem',
+        marginBottom: '1.25rem',
+        background: 'var(--surface-bg)',
+        WebkitBackdropFilter: 'blur(10px)',
+        backdropFilter: 'blur(10px)',
+        borderRadius: '12px',
+        border: '1px solid var(--surface-border)',
+        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.08)',
+        color: 'var(--text-dark)',
         position: 'relative',
         width: '100%',
       };
@@ -311,7 +313,7 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
   return (
     <div style={containerStyle}>
       <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-        <span style={{ color: '#00CFFF' }}>📍</span>
+  <span style={{ color: 'var(--dm-cta)' }}>📍</span>
         <div style={{ flex: 1, position: 'relative' }}>
           <input
             ref={inputRef}
@@ -325,14 +327,14 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
             placeholder="Search for a city..."
             style={{
               width: '100%',
-              padding: compact ? '10px 12px' : '0.5rem',
+              padding: compact ? '8px 10px' : '0.25rem 0',
               height: compact ? 40 : undefined,
               lineHeight: compact ? '20px' : undefined,
               background: 'transparent',
               border: 'none',
               borderRadius: '999px',
-              color: '#DADADA',
-              fontSize: '0.9rem',
+              color: 'var(--text-dark)',
+              fontSize: '0.95rem',
               outline: 'none',
               backdropFilter: 'none',
               transition: 'color 0.15s ease',
@@ -360,19 +362,20 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
                 top: '100%',
                 left: 0,
                 right: 0,
-                background: 'rgba(21, 21, 31, 0.95)',
-                backdropFilter: 'blur(20px)',
-                border: '1px solid rgba(0, 255, 255, 0.2)',
+                background: 'var(--popover-bg)',
+                WebkitBackdropFilter: 'blur(12px)',
+                backdropFilter: 'blur(12px)',
+                border: '1px solid var(--surface-border)',
                 borderTop: 'none',
-                borderRadius: '0 0 8px 8px',
+                borderRadius: '0 0 10px 10px',
                 maxHeight: '220px',
                 overflowY: 'auto',
                 zIndex: 9999,
-                boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 255, 255, 0.1)',
+                boxShadow: '0 12px 28px rgba(0, 0, 0, 0.12)'
               }}
             >
               {isLoading && (
-                <div style={{ padding: '0.5rem', color: '#999999', fontSize: '0.9rem' }}>Searching...</div>
+                <div style={{ padding: '0.5rem', color: 'var(--text-dim)', fontSize: '0.9rem' }}>Searching...</div>
               )}
               {error && (
                 <div style={{ padding: '0.5rem', color: '#ff6b6b', fontSize: '0.9rem' }}>
@@ -389,9 +392,9 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
                     style={{
                       padding: '0.75rem',
                       cursor: 'pointer',
-                      borderBottom: index < suggestions.length - 1 ? '1px solid rgba(0, 255, 255, 0.1)' : 'none',
-                      fontSize: '0.9rem',
-                      color: '#DADADA',
+                      borderBottom: index < suggestions.length - 1 ? '1px solid var(--surface-border)' : 'none',
+                      fontSize: '0.95rem',
+                      color: 'var(--text-dark)',
                       backgroundColor: 'transparent',
                       transition: 'all 0.2s ease',
                       display: 'flex',
@@ -399,7 +402,7 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
                       alignItems: 'center',
                     }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'rgba(0, 207, 255, 0.1)';
+                      e.currentTarget.style.background = 'rgba(0, 0, 0, 0.04)';
                       e.currentTarget.style.transform = 'translateY(-1px)';
                     }}
                     onMouseLeave={(e) => {
@@ -407,11 +410,11 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
                       e.currentTarget.style.transform = 'translateY(0)';
                     }}
                   >
-                    <span style={{ color: '#DADADA', display: 'block', width: '100%' }}>
+                    <span style={{ color: 'var(--text-dark)', display: 'block', width: '100%' }}>
                       {suggestion.formatted_address || suggestion.name || 'Unknown Location'}
                     </span>
                     {isInHouse && (
-                      <span style={{ fontSize: '0.7rem', color: '#00CFFF', fontWeight: 'bold', marginLeft: '0.5rem' }}>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--dm-cta)', fontWeight: 'bold', marginLeft: '0.5rem' }}>
                         ⚡ TIKO
                       </span>
                     )}

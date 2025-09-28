@@ -1876,33 +1876,37 @@ export default function EnhancedPersonalizedDashboard() {
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   margin: '0.5rem 0 0.75rem',
-                  padding: '10px 12px',
+                  padding: '12px 14px',
                   borderRadius: 12,
-                  border: '1px solid rgba(255,255,255,0.12)',
-                  background: 'linear-gradient(90deg, rgba(0,207,255,0.05), rgba(255,0,204,0.05))'
+                  border: '1px solid var(--surface-border)',
+                  background: 'linear-gradient(90deg, rgba(0,207,255,0.06), rgba(255,0,204,0.06))',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.06)'
                 }}>
-                  <div style={{ color: '#E9E9FF', fontSize: '0.95rem', fontWeight: 600 }}>
+                  <div style={{ color: 'var(--text-dark)', fontSize: '1rem', fontWeight: 700 }}>
                     See something exciting we’re missing?
-                    <span style={{ opacity: 0.8, fontWeight: 400, marginLeft: 6 }}>Share a link and help the community.</span>
+                    <span style={{ opacity: 0.85, fontWeight: 500, marginLeft: 6, color: 'var(--text-dim)' }}>Share a link and help the community.</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {mySubmissionsCount > 0 && (
-                      <span style={{ fontSize: '0.8rem', color: '#9bd3ff' }}>You submitted {mySubmissionsCount} event{mySubmissionsCount>1?'s':''}</span>
+                      <span style={{ fontSize: '0.85rem', color: 'var(--dm-interactive)', fontWeight: 600 }}>You submitted {mySubmissionsCount} event{mySubmissionsCount>1?'s':''}</span>
                     )}
                     <button
                       type="button"
                       onClick={() => setSubmitOpen(v => !v)}
                       style={{
                         background: submitOpen
-                          ? 'linear-gradient(#1d1d26,#1d1d26) padding-box, linear-gradient(135deg,#555a6e,#6a6f85) border-box'
-                          : 'linear-gradient(#15151b,#15151b) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
+                          ? 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg,#c7cbdb,#d4d8e8) border-box'
+                          : 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
                         border: '1px solid transparent',
-                        color: submitOpen ? '#C8CCE8' : '#E0E6FF',
-                        padding: '8px 12px',
+                        color: submitOpen ? 'var(--text-dark)' : '#fff',
+                        padding: '10px 14px',
                         borderRadius: 999,
-                        fontWeight: 700,
-                        fontSize: '0.9rem',
-                        letterSpacing: 0.2
+                        fontWeight: 800,
+                        fontSize: '0.95rem',
+                        letterSpacing: 0.2,
+                        boxShadow: '0 6px 16px rgba(255,0,204,0.15)',
+                        transition: 'transform 0.15s ease',
+                        transform: submitOpen ? 'none' : 'translateY(-1px)'
                       }}
                     >
                       {submitOpen ? 'Close' : 'Add an event'}
