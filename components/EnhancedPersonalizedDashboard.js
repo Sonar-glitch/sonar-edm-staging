@@ -1836,9 +1836,9 @@ export default function EnhancedPersonalizedDashboard() {
                         onClick={() => setRefreshTick((t) => t + 1)}
                         title="Refresh events"
                         style={{
-                          background: 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-                          border: '1px solid transparent',
-                          color: 'var(--text-dark)',
+                          background: 'var(--surface-bg)',
+                          border: '1px solid var(--surface-border)',
+                          color: 'var(--surface-text)',
                           padding: '0 12px',
                           height: 40,
                           borderRadius: 999,
@@ -1894,17 +1894,15 @@ export default function EnhancedPersonalizedDashboard() {
                       type="button"
                       onClick={() => setSubmitOpen(v => !v)}
                       style={{
-                        background: submitOpen
-                          ? 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg,#c7cbdb,#d4d8e8) border-box'
-                          : 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg,#00CFFF,#FF00CC) border-box',
-                        border: '1px solid transparent',
-                        color: submitOpen ? 'var(--text-dark)' : '#fff',
+                        background: submitOpen ? 'var(--surface-bg)' : 'linear-gradient(135deg,#00CFFF,#FF00CC)',
+                        border: submitOpen ? '1px solid var(--surface-border)' : '1px solid transparent',
+                        color: submitOpen ? 'var(--surface-text)' : '#fff',
                         padding: '10px 14px',
                         borderRadius: 999,
                         fontWeight: 800,
                         fontSize: '0.95rem',
                         letterSpacing: 0.2,
-                        boxShadow: '0 6px 16px rgba(255,0,204,0.15)',
+                        boxShadow: submitOpen ? 'none' : '0 6px 16px rgba(255,0,204,0.15)',
                         transition: 'transform 0.15s ease',
                         transform: submitOpen ? 'none' : 'translateY(-1px)'
                       }}
