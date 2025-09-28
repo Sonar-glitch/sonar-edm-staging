@@ -167,12 +167,7 @@ export default function SoundCharacteristics({ data, dataSource, getDeltaIndicat
             <div className={styles.characteristicBar}>
               <div
                 className={styles.characteristicProgress}
-                style={{
-                  width: `${char.value}%`,
-                  background: key === 'acoustic'
-                    ? 'linear-gradient(90deg, #FFD700, #E0A100)'
-                    : 'linear-gradient(90deg, #00CFFF, #FF00CC)'
-                }}
+                style={{ width: `${char.value}%`, background: 'linear-gradient(90deg, #0284C7, #DB2777)' }}
               />
             </div>
 
