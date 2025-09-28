@@ -1,8 +1,8 @@
 .container {
   min-height: 100vh;
   padding: 20px;
-  background-color: #0c0c14;
-  color: white;
+  background: var(--app-page-bg);
+  color: var(--text-dark);
 }
 
 .main {
@@ -19,31 +19,32 @@
 .title {
   font-size: 2.5rem;
   margin-bottom: 10px;
-  background: linear-gradient(90deg, #00ffff, #ff00ff);
+  background: linear-gradient(90deg, #00d4ff, #ff00cc);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
-  text-shadow: 0 0 15px rgba(0, 255, 255, 0.3);
+  text-shadow: none;
 }
 
 .subtitle {
   font-size: 1.1rem;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--text-dim);
   margin-bottom: 20px;
 }
 
 .profileContainer {
-  background-color: rgba(20, 20, 30, 0.7);
+  background: var(--surface-bg);
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3), 0 0 15px rgba(0, 255, 255, 0.2);
-  border: 1px solid rgba(0, 255, 255, 0.1);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05);
+  border: 1px solid var(--surface-border);
 }
 
 .profileHeader {
   display: flex;
   padding: 30px;
-  background: linear-gradient(135deg, rgba(0, 255, 255, 0.1), rgba(255, 0, 255, 0.1));
-  border-bottom: 1px solid rgba(0, 255, 255, 0.1);
+  background: transparent;
+  border-bottom: 1px solid var(--surface-border);
 }
 
 .profileImageContainer {
@@ -52,8 +53,8 @@
   border-radius: 50%;
   overflow: hidden;
   margin-right: 30px;
-  border: 2px solid rgba(0, 255, 255, 0.3);
-  box-shadow: 0 0 20px rgba(0, 255, 255, 0.3);
+  border: 2px solid var(--surface-border);
+  box-shadow: none;
 }
 
 .profileImage {
@@ -68,8 +69,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #00ffff, #ff00ff);
-  color: white;
+  background: var(--bg-gray-100);
+  color: var(--text-dark);
   font-size: 3rem;
   font-weight: bold;
 }
@@ -81,12 +82,12 @@
 .profileName {
   font-size: 1.8rem;
   margin: 0 0 5px 0;
-  color: white;
+  color: var(--text-dark);
 }
 
 .profileEmail {
   font-size: 1rem;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--text-dim);
   margin: 0 0 15px 0;
 }
 
@@ -100,23 +101,23 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.3);
+  background-color: rgba(0,0,0,0.15);
   margin-right: 8px;
 }
 
 .connected {
-  background-color: #00ffaa;
-  box-shadow: 0 0 10px rgba(0, 255, 170, 0.7);
+  background-color: #22c55e;
+  box-shadow: none;
 }
 
 .connectionText {
   font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--text-dim);
 }
 
 .joinDate {
   font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--text-dim);
   margin: 0;
 }
 
@@ -127,7 +128,7 @@
 .sectionTitle {
   font-size: 1.5rem;
   margin: 0 0 20px 0;
-  color: white;
+  color: var(--text-dark);
   position: relative;
   display: inline-block;
 }
@@ -139,8 +140,8 @@
   left: 0;
   width: 100%;
   height: 2px;
-  background: linear-gradient(90deg, #00ffff, #ff00ff);
-  box-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+  background: linear-gradient(90deg, #00d4ff, #ff00cc);
+  box-shadow: none;
 }
 
 .statsSection {
@@ -154,17 +155,17 @@
 }
 
 .statCard {
-  background-color: rgba(30, 30, 40, 0.5);
+  background: var(--surface-bg);
   border-radius: 10px;
   padding: 20px;
   text-align: center;
-  border: 1px solid rgba(0, 255, 255, 0.1);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  border: 1px solid var(--surface-border);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .statCard:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.4), 0 0 15px rgba(0, 255, 255, 0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06);
 }
 
 .statIcon {
@@ -176,14 +177,14 @@
 .statValue {
   font-size: 1.2rem;
   font-weight: bold;
-  color: white;
+  color: var(--text-dark);
   margin-bottom: 5px;
   display: block;
 }
 
 .statLabel {
   font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--text-dim);
 }
 
 .genreTags {
@@ -195,12 +196,12 @@
 }
 
 .genreTag {
-  background-color: rgba(0, 255, 255, 0.2);
-  color: rgba(255, 255, 255, 0.9);
+  background-color: #eef2ff;
+  color: #4338ca;
   font-size: 0.8rem;
   padding: 3px 8px;
   border-radius: 10px;
-  border: 1px solid rgba(0, 255, 255, 0.3);
+  border: 1px solid #c7d2fe;
 }
 
 .actionsSection {
@@ -211,22 +212,22 @@
 }
 
 .actionButton {
-  background: linear-gradient(90deg, rgba(0, 255, 255, 0.2), rgba(255, 0, 255, 0.2));
-  color: white;
+  background: var(--dm-card-bg);
+  color: var(--text-dark);
   text-decoration: none;
   padding: 12px 25px;
   border-radius: 25px;
   font-size: 1rem;
-  transition: all 0.3s ease;
-  border: 1px solid rgba(0, 255, 255, 0.3);
+  transition: all 0.2s ease;
+  border: 1px solid var(--surface-border);
   text-align: center;
   min-width: 180px;
 }
 
 .actionButton:hover {
-  background: linear-gradient(90deg, rgba(0, 255, 255, 0.3), rgba(255, 0, 255, 0.3));
-  transform: translateY(-3px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 15px rgba(0, 255, 255, 0.3);
+  background: #ffffff;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06);
 }
 
 .loadingContainer,
@@ -245,9 +246,9 @@
 .loadingSpinner {
   width: 50px;
   height: 50px;
-  border: 3px solid rgba(0, 255, 255, 0.3);
+  border: 3px solid rgba(0, 0, 0, 0.1);
   border-radius: 50%;
-  border-top-color: #00ffff;
+  border-top-color: #00d4ff;
   animation: spin 1s ease-in-out infinite;
   margin-bottom: 20px;
 }
@@ -260,14 +261,14 @@
 
 .connectButton,
 .retryButton {
-  background: linear-gradient(90deg, #00ffff, #ff00ff);
-  color: white;
+  background: linear-gradient(90deg, #00d4ff, #ff00cc);
+  color: #fff;
   text-decoration: none;
   padding: 12px 25px;
   border-radius: 25px;
   font-size: 1.1rem;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3), 0 0 10px rgba(0, 255, 255, 0.3);
+  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.12);
   display: inline-block;
   margin-top: 20px;
   border: none;
@@ -276,12 +277,12 @@
 
 .connectButton:hover,
 .retryButton:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 15px rgba(0, 255, 255, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06);
 }
 
 .errorMessage {
-  color: #ff3366;
+  color: #b91c1c;
   margin-bottom: 20px;
 }
 

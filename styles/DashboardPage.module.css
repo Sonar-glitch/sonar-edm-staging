@@ -35,7 +35,7 @@
 
 .platformSubtitle {
   font-size: 1rem;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--surface-text);
   line-height: 1.4;
   margin: 0;
 }
