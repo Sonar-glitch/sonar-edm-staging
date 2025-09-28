@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     const sound = await db.collection('user_sound_profiles').findOne({ email }, { projection: { _id: 1 } }).catch(()=>null);
 
     const spotifyData = userProfile?.spotifyData || null;
-    const spotifyConnected = !!(
+    const spotifyCollected = !!(
       spotifyData && (
         (spotifyData.topArtists?.items?.length) ||
         (spotifyData.topTracks?.items?.length) ||
@@ -25,6 +25,9 @@ export default async function handler(req, res) {
         (spotifyData.savedTracks?.items?.length)
       )
     );
+    // Connected means: we've successfully collected data either directly from Spotify
+    // or have built a sound profile for this user via our pipeline
+    const spotifyConnected = spotifyCollected || !!sound;
 
     return res.status(200).json({
       services: {
