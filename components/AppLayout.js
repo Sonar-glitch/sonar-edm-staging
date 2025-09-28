@@ -25,7 +25,7 @@ const AppLayout = ({ children }) => {
             <p className={styles.platformSubtitle}>Your personalized EDM event discovery platform</p>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-3" style={{marginTop: '0.5rem'}}>
+        <div className={styles.headerRow}>
           <nav className={styles.tabNavigation} aria-label="Primary">
             <Link href="/users/dashboard" legacyBehavior>
               <a className={`${styles.tabButton} ${pathname === '/users/dashboard' ? styles.activeTabButton : ''}`}>Dashboard</a>

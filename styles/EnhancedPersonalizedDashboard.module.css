@@ -27,7 +27,7 @@
   align-items: center;
   width: 100%;
   max-width: 1200px;
-  margin-bottom: 16px;
+  margin: 0 auto 16px auto; /* center header content */
 }
 
 .logoSection {
@@ -61,12 +61,13 @@
 /* 🎵 NAVIGATION TABS */
 .navigation {
   width: 100%;
-  border-bottom: 1px solid var(--surface-border);
+  border-bottom: none; /* remove visible boundary */
   padding-bottom: 0;
 }
 
 .navTabs {
   display: flex;
+  justify-content: center; /* center tabs group */
   gap: 10px;
   max-width: 1200px;
   margin: 0 auto;
@@ -79,13 +80,13 @@
   font-weight: 600;
   font-size: 0.95rem;
   transition: all 0.2s ease;
-  border: 1px solid var(--surface-border);
+  border: none; /* remove visible boundary */
   border-radius: 9999px;
-  background: var(--surface-bg);
+  background: var(--surface-bg); /* clean white surface or dark token */
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04); /* subtle depth */
 }
 
 .navTab:hover {
@@ -172,8 +173,8 @@
   background: var(--surface-bg); /* pure white on white theme */
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  border-radius: 16px;
-  border: 1px solid rgba(0, 0, 0, 0.03); /* extra-soft boundary on white */
+  border-radius: 20px; /* smoother corners */
+  border: none; /* remove visible boundaries */
   padding: 20px;
   height: 100%;
   display: flex;

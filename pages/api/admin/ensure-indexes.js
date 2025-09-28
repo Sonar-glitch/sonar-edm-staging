@@ -84,6 +84,11 @@ export default async function handler(req, res) {
       results.events_geo_date = await events.createIndex({ location: '2dsphere', date: 1 });
     } catch (e) { results.events_geo_date = e?.message || String(e); }
 
+    // - by venue.location 2dsphere and date (some docs embed geo under venue)
+    try {
+      results.events_venue_geo_date = await events.createIndex({ 'venue.location': '2dsphere', date: 1 });
+    } catch (e) { results.events_venue_geo_date = e?.message || String(e); }
+
     // - dedupe key if present
     try {
       results.events_dedupe = await events.createIndex({ eventKey: 1 }, { unique: false, sparse: true });
