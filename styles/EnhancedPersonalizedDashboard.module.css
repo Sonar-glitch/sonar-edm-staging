@@ -67,45 +67,37 @@
 
 .navTabs {
   display: flex;
-  gap: 0;
+  gap: 10px;
   max-width: 1200px;
   margin: 0 auto;
 }
 
 .navTab {
-  padding: 12px 24px;
-  color: var(--text-dim);
+  padding: 8px 16px;
+  color: var(--text-dark);
   text-decoration: none;
-  font-weight: 500;
+  font-weight: 600;
   font-size: 0.95rem;
-  transition: all 0.3s ease;
-  border-bottom: 2px solid transparent;
-  position: relative;
-  background: transparent;
-  display: flex;
+  transition: all 0.2s ease;
+  border: 1px solid var(--surface-border);
+  border-radius: 9999px;
+  background: var(--surface-bg);
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
 }
 
 .navTab:hover {
-  color: var(--text-light);
-  background: rgba(255, 255, 255, 0.05);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0,0,0,0.08);
 }
 
 .navTab.activeTab {
-  color: #FF00CC;
-  border-bottom-color: #FF00CC;
-  background: rgba(255, 0, 204, 0.1);
-}
-
-.navTab.activeTab:before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(135deg, #00CFFF 0%, #FF00CC 100%);
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(135deg, #00CFFF, #FF00CC);
+  box-shadow: 0 6px 18px rgba(255,0,204,0.25);
 }
 
 /* HEADER SECTION - SINGLE HEADER ONLY */
@@ -123,8 +115,8 @@
 
 .profileTitle {
   font-size: 1.25rem;
-  font-weight: 500;
-  color: #DADADA; /* TIKO primary text */
+  font-weight: 600;
+  color: var(--text-dark); /* White theme text */
   line-height: 1.4;
   max-width: 600px;
 }
@@ -175,28 +167,22 @@
   flex-direction: column;
 }
 
-/* TIKO GLASSMORPHIC CARDS - SURGICAL FIX: REMOVED BORDERS */
+/* Cards: pure white surfaces with subtle border and soft shadow */
 .card {
-  background: var(--surface-bg); /* themable */
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  background: var(--surface-bg); /* pure white on white theme */
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-radius: 16px;
+  border: 1px solid var(--surface-border);
   padding: 20px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  
-  /* TIKO depth and glow */
-  box-shadow: 
-    0 8px 32px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 var(--surface-border);
-  
-  transition: all 0.3s ease;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0,0,0,0.05);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
 }
 
-.card:hover {
-  transform: translateY(-2px);
-}
+.card:hover { transform: translateY(-1px); box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06); }
 
 /* CARD HEADERS WITH STATUS INDICATORS */
 .cardHeader {
@@ -208,9 +194,9 @@
 }
 
 .cardTitle {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: #DADADA; /* TIKO primary text */
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-dark);
   margin: 0;
 }
 
@@ -254,60 +240,27 @@
 }
 
 .tooltipContent {
-  background: rgba(21, 21, 31, 0.95); /* Match card background */
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(102, 126, 234, 0.3);
+  background: var(--popover-bg);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--surface-border);
   border-radius: 12px;
   padding: 12px 16px;
-  box-shadow: 
-    0 8px 32px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.12);
 }
 
-.tooltipLine {
-  color: #DADADA;
-  font-size: 0.85rem;
-  line-height: 1.4;
-  margin-bottom: 4px;
-}
+.tooltipLine { color: var(--surface-text); font-size: 0.85rem; line-height: 1.4; margin-bottom: 4px; }
 
 .tooltipLine:last-child {
   margin-bottom: 0;
 }
 
-.tooltipLine:first-child {
-  font-weight: 600;
-  color: #FF00CC; /* TIKO highlight color */
-}
+.tooltipLine:first-child { font-weight: 700; color: var(--dm-cta); }
 
-.tooltipArrow {
-  position: absolute;
-  top: -6px;
-  left: 20px;
-  width: 12px;
-  height: 12px;
-  background: rgba(21, 21, 31, 0.95);
-  border: 1px solid rgba(102, 126, 234, 0.3);
-  border-bottom: none;
-  border-right: none;
-  transform: rotate(45deg);
-}
+.tooltipArrow { position: absolute; top: -6px; left: 20px; width: 12px; height: 12px; background: var(--popover-bg); border: 1px solid var(--surface-border); border-bottom: none; border-right: none; transform: rotate(45deg); }
 
 /* NEW: Weekly delta indicators */
-.deltaIndicator {
-  font-size: 0.8rem;
-  font-weight: 600;
-  margin-left: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.2);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
+.deltaIndicator { font-size: 0.8rem; font-weight: 700; margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 8px; background: var(--chip-bg); color: var(--text-dark); }
 
 /* CARD CONTENT AREAS */
 .cardContent {
@@ -327,7 +280,7 @@
   justify-content: center;
   min-height: 400px;
   text-align: center;
-  color: #DADADA;
+  color: var(--text-dark);
 }
 
 .loadingSpinner {
