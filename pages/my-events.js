@@ -75,10 +75,19 @@ export default function MyEventsPage() {
                   catch{}
                   setEvents(list=> list.filter(e => (e._id||e.id)!==id));
                   try { window.dispatchEvent(new CustomEvent('favouritesUpdated', { detail:{ eventId:id, action:'removed'} })); } catch {}
-                }} style={{background:'rgba(255,255,255,0.08)',border:'1px solid rgba(255,255,255,0.15)',color:'#fff',fontSize:10,padding:'4px 8px',borderRadius:12,cursor:'pointer'}}>Unsave</button>
+                }} style={{
+                  background: 'linear-gradient(#ffffff,#ffffff) padding-box, linear-gradient(135deg, var(--dm-interactive), var(--dm-cta)) border-box',
+                  border: '1px solid transparent',
+                  color: 'var(--text-dark)',
+                  fontSize: 10,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
+                }}>Unsave</button>
               </div>
-              {artists && <div style={{fontSize:11,color:'#ccc',marginBottom:6}}>{artists}</div>}
-              {ev.venue && <div style={{fontSize:11,color:'#999'}}>{typeof ev.venue==='object'? ev.venue?.name : ev.venue}</div>}
+              {artists && <div style={{fontSize:11,color:'var(--text-dark)',opacity:0.8,marginBottom:6}}>{artists}</div>}
+              {ev.venue && <div style={{fontSize:11,color:'var(--text-dark)',opacity:0.7}}>{typeof ev.venue==='object'? ev.venue?.name : ev.venue}</div>}
               {ev.demo && <span style={{...badge}}>DEMO</span>}
             </li>
           );
@@ -89,8 +98,8 @@ export default function MyEventsPage() {
   );
 }
 
-const container = { minHeight: '100vh', background: '#0d0f17', padding: '2rem', color: '#fff', fontFamily: 'system-ui, sans-serif' };
-const title = { margin: 0, fontSize: '1.75rem', background: 'linear-gradient(90deg,#00CFFF,#FF00CC)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' };
-const muted = { color: '#888', fontSize: '.85rem' };
-const card = { background: 'rgba(255,255,255,0.05)', padding: '0.75rem 0.75rem', borderRadius: 10, position:'relative', display:'flex',flexDirection:'column' };
-const badge = { position:'absolute', top:6, right:8, background:'rgba(255,0,110,0.15)', color:'#ff4fa3', padding:'2px 6px', fontSize:10, borderRadius:4, letterSpacing:0.5 };
+const container = { minHeight: '100vh', background: 'var(--app-page-bg)', padding: '2rem', color: 'var(--text-dark)', fontFamily: 'system-ui, sans-serif' };
+const title = { margin: 0, fontSize: '1.75rem', background: 'linear-gradient(90deg,#00CFFF,#FF00CC)', WebkitBackgroundClip: 'text', backgroundClip: 'text', WebkitTextFillColor: 'transparent' };
+const muted = { color: 'var(--text-dim)', fontSize: '.9rem' };
+const card = { background: 'var(--surface-bg)', border: '1px solid var(--surface-border)', boxShadow: '0 6px 18px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05)', padding: '0.75rem 0.75rem', borderRadius: 12, position:'relative', display:'flex',flexDirection:'column' };
+const badge = { position:'absolute', top:6, right:8, background:'rgba(255,0,110,0.12)', color:'#ff4fa3', padding:'2px 6px', fontSize:10, borderRadius:4, letterSpacing:0.5 };

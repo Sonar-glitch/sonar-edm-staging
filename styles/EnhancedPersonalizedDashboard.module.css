@@ -173,13 +173,14 @@
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   border-radius: 16px;
-  border: 1px solid var(--surface-border);
+  border: 1px solid rgba(0, 0, 0, 0.06); /* softer boundary on white */
   padding: 20px;
   height: 100%;
   display: flex;
   flex-direction: column;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0,0,0,0.05);
   transition: box-shadow 0.2s ease, transform 0.2s ease;
+  color: var(--text-dark);
 }
 
 .card:hover { transform: translateY(-1px); box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06); }
@@ -269,7 +270,11 @@
   flex-direction: column;
   justify-content: center;
   min-height: 0; /* Allow content to shrink */
+  color: var(--text-dark);
 }
+
+/* Ensure general text in cards is sufficiently dark for readability */
+.card p, .card li, .card span { color: var(--text-dark); }
 
 /* LOADING AND ERROR STATES */
 .loadingState,

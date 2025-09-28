@@ -14,6 +14,7 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -26,6 +27,8 @@ export default function ProfilePage() {
   useEffect(() => {
     if (status === 'authenticated') {
       fetchUserProfile();
+      // Restore admin controls visibility on profile
+      fetch('/api/admin/status').then(r=>r.json()).then(d=> setIsAdmin(!!d?.isAdmin)).catch(()=>setIsAdmin(false));
     }
   }, [status]);
 
@@ -225,6 +228,11 @@ export default function ProfilePage() {
               <Link href="/users/settings" className={styles.settingsLink}>
                 Edit Profile
               </Link>
+              {isAdmin && (
+                <Link href="/admin/submissions" className={styles.settingsLink} style={{ marginLeft: 12 }}>
+                  Admin Controls
+                </Link>
+              )}
             </div>
           </div>
 
