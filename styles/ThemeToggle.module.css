@@ -74,6 +74,15 @@
   background: linear-gradient(90deg, #757575, #424242);
 }
 
+.blackPreview {
+  background-color: #000000;
+  border: 1px solid #333333;
+}
+
+.blackPreview .previewBar {
+  background: linear-gradient(90deg, #1a1a1a, #333333);
+}
+
 .themeName {
   font-size: 0.9rem;
   color: var(--text-secondary);

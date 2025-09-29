@@ -6,7 +6,7 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
-  background: #F3F4F6; /* light gray page background like mock */
+  background: var(--app-page-bg); /* Pure theme-aware background */
   min-height: 100vh;
   position: relative; /* For tooltip positioning */
 }
@@ -168,10 +168,10 @@
   flex-direction: column;
 }
 
-/* Cards: pure white surfaces with clean border like the mock */
+/* Cards: theme-aware surfaces with proper contrast */
 .card {
-  background: #FFFFFF;
-  border: 1px solid #E5E7EB;
+  background: var(--surface-bg);
+  border: 1px solid var(--surface-border);
   border-radius: 12px;
   padding: 20px;
   height: 100%;
@@ -179,20 +179,21 @@
   flex-direction: column;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   transition: box-shadow 0.2s ease, transform 0.2s ease;
-  color: #111111;
+  color: var(--surface-text);
 }
 
 /* Remove transparency - we want proper white cards like the mock */
 
 .card:hover { transform: translateY(-1px); box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06); }
 
-/* Override global white-theme rules to use mock styling */
+/* Theme-aware global card styling */
 .container :global(.card),
 .container :global([class*="card"]),
 .container :global([class*="Card"]) {
-  background: #FFFFFF !important;
-  border: 1px solid #E5E7EB !important;
+  background: var(--surface-bg) !important;
+  border: 1px solid var(--surface-border) !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06) !important;
+  color: var(--surface-text) !important;
 }
 
 /* Ensure Recharts SVG surface inside the Top 5 Genres section never gets the white-theme surface background */
@@ -210,6 +211,14 @@
   box-shadow: none !important;
 }
 
+/* Extra guard: if Top5GenresSpiderChart or similar component injects a wrapper, force transparency */
+.container :global([class*="Top5Genres"]),
+.container :global([class*="SpiderChart"]),
+.container :global([class*="top5"]),
+.container :global([class*="spider-chart"]) {
+  background: transparent !important;
+}
+
 /* Match global specificity and ensure our transparent cards win inside this dashboard */
 
 /* CARD HEADERS WITH STATUS INDICATORS */
@@ -223,8 +232,8 @@
 
 .cardTitle {
   font-size: 1.05rem;
-  font-weight: 700;
-  color: #111111;
+  font-weight: 500;
+  color: var(--text-dark);
   margin: 0;
 }
 
@@ -297,11 +306,11 @@
   flex-direction: column;
   justify-content: center;
   min-height: 0; /* Allow content to shrink */
-  color: #111111;
+  color: var(--surface-text);
 }
 
-/* Ensure general text in cards matches mock theme */
-.card p, .card li, .card span { color: #111111; }
+/* Ensure general text in cards is theme-aware */
+.card p, .card li, .card span { color: var(--surface-text); }
 
 /* LOADING AND ERROR STATES */
 .loadingState,
@@ -420,5 +429,35 @@
 .cardContent > * {
   flex: 1;
   min-height: 0;
+}
+
+/* Theme-aware section styling for better hierarchy */
+:global([data-theme='black']) .container {
+  background: var(--app-page-bg) !important;
+}
+
+:global([data-theme='black']) .card {
+  background: var(--surface-bg) !important;
+  border: 1px solid var(--surface-border) !important;
+  color: var(--surface-text) !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3) !important;
+}
+
+:global([data-theme='black']) .cardTitle {
+  font-weight: 500 !important;
+  color: var(--text-dark) !important;
+}
+
+/* Black theme: Section dividers for better visual hierarchy */
+:global([data-theme='black']) .cardHeader {
+  border-bottom: 1px solid var(--surface-border);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+
+/* Black theme: Reduce inline style font weights */
+:global([data-theme='black']) h2[style*="fontWeight: 700"],
+:global([data-theme='black']) h3[style*="fontWeight: 700"] {
+  font-weight: 500 !important;
 }
 

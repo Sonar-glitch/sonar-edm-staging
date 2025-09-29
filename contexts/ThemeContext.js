@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 // Available themes
 export const THEMES = {
   DARK: 'dark',
+  BLACK: 'black',
   NEON: 'neon',
   PURPLE: 'purple',
   MINIMAL: 'minimal',
@@ -13,7 +14,7 @@ export const THEMES = {
 const ThemeContext = createContext();
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(THEMES.DARK);
+  const [theme, setTheme] = useState(THEMES.BLACK);
   
   // Load theme from localStorage on mount
   useEffect(() => {
@@ -23,7 +24,8 @@ export function ThemeProvider({ children }) {
       setTheme(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
     } else {
-      document.documentElement.setAttribute('data-theme', THEMES.DARK);
+      // Default to black theme for optimal contrast/readability
+      document.documentElement.setAttribute('data-theme', THEMES.BLACK);
     }
   }, []);
   
@@ -32,6 +34,7 @@ export function ThemeProvider({ children }) {
     // Normalize synonyms coming from UI
     const map = {
       dark: THEMES.DARK,
+      black: THEMES.BLACK,
       neon: THEMES.NEON,
       purple: THEMES.PURPLE,
       hypnotic: THEMES.PURPLE,

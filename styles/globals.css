@@ -15,19 +15,23 @@
   --text-light: #ffffff;
   --text-muted: rgba(255, 255, 255, 0.7);
 
-  /* Light theme tokens */
-  --bg-white: #ffffff;
-  --bg-gray-50: #f8fafc;
-  --bg-gray-100: #f1f5f9;
-  --text-dark: #111827;
-  --text-dim: #4b5563;
-  --border-light: #e5e7eb;
+  /* Default dark theme as base */
+  --bg-white: #1a1a1a;
+  --bg-gray-50: #0d0d0d;
+  --bg-gray-100: #262626;
+  --text-dark: #ffffff;
+  --text-dim: #b3b3b3;
+  --border-light: rgba(255,255,255,0.12);
 
-  /* App-wide themable surfaces */
-  --app-page-bg: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 50%, #16213e 100%);
-  --surface-bg: rgba(21, 21, 31, 0.8);
-  --surface-border: rgba(255, 255, 255, 0.08);
-  --surface-text: #DADADA;
+  /* App-wide themable surfaces - default to dark */
+  --app-page-bg: #000000;
+  --surface-bg: #1a1a1a;
+  --surface-border: rgba(255, 255, 255, 0.1);
+  --surface-text: #e5e5e5;
+
+  /* Overlay/Chip tokens used by dashboard */
+  --popover-bg: rgba(20, 20, 20, 0.9);
+  --chip-bg: rgba(255, 255, 255, 0.06);
 
   /* Dashboard Mobile White Theme (as provided) */
   --dm-bg: #E5E7EB; /* darker gray background */
@@ -270,6 +274,117 @@ button {
   --text-dark: #ffffff;
   --text-dim: rgba(255,255,255,0.7);
   --border-light: rgba(255,255,255,0.15);
+}
+
+/* Black theme with proper contrast and readability */
+:root[data-theme='black'] {
+  /* Background hierarchy - clear distinction between page and cards */
+  --app-page-bg: #000000;
+  --surface-bg: #1a1a1a;
+  --surface-border: rgba(255, 255, 255, 0.1);
+  --surface-text: #e5e5e5;
+  
+  /* Card backgrounds with clear hierarchy */
+  --bg-white: #1a1a1a;      /* Card backgrounds */
+  --bg-gray-50: #0d0d0d;    /* Slightly darker surfaces */
+  --bg-gray-100: #262626;   /* Lighter card sections */
+  
+  /* Typography with proper hierarchy */
+  --text-dark: #ffffff;     /* Primary headings */
+  --text-dim: #b3b3b3;     /* Secondary text */
+  --border-light: rgba(255,255,255,0.12);
+
+  /* Overlays and chips tuned for black theme */
+  --popover-bg: rgba(20, 20, 20, 0.9);
+  --chip-bg: rgba(255, 255, 255, 0.08);
+}
+
+/* Black theme body and surface styling */
+:root[data-theme='black'] body {
+  background: var(--app-page-bg);
+  color: var(--surface-text);
+}
+
+/* Black theme card styling with proper contrast */
+:root[data-theme='black'] .surface,
+:root[data-theme='black'] .card,
+:root[data-theme='black'] .panel,
+:root[data-theme='black'] [class*="card"],
+:root[data-theme='black'] [class*="Card"],
+:root[data-theme='black'] [class*="panel"],
+:root[data-theme='black'] [class*="Panel"],
+:root[data-theme='black'] [class*="surface"],
+:root[data-theme='black'] [class*="Surface"] {
+  background: var(--surface-bg) !important;
+  border: 1px solid var(--surface-border) !important;
+  color: var(--surface-text) !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3) !important;
+}
+
+/* Black theme typography hierarchy - reduce bold overuse */
+:root[data-theme='black'] h1 {
+  font-weight: 600;
+  color: var(--text-dark);
+}
+
+:root[data-theme='black'] h2 {
+  font-weight: 500;
+  color: var(--text-dark);
+}
+
+:root[data-theme='black'] h3,
+:root[data-theme='black'] h4,
+:root[data-theme='black'] h5,
+:root[data-theme='black'] h6 {
+  font-weight: 400;
+  color: var(--surface-text);
+}
+
+:root[data-theme='black'] p,
+:root[data-theme='black'] span,
+:root[data-theme='black'] div {
+  font-weight: 300;
+  color: var(--text-dim);
+}
+
+/* Black theme section headers should stand out */
+:root[data-theme='black'] [class*="section"],
+:root[data-theme='black'] [class*="Section"] {
+  border-bottom: 1px solid var(--surface-border);
+  padding-bottom: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+:root[data-theme='black'] [class*="section"] h2,
+:root[data-theme='black'] [class*="Section"] h2,
+:root[data-theme='black'] [class*="section"] h3,
+:root[data-theme='black'] [class*="Section"] h3 {
+  color: var(--text-dark);
+  font-weight: 500;
+}
+
+/* Black theme: Fix dashboard card titles and reduce bold font overuse */
+:root[data-theme='black'] .cardTitle,
+:root[data-theme='black'] [class*="cardTitle"],
+:root[data-theme='black'] [class*="CardTitle"] {
+  font-weight: 500 !important;
+  color: var(--text-dark) !important;
+}
+
+/* Black theme: Override inline styles for section titles */
+:root[data-theme='black'] h2[style*="font-weight: 700"],
+:root[data-theme='black'] h3[style*="font-weight: 700"] {
+  font-weight: 500 !important;
+}
+
+/* Black theme: Better contrast for action buttons */
+:root[data-theme='black'] button {
+  border: 1px solid var(--surface-border);
+}
+
+:root[data-theme='black'] button:hover {
+  background: var(--bg-gray-100);
+  border-color: var(--text-dim);
 }
 
 :root[data-theme='neon'] {

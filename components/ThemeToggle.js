@@ -73,6 +73,16 @@ export default function ThemeToggle({ floating = false }) {
           </div>
           <span className={styles.themeName}>Minimal</span>
         </div>
+
+        <div 
+          className={`${styles.themeOption} ${theme === THEMES.BLACK ? styles.active : ''}`}
+          onClick={() => handleThemeChange(THEMES.BLACK)}
+        >
+          <div className={`${styles.themePreview} ${styles.blackPreview}`}>
+            <div className={styles.previewBar}></div>
+          </div>
+          <span className={styles.themeName}>Black</span>
+        </div>
       </div>
     </div>
   );
