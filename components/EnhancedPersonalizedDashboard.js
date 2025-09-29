@@ -1799,6 +1799,7 @@ export default function EnhancedPersonalizedDashboard() {
                       gap: '1rem',
                       flexWrap: 'wrap'
                     }}
+                    className={styles.vibeCityControls}
                   >
                     {/* Left: Vibe slider */}
                     <div style={{

@@ -360,6 +360,17 @@
   box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
 }
 
+/* Scoped controls styling for Vibe & City (white theme only) */
+.vibeCityControls {}
+
+:global([data-theme='white']) .vibeCityControls input,
+:global([data-theme='white']) .vibeCityControls select,
+:global([data-theme='white']) .vibeCityControls textarea {
+  background: #ffffff;
+  border: 1px solid var(--surface-border);
+  color: var(--surface-text);
+}
+
 /* RESPONSIVE DESIGN */
 @media (max-width: 768px) {
   .container {
