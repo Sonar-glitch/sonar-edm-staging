@@ -227,6 +227,9 @@
   align-items: center;
   margin-bottom: 16px;
   flex-shrink: 0;
+  background: transparent; /* white theme requires no header fill */
+  border: none;            /* remove header boundary in all themes by default */
+  box-shadow: none;
 }
 
 .cardTitle {
@@ -453,6 +456,25 @@
   border-bottom: 1px solid var(--surface-border);
   padding-bottom: 12px;
   margin-bottom: 16px;
+  background: transparent; /* still transparent in black */
+}
+
+/* White theme: make control rows in Vibe & City clearer */
+:global([data-theme='white']) .card .controlRow,
+:global([data-theme='white']) .card [class*='control'],
+:global([data-theme='white']) .card [class*='slider'],
+:global([data-theme='white']) .card [class*='location'],
+:global([data-theme='white']) .card [class*='city'] {
+  background: #ffffff !important;
+  border: 1px solid var(--surface-border) !important;
+  color: var(--surface-text) !important;
+}
+
+/* Buttons inside dashboard should follow global variants */
+.btn,
+[class*='btn'],
+button {
+  font-weight: 600;
 }
 
 /* Black theme font-weight overrides moved to globals.css to avoid CSS Modules purity issues */

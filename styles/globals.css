@@ -89,6 +89,18 @@ body {
   box-shadow: 0 10px 24px rgba(17,24,39,0.08), 0 1px 2px rgba(0,0,0,0.05) !important; /* subtle glow */
 }
 
+/* White theme: section headers must be text-only (no fill, no boundary) */
+:root[data-theme='white'] [class*="cardHeader"],
+:root[data-theme='white'] [class*="CardHeader"],
+:root[data-theme='white'] [class*="sectionHead"],
+:root[data-theme='white'] [class*="SectionHead"],
+:root[data-theme='white'] [class*="section-header"],
+:root[data-theme='white'] [class*="Section-Header"] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 /* Tooltips/popovers/modals should also match the light card surface */
 :root[data-theme='white'] [class*="tooltip"],
 :root[data-theme='white'] [class*="Tooltip"],
@@ -104,6 +116,52 @@ body {
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   box-shadow: 0 12px 28px rgba(17,24,39,0.10) !important;
+}
+
+/* White theme: controls and chips should have visible boundaries */
+:root[data-theme='white'] input,
+:root[data-theme='white'] select,
+:root[data-theme='white'] textarea,
+:root[data-theme='white'] .chip,
+:root[data-theme='white'] [class*="chip"],
+:root[data-theme='white'] [class*="Chip"],
+:root[data-theme='white'] .pill,
+:root[data-theme='white'] [class*="pill"],
+:root[data-theme='white'] [class*="Pill"],
+:root[data-theme='white'] .badge,
+:root[data-theme='white'] [class*="badge"],
+:root[data-theme='white'] [class*="Badge"],
+:root[data-theme='white'] .control,
+:root[data-theme='white'] [class*="control"],
+:root[data-theme='white'] [class*="Control"],
+:root[data-theme='white'] .field,
+:root[data-theme='white'] [class*="field"],
+:root[data-theme='white'] [class*="Field"],
+:root[data-theme='white'] .input,
+:root[data-theme='white'] [class*="input"],
+:root[data-theme='white'] [class*="Input"] {
+  background: #ffffff !important;
+  border: 1px solid var(--dm-card-border) !important;
+  color: var(--dm-text-primary) !important;
+}
+
+/* White theme: placeholder/secondary text contrast */
+:root[data-theme='white'] ::placeholder {
+  color: var(--dm-text-secondary);
+}
+
+/* White theme: button defaults and primary */
+:root[data-theme='white'] button:not([data-variant="primary"]):not(.btn-primary) {
+  background: #ffffff;
+  border: 1px solid var(--dm-card-border);
+  color: var(--dm-text-primary);
+}
+
+:root[data-theme='white'] .btn-primary,
+:root[data-theme='white'] button[data-variant="primary"] {
+  background: linear-gradient(135deg, var(--dm-interactive), var(--dm-cta));
+  border: none;
+  color: #ffffff;
 }
 
 /* Inactive/outline buttons and chips should read well in white theme */
