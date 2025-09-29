@@ -23,7 +23,7 @@ const ScoreBreakdownPopover = dynamic(() => import('./ScoreBreakdownPopover'), {
 // Mobile dashboard components
 function FilterChip({ label, active, onClick }) {
   const activeStyle = active
-    ? { background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))', color: '#fff', boxShadow: '0 3px 10px rgba(255,0,204,0.2)', border: 'none' }
+    ? { background: 'linear-gradient(135deg, #0284C7, #DB2777)', color: '#fff', boxShadow: '0 3px 10px rgba(219,39,119,0.22)', border: 'none' }
     : { border: '1px solid var(--surface-border)', color: 'var(--text-dark)', background: '#fff' };
   return (
     <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap: 6, padding: '6px 10px', borderRadius: 999, fontSize: 14, fontWeight: 500, whiteSpace:'nowrap', cursor: 'pointer', ...activeStyle }}>{label}</button>
@@ -39,7 +39,7 @@ function Section({ title, children, defaultOpen = false }) {
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           marginBottom: 8, cursor: 'pointer', padding: '8px 10px', borderRadius: 10,
-          background: 'linear-gradient(90deg, #00CFFF22, #FF00CC22)'
+          background: 'linear-gradient(90deg, #0284C722, #DB277722)'
         }}
       >
         <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--surface-text)', margin: 0 }}>{title}</h2>
@@ -1791,7 +1791,7 @@ export default function EnhancedPersonalizedDashboard() {
                         vibeMatch: parseInt(e.target.value)
                       }))}
                       style={{
-                        background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) 100%)`
+                        background: `linear-gradient(to right, #0284C7 0%, #DB2777 ${eventFilters.vibeMatch}%, #E5E7EB ${eventFilters.vibeMatch}%, #E5E7EB 100%)`
                       }}
                     />
                   </div>
@@ -1812,7 +1812,7 @@ export default function EnhancedPersonalizedDashboard() {
                       onClick={() => setRefreshTick((t) => t + 1)}
                       title="Refresh events"
                       style={{
-                        background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))',
+                        background: 'linear-gradient(135deg, #0284C7, #DB2777)',
                         border: '1px solid transparent',
                         color: '#fff',
                         padding: '0 12px',
@@ -1848,19 +1848,13 @@ export default function EnhancedPersonalizedDashboard() {
                 
                 
                 <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  margin: '0.5rem 0 0.75rem',
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  border: '1px solid var(--surface-border)',
-                  background: '#F9FAFB',
-                  boxShadow: 'none'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  margin: '0.5rem 0 0.75rem', padding: '12px 14px', borderRadius: 12,
+                  border: '1px solid var(--surface-border)', background: '#F9FAFB', boxShadow: 'none'
                 }}>
-                  <div style={{ color: 'var(--text-dark)', fontSize: '1rem', fontWeight: 700 }}>
+                  <div style={{ color: '#111111', fontSize: '1rem', fontWeight: 700 }}>
                     See something exciting we’re missing?
-                    <span style={{ opacity: 0.85, fontWeight: 500, marginLeft: 6, color: 'var(--text-dim)' }}>Share a link and help the community.</span>
+                    <span style={{ fontWeight: 500, marginLeft: 6, color: '#4B5563' }}>Share a link and help the community.</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {mySubmissionsCount > 0 && (
@@ -1900,7 +1894,6 @@ export default function EnhancedPersonalizedDashboard() {
                 {/* Filter chips row */}
                 <div style={{ display:'flex', gap: 8, overflowX:'auto', paddingBottom: 12, marginBottom: 20 }}>
                   <FilterChip label='♥ favourites' active={eventFilters.favourites} onClick={() => setEventFilters(prev => ({ ...prev, favourites: !prev.favourites }))} />
-                          boxShadow: '0 4px 10px rgba(17,24,39,0.10)'
                   <FilterChip label='♦ national' active={eventFilters.national} onClick={() => setEventFilters(prev => ({ ...prev, national: !prev.national }))} />
                   <FilterChip label='● international' active={eventFilters.international} onClick={() => setEventFilters(prev => ({ ...prev, international: !prev.international }))} />
                   <FilterChip label='■ EDM only' active={eventFilters.edmOnly} onClick={() => setEventFilters(prev => ({ ...prev, edmOnly: !prev.edmOnly }))} />

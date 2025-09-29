@@ -283,6 +283,9 @@
   padding: 0 !important;
 }
 
+/* White theme: stronger card title weight to match mock */
+:global([data-theme='white']) .cardHeader .cardTitle { font-weight: 700; color: #111111; }
+
 /* ENHANCED: Status indicators with hover states */
 .statusIndicator {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -417,9 +420,9 @@
 .vibeLabel { font-size: 0.95rem; font-weight: 700; color: var(--text-dark); }
 .vibeSlider { position: relative; width: 100%; }
 .vibeSlider input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 6px; outline: none; cursor: pointer; background: transparent; }
-.vibeSlider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-.vibeSlider input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-.vibeSlider input[type="range"]::-ms-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.vibeSlider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.vibeSlider input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.vibeSlider input[type="range"]::-ms-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
 
 
 /* RESPONSIVE DESIGN */
@@ -530,6 +533,9 @@
   color: var(--dm-urgency);
   border: 1px solid var(--surface-border);
 }
+
+/* White theme: neutral gray pill background and light border; keep urgency red text */
+:global([data-theme='white']) .relPill { background: #F3F4F6; border-color: #E5E7EB; }
 
 /* Theme-aware section styling for better hierarchy */
 :global([data-theme='black']) .container {

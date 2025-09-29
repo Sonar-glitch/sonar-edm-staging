@@ -14,16 +14,9 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
   const inputRef = useRef(null);
   const searchTimeoutRef = useRef(null);
 
-  // Default location (Toronto fallback)
-  const currentLocation = displayLocation || selectedLocation || {
-    city: 'Toronto',
-    region: 'Ontario',
-    country: 'Canada',
-    stateCode: 'ON',
-    countryCode: 'CA',
-    lat: 43.653226,
-    lon: -79.383184,
-  };
+  // Effective display location: do not force a city.
+  // Show actual resolved/selected location; if not yet available, render a friendly placeholder.
+  const currentLocation = displayLocation || selectedLocation || null;
 
   const countryCodeToName = {
     CA: 'Canada',
@@ -312,13 +305,14 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
 
   return (
     <div style={containerStyle}>
-      <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-  <span style={{ color: 'var(--dm-cta)' }}>📍</span>
-        <div style={{ flex: 1, position: 'relative' }}>
+      <div style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
+        {/* Inner flex holds icon + input for perfect vertical alignment */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
+          <span aria-hidden style={{ color: '#4B5563', display: 'inline-flex', alignItems: 'center', lineHeight: 1 }}>📍</span>
           <input
             ref={inputRef}
             type="text"
-            value={isEditing ? searchQuery : formatLocationDisplay(currentLocation)}
+            value={isEditing ? searchQuery : (currentLocation ? formatLocationDisplay(currentLocation) : 'Detecting location…')}
             onChange={(e) => {
               setIsEditing(true);
               handleInputChange(e);
@@ -339,20 +333,14 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
               backdropFilter: 'none',
               transition: 'color 0.15s ease',
             }}
+            readOnly={!isEditing}
             onFocus={() => setIsEditing(true)}
             onBlur={() => setTimeout(() => {
-              try {
-                // If user typed but didn't explicitly select, auto-pick the top suggestion.
-                // This avoids the Toronto fallback persisting when hitting Refresh or clicking away.
-                if (isEditing && searchQuery && searchQuery.length >= 2 && suggestions && suggestions.length > 0) {
-                  handleSuggestionClick(suggestions[0]);
-                  return; // handleSuggestionClick will close the menu and update parent
-                }
-              } catch (e) { /* no-op */ }
+              // Do not auto-select on blur; keep last confirmed selection only
               setIsEditing(false);
               setSuggestions([]);
               setError(null);
-            }, 150)}
+            }, 120)}
           />
 
           {(suggestions.length > 0 || isLoading || error) && (
