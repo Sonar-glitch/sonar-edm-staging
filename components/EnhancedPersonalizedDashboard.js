@@ -1903,8 +1903,8 @@ export default function EnhancedPersonalizedDashboard() {
                   margin: '0.5rem 0 0.75rem',
                   padding: '12px 14px',
                   borderRadius: 12,
-                  border: 'none', /* remove inner boundary */
-                  background: 'transparent',
+                  border: '1px solid var(--surface-border)',
+                  background: '#F9FAFB',
                   boxShadow: 'none'
                 }}>
                   <div style={{ color: 'var(--text-dark)', fontSize: '1rem', fontWeight: 700 }}>

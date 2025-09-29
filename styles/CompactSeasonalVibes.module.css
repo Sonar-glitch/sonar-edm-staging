@@ -44,29 +44,25 @@
 /* GLASSMORPHIC SEASONAL CARDS WITH TIKO STYLING */
 .seasonCard {
   position: relative;
-  border-radius: 18px; /* smoother corners */
-  padding: 20px;
-  min-height: 120px;
+  border-radius: 12px;
+  padding: 16px;
+  min-height: 110px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  /* Use surface token to respect dark/black themes; avoid #ffffff fallback */
   background: var(--surface-bg);
-  border: none !important; /* remove visible boundary */
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0,0,0,0.04);
+  border: 2px solid var(--surface-border);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
   cursor: pointer;
 }
 
 /* Seasonal Color Accents - Subtle glassmorphic hints */
 /* White theme pastel accents */
-:root[data-theme='white'] .seasonCard[data-season="Spring"] { background: linear-gradient(0deg, rgba(76,175,80,0.08), rgba(76,175,80,0.08)), #ffffff; }
-
-:root[data-theme='white'] .seasonCard[data-season="Summer"] { background: linear-gradient(0deg, rgba(255,152,0,0.08), rgba(255,152,0,0.08)), #ffffff; }
-
-:root[data-theme='white'] .seasonCard[data-season="Fall"] { background: linear-gradient(0deg, rgba(244,67,54,0.08), rgba(244,67,54,0.08)), #ffffff; }
-
-:root[data-theme='white'] .seasonCard[data-season="Winter"] { background: linear-gradient(0deg, rgba(33,150,243,0.08), rgba(33,150,243,0.08)), #ffffff; }
+:root[data-theme='white'] .seasonCard[data-season="Spring"] { border-color: #22C55E; background: #FFFFFF; }
+:root[data-theme='white'] .seasonCard[data-season="Summer"] { border-color: #F59E0B; background: #FFFFFF; }
+:root[data-theme='white'] .seasonCard[data-season="Fall"] { border-color: #DB2777; background: #FFFFFF; }
+:root[data-theme='white'] .seasonCard[data-season="Winter"] { border-color: #3B82F6; background: #FFFFFF; }
 
 /* Dark theme subtle accents using opacity-only overlays */
 :root[data-theme='black'] .seasonCard[data-season="Spring"],
@@ -113,7 +109,12 @@
   align-items: center;
 }
 
-.currentBadge { background: linear-gradient(135deg, #FF00CC, #00CFFF); color: #fff; padding: 4px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+.currentBadge { background: #F3F4F6; border: 1px solid var(--surface-border); color: var(--surface-text); padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+
+:root[data-theme='white'] .seasonCard[data-season="Spring"] .currentBadge { color: #22C55E; }
+:root[data-theme='white'] .seasonCard[data-season="Summer"] .currentBadge { color: #F59E0B; }
+:root[data-theme='white'] .seasonCard[data-season="Fall"] .currentBadge { color: #DB2777; }
+:root[data-theme='white'] .seasonCard[data-season="Winter"] .currentBadge { color: #3B82F6; }
 
 .seasonDescription { font-size: 0.95rem; font-weight: 700; color: var(--surface-text); margin: 0; line-height: 1.4; font-family: var(--tiko-font-family); }
 
