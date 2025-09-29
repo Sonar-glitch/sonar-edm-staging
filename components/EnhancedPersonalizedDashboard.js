@@ -1777,7 +1777,7 @@ export default function EnhancedPersonalizedDashboard() {
         <div className={styles.row3}>
           {/* Filters section: Separate card above events */}
           <div className={styles.fullWidth}>
-            <div className={styles.card}>
+            <div className={`${styles.card} ${styles.cardTransparent}`}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Your Vibe & City</h2>
               </div>
@@ -1889,7 +1889,7 @@ export default function EnhancedPersonalizedDashboard() {
 
           {/* Events section: with Real Data tag in header */}
           <div className={styles.fullWidth}>
-            <div className={styles.card}>
+            <div className={`${styles.card} ${styles.cardTransparent}`}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
