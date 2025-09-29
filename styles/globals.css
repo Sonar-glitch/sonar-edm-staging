@@ -66,8 +66,8 @@ body {
 :root[data-theme='white'] body {
   /* Use mobile dashboard background by default to match shared aesthetic */
   --app-page-bg: var(--dm-bg);
-  --surface-bg: var(--dm-card-bg);
-  --surface-border: var(--dm-card-border);
+  --surface-bg: #ffffff; /* pure white cards */
+  --surface-border: transparent; /* no visible borders on white cards */
   --surface-text: var(--dm-text-primary);
   background: var(--app-page-bg);
   color: var(--dm-text-primary);
@@ -83,10 +83,10 @@ body {
 :root[data-theme='white'] [class*="Panel"],
 :root[data-theme='white'] [class*="surface"],
 :root[data-theme='white'] [class*="Surface"] {
-  background: var(--dm-card-bg) !important;
-  border: var(--dm-card-border-width, 1px) solid var(--dm-card-border) !important;
+  background: #ffffff !important;
+  border: none !important; /* remove visible boundaries per guide */
   color: var(--dm-text-primary) !important;
-  box-shadow: 0 6px 18px rgba(0,0,0,0.08) !important;
+  box-shadow: 0 10px 24px rgba(17,24,39,0.08), 0 1px 2px rgba(0,0,0,0.05) !important; /* subtle glow */
 }
 
 /* Tooltips/popovers/modals should also match the light card surface */
@@ -98,11 +98,12 @@ body {
 :root[data-theme='white'] [class*="Modal"],
 :root[data-theme='white'] [class*="dialog"],
 :root[data-theme='white'] [class*="Dialog"] {
-  background: rgba(248,249,250,0.98) !important;
-  border: 1px solid var(--dm-card-border) !important;
+  background: rgba(255,255,255,0.98) !important;
+  border: none !important;
   color: var(--dm-text-primary) !important;
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
+  box-shadow: 0 12px 28px rgba(17,24,39,0.10) !important;
 }
 
 /* Inactive/outline buttons and chips should read well in white theme */
@@ -129,13 +130,14 @@ body {
   text-shadow: none;
 }
 
-/* Common panel backgrounds for light theme */
+/* Common panel backgrounds for light theme — borderless, subtle glow */
 :root[data-theme='white'] .panel,
 :root[data-theme='white'] .card,
 :root[data-theme='white'] .surface {
-  background: var(--dm-card-bg);
-  border: 1px solid var(--dm-card-border);
+  background: #ffffff;
+  border: none;
   color: var(--dm-text-primary);
+  box-shadow: 0 10px 24px rgba(17,24,39,0.08), 0 1px 2px rgba(0,0,0,0.05);
 }
 
 /* Buttons: keep glow for brand, but lighten default */
@@ -297,6 +299,11 @@ button {
   /* Overlays and chips tuned for black theme */
   --popover-bg: rgba(20, 20, 20, 0.9);
   --chip-bg: rgba(255, 255, 255, 0.08);
+
+  /* Glassmorphism base */
+  --glass-surface: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03));
+  --glass-border: rgba(255,255,255,0.08);
+  --glass-shadow: 0 18px 40px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.25), 0 0 1px rgba(255,255,255,0.06);
 }
 
 /* Black theme body and surface styling */
@@ -315,10 +322,12 @@ button {
 :root[data-theme='black'] [class*="Panel"],
 :root[data-theme='black'] [class*="surface"],
 :root[data-theme='black'] [class*="Surface"] {
-  background: var(--surface-bg) !important;
-  border: 1px solid var(--surface-border) !important;
+  background: var(--glass-surface) !important;
+  border: 1px solid var(--glass-border) !important;
   color: var(--surface-text) !important;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.3) !important;
+  -webkit-backdrop-filter: saturate(120%) blur(14px);
+  backdrop-filter: saturate(120%) blur(14px);
+  box-shadow: var(--glass-shadow) !important; /* subtle glow */
 }
 
 /* Black theme typography hierarchy - reduce bold overuse */
