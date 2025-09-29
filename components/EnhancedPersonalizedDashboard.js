@@ -1641,7 +1641,7 @@ export default function EnhancedPersonalizedDashboard() {
         {/* ROW 1: TOP 5 GENRES + SEASONAL VIBES */}
         <div className={styles.row1}>
           <div className={styles.leftHalf}>
-            <div className={`${styles.card} ${styles.cardTransparent}`}>
+            <div className={`${styles.card} ${styles.cardHeaderTransparent}`}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Your Top 5 Genres</h2>
                 {getDataIndicator('spotify')}
@@ -1690,7 +1690,7 @@ export default function EnhancedPersonalizedDashboard() {
           </div>
           
           <div className={styles.rightHalf}>
-            <div className={`${styles.card} ${styles.cardTransparent}`}>
+            <div className={styles.card}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Seasonal Vibes</h2>
                 {getDataIndicator('seasonal')}
@@ -1733,7 +1733,7 @@ export default function EnhancedPersonalizedDashboard() {
         {/* ROW 2: SOUND CHARACTERISTICS (ENHANCED - NO RED SECTION) */}
         <div className={styles.row2}>
           <div className={styles.fullWidth}>
-            <div className={`${styles.card} ${styles.cardTransparent}`}>
+            <div className={styles.card}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Your Sound Characteristics</h2>
                 {getDataIndicator('soundstat')}
@@ -1777,7 +1777,7 @@ export default function EnhancedPersonalizedDashboard() {
         <div className={styles.row3}>
           {/* Filters section: Separate card above events */}
           <div className={styles.fullWidth}>
-            <div className={`${styles.card} ${styles.cardTransparent}`}>
+            <div className={styles.card}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Your Vibe & City</h2>
               </div>

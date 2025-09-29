@@ -189,11 +189,6 @@
 /* Transparent modifier to remove card fill and shadow (for numbered boxes)
    Increase specificity to override global [class*="card"] rules */
 .card.cardTransparent {
-  /* Make this card truly transparent even under global white-theme overrides */
-  /* Override the variable consumed by the global rule so var(--dm-card-bg) resolves to transparent */
-  --dm-card-bg: transparent !important;
-  --surface-bg: transparent !important;
-  --dm-card-border-width: 0px !important;
   background: transparent !important;
   box-shadow: none !important;
   border: none !important;
@@ -209,35 +204,8 @@
 }
 
 /* Match global specificity and ensure our transparent cards win inside this dashboard */
-.container .card.cardTransparent {
-  --dm-card-bg: transparent !important;
-  --surface-bg: transparent !important;
-  --dm-card-border-width: 0px !important;
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-/* Ensure header inside transparent cards is also transparent (global [class*="card"] hits .cardHeader) */
-.container .card.cardTransparent .cardHeader {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-/* If any nested surfaces/panels/cards exist within the transparent card, clear them too */
-.container .card.cardTransparent :global(.card),
-.container .card.cardTransparent :global([class*="card"]),
-.container .card.cardTransparent :global([class*="Card"]),
-.container .card.cardTransparent :global(.surface),
-.container .card.cardTransparent :global([class*="surface"]),
-.container .card.cardTransparent :global([class*="Surface"]),
-.container .card.cardTransparent :global(.panel),
-.container .card.cardTransparent :global([class*="panel"]),
-.container .card.cardTransparent :global([class*="Panel"]) {
-  --dm-card-bg: transparent !important;
-  --surface-bg: transparent !important;
-  --dm-card-border-width: 0px !important;
+/* Narrow utility: make only the header area transparent for specific cards */
+.cardHeaderTransparent .cardHeader {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
