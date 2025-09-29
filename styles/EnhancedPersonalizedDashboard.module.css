@@ -186,8 +186,9 @@
   color: var(--surface-text);
 }
 
-/* Transparent modifier to remove card fill and shadow (for numbered boxes) */
-.cardTransparent {
+/* Transparent modifier to remove card fill and shadow (for numbered boxes)
+   Increase specificity to override global [class*="card"] rules */
+.card.cardTransparent {
   background: transparent !important;
   box-shadow: none !important;
 }
