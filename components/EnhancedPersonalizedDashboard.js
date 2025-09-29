@@ -1777,107 +1777,58 @@ export default function EnhancedPersonalizedDashboard() {
                 <h2 className={styles.cardTitle}>Your Vibe & City</h2>
               </div>
               <div className={styles.cardContent}>
-                <div style={{
-                  border: 'none',
-                  borderRadius: 12,
-                  background: 'transparent',
-                  padding: '16px',
-                  marginBottom: 0
-                }}>
-                  {/* Horizontal layout: slider left, location + refresh right */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '1rem',
-                      flexWrap: 'wrap'
-                    }}
-                    className={styles.vibeCityControls}
-                  >
-                    {/* Left: Vibe slider */}
-                    <div style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'center',
-                      minWidth: 260,
-                      flex: 1,
-                      maxWidth: 720
-                    }}>
-                      <label style={{ display: 'block', marginBottom: 8, color: 'var(--text-dark)', fontSize: '0.95rem', fontWeight: 700 }}>
-                        Vibe Match: {eventFilters.vibeMatch}%
-                      </label>
-                      <div style={{ position: 'relative', width: '100%' }}>
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          value={eventFilters.vibeMatch}
-                          onChange={(e) => setEventFilters(prev => ({
-                            ...prev,
-                            vibeMatch: parseInt(e.target.value)
-                          }))}
-                          style={{
-                            width: '100%',
-                            height: 8,
-                            background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) 100%)`,
-                            borderRadius: 6,
-                            outline: 'none',
-                            WebkitAppearance: 'none',
-                            cursor: 'pointer',
-                            transition: 'background 0.2s ease',
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Right: Location search (fills right half) + Refresh */}
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr auto',
-                      alignItems: 'stretch',
-                      columnGap: '0.5rem',
-                      minWidth: 280,
-                      flex: 1
-                    }}>
-                      {/* Make the search occupy all available width on the right side */}
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ width: '100%' }}>
-                          <EnhancedLocationSearch
-                            compact
-                            selectedLocation={selectedLocation || userLocation}
-                            onLocationSelect={(locationData) => {
-                              setSelectedLocation(locationData);
-                              setUserLocation(locationData);
-                              setEventFilters(prev => ({ ...prev, location: locationData }));
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setRefreshTick((t) => t + 1)}
-                        title="Refresh events"
-                        style={{
-                          background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))',
-                          border: '1px solid transparent',
-                          color: '#fff',
-                          padding: '0 12px',
-                          height: 40,
-                          borderRadius: 999,
-                          cursor: 'pointer',
-                          fontSize: '0.85rem',
-                          fontWeight: 700,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          boxShadow: '0 8px 22px rgba(0,0,0,0.12)'
+                {/* Option A: vertical stack like the mock */}
+                <div className={`${styles.vibeStack} ${styles.vibeCityControls}`}>
+                  <span className={styles.vibeLabel}>Vibe Match: {eventFilters.vibeMatch}%</span>
+                  <div className={styles.vibeSlider}>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={eventFilters.vibeMatch}
+                      onChange={(e) => setEventFilters(prev => ({
+                        ...prev,
+                        vibeMatch: parseInt(e.target.value)
+                      }))}
+                      style={{
+                        background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) 100%)`
+                      }}
+                    />
+                  </div>
+                  <div className={styles.vibeRow}>
+                    <div style={{ minWidth: 0 }}>
+                      <EnhancedLocationSearch
+                        compact
+                        selectedLocation={selectedLocation || userLocation}
+                        onLocationSelect={(locationData) => {
+                          setSelectedLocation(locationData);
+                          setUserLocation(locationData);
+                          setEventFilters(prev => ({ ...prev, location: locationData }));
                         }}
-                      >
-                        ⟳ Refresh
-                      </button>
+                      />
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setRefreshTick((t) => t + 1)}
+                      title="Refresh events"
+                      style={{
+                        background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))',
+                        border: '1px solid transparent',
+                        color: '#fff',
+                        padding: '0 12px',
+                        height: 40,
+                        borderRadius: 999,
+                        cursor: 'pointer',
+                        fontSize: '0.85rem',
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        boxShadow: '0 4px 10px rgba(17,24,39,0.08)'
+                      }}
+                    >
+                      ⟳ Refresh
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1932,7 +1883,7 @@ export default function EnhancedPersonalizedDashboard() {
                         transition: 'transform 0.15s ease, box-shadow 0.2s ease',
                         transform: submitOpen ? 'none' : 'translateY(-1px)'
                       }}
-                      <button
+                    >
                       {submitOpen ? 'Close' : 'Add an event'}
                     </button>
                   </div>
