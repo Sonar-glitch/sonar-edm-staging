@@ -470,12 +470,7 @@
   color: var(--surface-text) !important;
 }
 
-/* Buttons inside dashboard should follow global variants */
-.btn,
-[class*='btn'],
-button {
-  font-weight: 600;
-}
+/* Buttons styling handled globally in globals.css for theme consistency */
 
 /* Black theme font-weight overrides moved to globals.css to avoid CSS Modules purity issues */
 
