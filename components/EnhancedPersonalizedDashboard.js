@@ -1641,7 +1641,7 @@ export default function EnhancedPersonalizedDashboard() {
         {/* ROW 1: TOP 5 GENRES + SEASONAL VIBES */}
         <div className={styles.row1}>
           <div className={styles.leftHalf}>
-            <div className={styles.card}>
+            <div className={`${styles.card} ${styles.cardTransparent}`}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Your Top 5 Genres</h2>
                 {getDataIndicator('spotify')}
