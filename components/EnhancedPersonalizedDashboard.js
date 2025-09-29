@@ -1864,9 +1864,9 @@ export default function EnhancedPersonalizedDashboard() {
                         onClick={() => setRefreshTick((t) => t + 1)}
                         title="Refresh events"
                         style={{
-                          background: 'var(--surface-bg)',
-                          border: '1px solid var(--surface-border)',
-                          color: 'var(--surface-text)',
+                          background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))',
+                          border: '1px solid transparent',
+                          color: '#fff',
                           padding: '0 12px',
                           height: 40,
                           borderRadius: 999,
@@ -1876,7 +1876,7 @@ export default function EnhancedPersonalizedDashboard() {
                           display: 'flex',
                           alignItems: 'center',
                           gap: '6px',
-                          boxShadow: '0 1px 2px rgba(0,0,0,0.04)'
+                          boxShadow: '0 8px 22px rgba(0,0,0,0.12)'
                         }}
                       >
                         ⟳ Refresh
