@@ -210,13 +210,15 @@
   box-shadow: none !important;
 }
 
-/* Match global specificity and ensure our transparent cards win inside this dashboard */
-/* Narrow utility: make only the header area transparent for specific cards */
-.cardHeaderTransparent .cardHeader {
+/* Target the ResponsiveContainer and any nested chart containers that might have white backgrounds */
+.container :global(.recharts-responsive-container),
+.container :global(.recharts-wrapper) {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
 }
+
+/* Match global specificity and ensure our transparent cards win inside this dashboard */
 
 /* CARD HEADERS WITH STATUS INDICATORS */
 .cardHeader {
