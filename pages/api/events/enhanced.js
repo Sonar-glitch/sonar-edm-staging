@@ -692,37 +692,81 @@ export default async function handler(req, res) {
           .limit(parseInt(limit) || 100)
           .toArray();
       } else {
-        // 1) City-first queries: normalized equality fast-paths to maximize index coverage
-        const fastCityEq = { $or: [ { 'venue.cityNorm': cityNorm }, { cityNorm: cityNorm } ] };
-        const q1 = { $and: [ { date: { $gte: now, $lte: end } }, fastCityEq ] };
-        console.log('🔍 Enhanced API MongoDB Query (city-eq date>=now):', JSON.stringify(q1, null, 2));
+        // 1) City-first queries WITHOUT $or to keep query fully indexable
+        // 1a) New schema path: venue.cityNorm + date
+        const q1a = { 'venue.cityNorm': cityNorm, date: { $gte: now, $lte: end } };
+        console.log('🔍 Enhanced API MongoDB Query (venue.cityNorm eq & date>=now):', JSON.stringify(q1a, null, 2));
         baseEvents = await eventsCollection
-          .find(q1, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
+          .find(q1a, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
           .hint({ 'venue.cityNorm': 1, date: 1 })
           .sort({ date: 1 })
           .limit(parseInt(limit) || 100)
+          .maxTimeMS(1500)
           .toArray();
 
+        // 1b) Legacy schema path: top-level cityNorm + date
         if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
-          const q2 = { $and: [ { startUtc: { $gte: now, $lte: end } }, fastCityEq ] };
-          console.log('ℹ️ Fallback city-eq startUtc>=now:', JSON.stringify(q2, null, 2));
+          const q1b = { cityNorm: cityNorm, date: { $gte: now, $lte: end } };
+          console.log('ℹ️ Fallback (top-level cityNorm eq & date>=now):', JSON.stringify(q1b, null, 2));
           baseEvents = await eventsCollection
-            .find(q2, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
-            .hint({ 'venue.cityNorm': 1, startUtc: 1 })
-            .sort({ startUtc: 1 })
+            .find(q1b, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
+            .hint({ cityNorm: 1, date: 1 })
+            .sort({ date: 1 })
             .limit(parseInt(limit) || 100)
+            .maxTimeMS(1500)
             .toArray();
         }
 
         if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
-          const q3 = { $and: [ { startLocal: { $gte: now, $lte: end } }, fastCityEq ] };
-          console.log('ℹ️ Fallback city-eq startLocal>=now:', JSON.stringify(q3, null, 2));
+          // 2a) venue.cityNorm + startUtc
+          const q2a = { 'venue.cityNorm': cityNorm, startUtc: { $gte: now, $lte: end } };
+          console.log('ℹ️ Fallback (venue.cityNorm eq & startUtc>=now):', JSON.stringify(q2a, null, 2));
           baseEvents = await eventsCollection
-            .find(q3, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
+            .find(q2a, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
+            .hint({ 'venue.cityNorm': 1, startUtc: 1 })
+            .sort({ startUtc: 1 })
+            .limit(parseInt(limit) || 100)
+            .maxTimeMS(1500)
+            .toArray();
+
+          // 2b) top-level cityNorm + startUtc
+          if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
+            const q2b = { cityNorm: cityNorm, startUtc: { $gte: now, $lte: end } };
+            console.log('ℹ️ Fallback (top-level cityNorm eq & startUtc>=now):', JSON.stringify(q2b, null, 2));
+            baseEvents = await eventsCollection
+              .find(q2b, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
+              .hint({ cityNorm: 1, startUtc: 1 })
+              .sort({ startUtc: 1 })
+              .limit(parseInt(limit) || 100)
+              .maxTimeMS(1500)
+              .toArray();
+          }
+        }
+
+        if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
+          // 3a) venue.cityNorm + startLocal
+          const q3a = { 'venue.cityNorm': cityNorm, startLocal: { $gte: now, $lte: end } };
+          console.log('ℹ️ Fallback (venue.cityNorm eq & startLocal>=now):', JSON.stringify(q3a, null, 2));
+          baseEvents = await eventsCollection
+            .find(q3a, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
             .hint({ 'venue.cityNorm': 1, startLocal: 1 })
             .sort({ startLocal: 1 })
             .limit(parseInt(limit) || 100)
+            .maxTimeMS(1500)
             .toArray();
+
+          // 3b) top-level cityNorm + startLocal
+          if ((!baseEvents || baseEvents.length === 0) && eventsCollection) {
+            const q3b = { cityNorm: cityNorm, startLocal: { $gte: now, $lte: end } };
+            console.log('ℹ️ Fallback (top-level cityNorm eq & startLocal>=now):', JSON.stringify(q3b, null, 2));
+            baseEvents = await eventsCollection
+              .find(q3b, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
+              .hint({ cityNorm: 1, startLocal: 1 })
+              .sort({ startLocal: 1 })
+              .limit(parseInt(limit) || 100)
+              .maxTimeMS(1500)
+              .toArray();
+          }
         }
 
         // 2) If still empty, attempt regex city matching (slow path)
@@ -731,9 +775,9 @@ export default async function handler(req, res) {
           console.log('ℹ️ City-eq returned 0; trying regex city match:', JSON.stringify(cityQuery, null, 2));
           baseEvents = await eventsCollection
             .find(cityQuery, { projection: { _id:1, name:1, date:1, startUtc:1, startLocal:1, venue:1, city:1, cityNorm:1, urls:1, url:1, artists:1, artistList:1, provider:1, source:1, location:1 } })
-            .hint({ 'venue.city': 1, date: 1 })
             .sort({ date: 1 })
             .limit(parseInt(limit) || 100)
+            .maxTimeMS(1500)
             .toArray();
         }
 

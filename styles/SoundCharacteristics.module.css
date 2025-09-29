@@ -11,14 +11,14 @@
 .characteristicsInfo {
   margin-bottom: 1rem;
   padding: 0.8rem;
-  background: #ffffff;
+  background: var(--surface-bg);
   border-radius: 14px;
   border: none;
   text-align: center;
   box-shadow: 0 8px 24px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
 }
 
-.characteristicsInfo p { margin: 0; color: var(--text-dim); font-size: 0.9rem; }
+.characteristicsInfo p { margin: 0; color: var(--surface-text); font-size: 0.9rem; font-family: var(--tiko-font-family); }
 
 .characteristicsInfo span { color: #0ea5e9; font-weight: 700; }
 
@@ -26,7 +26,7 @@
 .characteristicsGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; flex: 1; }
 
 /* ENHANCED GLASSMORPHIC CHARACTERISTIC ITEMS */
-.characteristicItem { display:flex; flex-direction:column; gap:0.6rem; padding: 14px; background:#FFFFFF; border-radius: 18px; border: none; box-shadow: 0 8px 24px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04); }
+.characteristicItem { display:flex; flex-direction:column; gap:0.6rem; padding: 14px; background: var(--surface-bg); border-radius: 18px; border: none; box-shadow: 0 8px 24px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04); }
 
 /* ENHANCED HOVER WITH TIKO GLOW */
 .characteristicItem:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0,0,0,0.08); }
@@ -38,7 +38,7 @@
   align-items: center;
 }
 
-.characteristicName { font-size: 1rem; font-weight: 800; color: var(--text-dark); }
+.characteristicName { font-size: 1rem; font-weight: 700; color: var(--surface-text); font-family: var(--tiko-font-family); }
 
 .characteristicValueContainer {
   display: flex;
@@ -46,7 +46,7 @@
   gap: 0.5rem;
 }
 
-.characteristicValue { font-size: 1.1rem; font-weight: 900; color: var(--text-dark); display:flex; align-items:center; gap:8px; }
+.characteristicValue { font-size: 1.05rem; font-weight: 800; color: var(--surface-text); display:flex; align-items:center; gap:8px; font-family: var(--tiko-font-family); }
 
 .deltaIndicator { font-size: 0.8rem; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
 
@@ -65,9 +65,9 @@
   left: 50%;
   transform: translateX(-50%);
   padding: 0.5rem 0.75rem;
-  background: #ffffff;
+  background: var(--popover-bg);
   border-radius: 12px;
-  color: var(--text-dark);
+  color: var(--surface-text);
   font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
@@ -85,7 +85,7 @@
   left: 50%;
   transform: translateX(-50%);
   border: 6px solid transparent;
-  border-top-color: #ffffff;
+  border-top-color: var(--popover-bg);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease;
@@ -102,7 +102,7 @@
 }
 
 /* GLASSMORPHIC CHARACTERISTIC DESCRIPTION */
-.characteristicDescription { font-size: 0.85rem; color: #4B5563; line-height: 1.4; margin: 0; }
+.characteristicDescription { font-size: 0.85rem; color: var(--text-dim); line-height: 1.5; margin: 0; font-family: var(--tiko-font-family); }
 
 /* ENHANCED GLASSMORPHIC PROGRESS BAR */
 .characteristicBar { height: 10px; background: #E5E7EB; border-radius: 999px; position: relative; overflow: hidden; }
