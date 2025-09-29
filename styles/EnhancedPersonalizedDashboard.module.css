@@ -459,16 +459,7 @@
   background: transparent; /* still transparent in black */
 }
 
-/* White theme: make control rows in Vibe & City clearer */
-:global([data-theme='white']) .card .controlRow,
-:global([data-theme='white']) .card [class*='control'],
-:global([data-theme='white']) .card [class*='slider'],
-:global([data-theme='white']) .card [class*='location'],
-:global([data-theme='white']) .card [class*='city'] {
-  background: #ffffff !important;
-  border: 1px solid var(--surface-border) !important;
-  color: var(--surface-text) !important;
-}
+/* Avoid forcing borders on inner controls; keep component styles in their own files */
 
 /* Buttons styling handled globally in globals.css for theme consistency */
 

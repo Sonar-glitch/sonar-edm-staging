@@ -85,7 +85,7 @@ body {
 :root[data-theme='white'] [class*="Surface"] {
   background: #ffffff !important;
   border: none !important; /* remove visible boundaries per guide */
-  color: var(--dm-text-primary) !important;
+  color: var(--surface-text, #111111) !important;
   box-shadow: 0 10px 24px rgba(17,24,39,0.08), 0 1px 2px rgba(0,0,0,0.05) !important; /* subtle glow */
 }
 
@@ -118,48 +118,17 @@ body {
   box-shadow: 0 12px 28px rgba(17,24,39,0.10) !important;
 }
 
-/* White theme: controls and chips should have visible boundaries */
-:root[data-theme='white'] input,
-:root[data-theme='white'] select,
-:root[data-theme='white'] textarea,
-:root[data-theme='white'] .chip,
-:root[data-theme='white'] [class*="chip"],
-:root[data-theme='white'] [class*="Chip"],
-:root[data-theme='white'] .pill,
-:root[data-theme='white'] [class*="pill"],
-:root[data-theme='white'] [class*="Pill"],
-:root[data-theme='white'] .badge,
-:root[data-theme='white'] [class*="badge"],
-:root[data-theme='white'] [class*="Badge"],
-:root[data-theme='white'] .control,
-:root[data-theme='white'] [class*="control"],
-:root[data-theme='white'] [class*="Control"],
-:root[data-theme='white'] .field,
-:root[data-theme='white'] [class*="field"],
-:root[data-theme='white'] [class*="Field"],
-:root[data-theme='white'] .input,
-:root[data-theme='white'] [class*="input"],
-:root[data-theme='white'] [class*="Input"] {
-  background: #ffffff !important;
-  border: 1px solid var(--dm-card-border) !important;
-  color: var(--dm-text-primary) !important;
-}
+/* Controls styling stays component-scoped; avoid broad global overrides in white theme */
 
 /* White theme: placeholder/secondary text contrast */
-:root[data-theme='white'] ::placeholder {
-  color: var(--dm-text-secondary);
-}
+:root[data-theme='white'] ::placeholder { color: var(--text-dim, #6B7280); }
 
 /* White theme: button defaults and primary */
-:root[data-theme='white'] button:not([data-variant="primary"]):not(.btn-primary) {
-  background: #ffffff;
-  border: 1px solid var(--dm-card-border);
-  color: var(--dm-text-primary);
-}
+:root[data-theme='white'] button:not([data-variant="primary"]):not(.btn-primary) { background: #ffffff; border: 1px solid var(--surface-border, #E5E7EB); color: var(--surface-text, #111111); }
 
 :root[data-theme='white'] .btn-primary,
 :root[data-theme='white'] button[data-variant="primary"] {
-  background: linear-gradient(135deg, var(--dm-interactive), var(--dm-cta));
+  background: linear-gradient(135deg, var(--dm-interactive, #00CFFF), var(--dm-cta, #FF00CC));
   border: none;
   color: #ffffff;
 }
