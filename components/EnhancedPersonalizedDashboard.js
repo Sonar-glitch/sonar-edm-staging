@@ -1864,7 +1864,7 @@ export default function EnhancedPersonalizedDashboard() {
                         onClick={() => setRefreshTick((t) => t + 1)}
                         title="Refresh events"
                         style={{
-                          background: 'var(--surface-bg)',
+                          background: 'transparent',
                           border: 'none',
                           color: 'var(--surface-text)',
                           padding: '0 12px',
