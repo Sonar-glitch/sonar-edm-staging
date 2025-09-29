@@ -1785,7 +1785,7 @@ export default function EnhancedPersonalizedDashboard() {
                 <div style={{
                   border: 'none',
                   borderRadius: 12,
-                  background: 'var(--surface-bg)',
+                  background: 'transparent',
                   padding: '16px',
                   marginBottom: 0
                 }}>
@@ -1907,7 +1907,7 @@ export default function EnhancedPersonalizedDashboard() {
                   padding: '12px 14px',
                   borderRadius: 12,
                   border: 'none', /* remove inner boundary */
-                  background: 'linear-gradient(90deg, rgba(0,207,255,0.06), rgba(255,0,204,0.06))',
+                  background: 'transparent',
                   boxShadow: 'none'
                 }}>
                   <div style={{ color: 'var(--text-dark)', fontSize: '1rem', fontWeight: 700 }}>
