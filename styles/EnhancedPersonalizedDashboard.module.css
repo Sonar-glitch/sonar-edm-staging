@@ -203,6 +203,13 @@
   border: none !important;
 }
 
+/* Ensure Recharts SVG surface inside the Top 5 Genres section never gets the white-theme surface background */
+.container :global(.recharts-surface) {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 /* Match global specificity and ensure our transparent cards win inside this dashboard */
 /* Narrow utility: make only the header area transparent for specific cards */
 .cardHeaderTransparent .cardHeader {
