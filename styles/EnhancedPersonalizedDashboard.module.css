@@ -6,11 +6,9 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
-  background: var(--app-page-bg); /* themable */
+  background: #F3F4F6; /* light gray page background like mock */
   min-height: 100vh;
   position: relative; /* For tooltip positioning */
-  /* Opt-out of global white-theme card borders inside dashboard */
-  --dm-card-border-width: 0px;
 }
 
 /* 🎵 TIKO HEADER */
@@ -170,37 +168,31 @@
   flex-direction: column;
 }
 
-/* Cards: pure white surfaces with subtle border and soft shadow */
+/* Cards: pure white surfaces with clean border like the mock */
 .card {
-  background: var(--surface-bg);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  border-radius: 20px;
-  border: none !important; /* override global white-theme border */
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 12px;
   padding: 20px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0,0,0,0.05);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   transition: box-shadow 0.2s ease, transform 0.2s ease;
-  color: var(--surface-text);
+  color: #111111;
 }
 
-/* Transparent modifier to remove card fill and shadow (for numbered boxes)
-   Increase specificity to override global [class*="card"] rules */
-.card.cardTransparent {
-  background: transparent !important;
-  box-shadow: none !important;
-  border: none !important;
-}
+/* Remove transparency - we want proper white cards like the mock */
 
 .card:hover { transform: translateY(-1px); box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06); }
 
-/* Force-remove any borders applied by global white-theme rules within this dashboard */
+/* Override global white-theme rules to use mock styling */
 .container :global(.card),
 .container :global([class*="card"]),
 .container :global([class*="Card"]) {
-  border: none !important;
+  background: #FFFFFF !important;
+  border: 1px solid #E5E7EB !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06) !important;
 }
 
 /* Ensure Recharts SVG surface inside the Top 5 Genres section never gets the white-theme surface background */
@@ -232,7 +224,7 @@
 .cardTitle {
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--text-dark);
+  color: #111111;
   margin: 0;
 }
 
@@ -305,11 +297,11 @@
   flex-direction: column;
   justify-content: center;
   min-height: 0; /* Allow content to shrink */
-  color: var(--surface-text);
+  color: #111111;
 }
 
-/* Ensure general text in cards is sufficiently dark for readability */
-.card p, .card li, .card span { color: var(--surface-text); }
+/* Ensure general text in cards matches mock theme */
+.card p, .card li, .card span { color: #111111; }
 
 /* LOADING AND ERROR STATES */
 .loadingState,
