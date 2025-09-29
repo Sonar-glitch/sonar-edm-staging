@@ -1825,7 +1825,7 @@ export default function EnhancedPersonalizedDashboard() {
                           style={{
                             width: '100%',
                             height: 8,
-                            background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(255,255,255,0.12) ${eventFilters.vibeMatch}%, rgba(255,255,255,0.12) 100%)`,
+                            background: `linear-gradient(to right, #00CFFF 0%, #FF00CC ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) ${eventFilters.vibeMatch}%, rgba(17,24,39,0.08) 100%)`,
                             borderRadius: 6,
                             outline: 'none',
                             WebkitAppearance: 'none',
@@ -1864,8 +1864,8 @@ export default function EnhancedPersonalizedDashboard() {
                         onClick={() => setRefreshTick((t) => t + 1)}
                         title="Refresh events"
                         style={{
-                          background: 'transparent',
-                          border: 'none',
+                          background: 'var(--surface-bg)',
+                          border: '1px solid var(--surface-border)',
                           color: 'var(--surface-text)',
                           padding: '0 12px',
                           height: 40,
@@ -1875,7 +1875,8 @@ export default function EnhancedPersonalizedDashboard() {
                           fontWeight: 700,
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '6px'
+                          gap: '6px',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.04)'
                         }}
                       >
                         ⟳ Refresh
