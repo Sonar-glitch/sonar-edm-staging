@@ -218,6 +218,13 @@
   box-shadow: none !important;
 }
 
+/* Ensure header inside transparent cards is also transparent (global [class*="card"] hits .cardHeader) */
+.container .card.cardTransparent .cardHeader {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 /* If any nested surfaces/panels/cards exist within the transparent card, clear them too */
 .container .card.cardTransparent :global(.card),
 .container .card.cardTransparent :global([class*="card"]),
