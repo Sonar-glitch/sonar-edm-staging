@@ -455,9 +455,5 @@
   margin-bottom: 16px;
 }
 
-/* Black theme: Reduce inline style font weights */
-:global([data-theme='black']) h2[style*="fontWeight: 700"],
-:global([data-theme='black']) h3[style*="fontWeight: 700"] {
-  font-weight: 500 !important;
-}
+/* Black theme font-weight overrides moved to globals.css to avoid CSS Modules purity issues */
 
