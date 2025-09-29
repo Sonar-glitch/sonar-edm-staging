@@ -170,11 +170,11 @@
 
 /* Cards: pure white surfaces with subtle border and soft shadow */
 .card {
-  background: var(--surface-bg); /* pure white on white theme */
+  background: var(--surface-bg);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  border-radius: 20px; /* smoother corners */
-  border: none; /* remove visible boundaries */
+  border-radius: 20px;
+  border: none !important; /* override global white-theme border */
   padding: 20px;
   height: 100%;
   display: flex;
@@ -185,6 +185,12 @@
 }
 
 .card:hover { transform: translateY(-1px); box-shadow: 0 10px 30px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06); }
+
+/* Force-remove any borders applied by global white-theme rules within this dashboard */
+.container :global(.card),
+.container :global([class*="card"]) {
+  border: none !important;
+}
 
 /* CARD HEADERS WITH STATUS INDICATORS */
 .cardHeader {
