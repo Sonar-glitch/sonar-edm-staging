@@ -242,6 +242,28 @@
   border: none !important;
 }
 
+/* Kill any heading "label" effect in white theme */
+:global([data-theme='white']) .container .cardHeader h1,
+:global([data-theme='white']) .container .cardHeader h2,
+:global([data-theme='white']) .container .cardHeader h3 {
+  background: transparent !important;
+  display: inline !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+:global([data-theme='white']) .container .cardHeader h1::before,
+:global([data-theme='white']) .container .cardHeader h1::after,
+:global([data-theme='white']) .container .cardHeader h2::before,
+:global([data-theme='white']) .container .cardHeader h2::after,
+:global([data-theme='white']) .container .cardHeader h3::before,
+:global([data-theme='white']) .container .cardHeader h3::after {
+  content: none !important;
+  display: none !important;
+}
+
 .cardTitle {
   font-size: 1.05rem;
   font-weight: 500;

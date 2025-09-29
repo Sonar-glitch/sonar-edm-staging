@@ -1928,11 +1928,11 @@ export default function EnhancedPersonalizedDashboard() {
                         fontWeight: 700,
                         fontSize: '0.95rem',
                         letterSpacing: 0.2,
-                        boxShadow: submitOpen ? 'none' : '0 8px 22px rgba(0,0,0,0.12)',
+                        boxShadow: submitOpen ? 'none' : '0 4px 10px rgba(17,24,39,0.08)',
                         transition: 'transform 0.15s ease, box-shadow 0.2s ease',
                         transform: submitOpen ? 'none' : 'translateY(-1px)'
                       }}
-                    >
+                      <button
                       {submitOpen ? 'Close' : 'Add an event'}
                     </button>
                   </div>
@@ -1949,7 +1949,7 @@ export default function EnhancedPersonalizedDashboard() {
                 {/* Filter chips row */}
                 <div style={{ display:'flex', gap: 8, overflowX:'auto', paddingBottom: 12, marginBottom: 20 }}>
                   <FilterChip label='♥ favourites' active={eventFilters.favourites} onClick={() => setEventFilters(prev => ({ ...prev, favourites: !prev.favourites }))} />
-                  <FilterChip label='■ my submissions' active={eventFilters.mySubmissions} onClick={() => setEventFilters(prev => ({ ...prev, mySubmissions: !prev.mySubmissions }))} />
+                          boxShadow: '0 4px 10px rgba(17,24,39,0.10)'
                   <FilterChip label='♦ national' active={eventFilters.national} onClick={() => setEventFilters(prev => ({ ...prev, national: !prev.national }))} />
                   <FilterChip label='● international' active={eventFilters.international} onClick={() => setEventFilters(prev => ({ ...prev, international: !prev.international }))} />
                   <FilterChip label='■ EDM only' active={eventFilters.edmOnly} onClick={() => setEventFilters(prev => ({ ...prev, edmOnly: !prev.edmOnly }))} />
