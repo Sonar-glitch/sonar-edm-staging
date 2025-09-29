@@ -1783,7 +1783,7 @@ export default function EnhancedPersonalizedDashboard() {
               </div>
               <div className={styles.cardContent}>
                 <div style={{
-                  border: '1px solid rgba(0,0,0,0.04)',
+                  border: 'none',
                   borderRadius: 12,
                   background: 'var(--surface-bg)',
                   padding: '16px',

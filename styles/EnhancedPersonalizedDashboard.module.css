@@ -9,6 +9,8 @@
   background: var(--app-page-bg); /* themable */
   min-height: 100vh;
   position: relative; /* For tooltip positioning */
+  /* Opt-out of global white-theme card borders inside dashboard */
+  --dm-card-border-width: 0px;
 }
 
 /* 🎵 TIKO HEADER */
@@ -188,7 +190,8 @@
 
 /* Force-remove any borders applied by global white-theme rules within this dashboard */
 .container :global(.card),
-.container :global([class*="card"]) {
+.container :global([class*="card"]),
+.container :global([class*="Card"]) {
   border: none !important;
 }
 

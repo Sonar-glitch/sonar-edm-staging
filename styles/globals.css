@@ -39,6 +39,8 @@
   --dm-cta: #CC0099;
   --dm-genre: #AA5500;
   --dm-urgency: #B91C1C;
+  /* Allow theme-wide control of white-theme card borders */
+  --dm-card-border-width: 1px;
 }
 
 * {
@@ -78,7 +80,7 @@ body {
 :root[data-theme='white'] [class*="surface"],
 :root[data-theme='white'] [class*="Surface"] {
   background: var(--dm-card-bg) !important;
-  border: 1px solid var(--dm-card-border) !important;
+  border: var(--dm-card-border-width, 1px) solid var(--dm-card-border) !important;
   color: var(--dm-text-primary) !important;
   box-shadow: 0 6px 18px rgba(0,0,0,0.08) !important;
 }
