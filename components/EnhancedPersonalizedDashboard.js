@@ -250,7 +250,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
     <div
       style={{
         position:'relative', borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.06)', padding: '12px 12px',
-        background: 'var(--surface-bg)', WebkitBackdropFilter:'blur(18px)', backdropFilter:'blur(18px)', border: '1px solid var(--surface-border)'
+        background: 'var(--surface-bg)', WebkitBackdropFilter:'blur(18px)', backdropFilter:'blur(18px)', border: 'none'
       }}
     >
       <div style={{ display:'grid', gridTemplateColumns:'1fr auto 140px', columnGap: 12, alignItems:'start' }}>
@@ -297,7 +297,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
         <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems:'center', justifyContent:'flex-start' }}>
           <div style={{ display:'flex', alignItems:'center', gap: 8 }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--surface-text)' }}>{dateStr} · {timeStr} · {venueName}</div>
-            <span style={{ padding: '2px 6px', borderRadius: 999, fontSize: 11, background:'var(--dm-card-bg)', color: 'var(--dm-urgency)', border:'1px solid var(--dm-card-border)' }}>{rel}</span>
+            <span style={{ padding: '2px 6px', borderRadius: 999, fontSize: 11, background:'var(--dm-card-bg)', color: 'var(--dm-urgency)', border:'none' }}>{rel}</span>
           </div>
           <div style={{ display:'flex', gap: 16, justifyContent:'center' }}>
             {ev.spotifyUrl && <a href={ev.spotifyUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#1DB954' }}>Spotify</a>}
@@ -527,7 +527,7 @@ function MobileEventSections({ userProfile, location, vibeMatch, filters, refres
           marginTop: 12,
           padding: '12px 16px',
           borderRadius: 8,
-          border: '1px solid rgba(0,255,255,0.15)',
+          border: 'none',
           background: 'rgba(21,21,31,0.6)',
           color: '#AFAFAF'
         }}>
@@ -1865,7 +1865,7 @@ export default function EnhancedPersonalizedDashboard() {
                         title="Refresh events"
                         style={{
                           background: 'var(--surface-bg)',
-                          border: '1px solid var(--surface-border)',
+                          border: 'none',
                           color: 'var(--surface-text)',
                           padding: '0 12px',
                           height: 40,
