@@ -23,8 +23,8 @@ const ScoreBreakdownPopover = dynamic(() => import('./ScoreBreakdownPopover'), {
 // Mobile dashboard components
 function FilterChip({ label, active, onClick }) {
   const activeStyle = active
-    ? { background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))', color: '#fff', boxShadow: '0 2px 8px rgba(0,0,0,0.25)', border: 'none' }
-    : { border: '1px solid var(--surface-border)', color: 'var(--surface-text)', background: 'var(--surface-bg)' };
+    ? { background: 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))', color: '#fff', boxShadow: '0 3px 10px rgba(255,0,204,0.2)', border: 'none' }
+    : { border: '1px solid var(--surface-border)', color: 'var(--text-dark)', background: '#fff' };
   return (
     <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap: 6, padding: '6px 10px', borderRadius: 999, fontSize: 14, fontWeight: 500, whiteSpace:'nowrap', cursor: 'pointer', ...activeStyle }}>{label}</button>
   );
@@ -247,12 +247,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
   const hasArtists = Array.isArray(ev.artists) && ev.artists.length > 0;
 
   return (
-    <div
-      style={{
-        position:'relative', borderRadius: 14, boxShadow: '0 10px 30px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.06)', padding: '12px 12px',
-        background: 'var(--surface-bg)', WebkitBackdropFilter:'blur(18px)', backdropFilter:'blur(18px)', border: 'none'
-      }}
-    >
+    <div className={styles.eventCard}>
       <div style={{ display:'grid', gridTemplateColumns:'1fr auto 140px', columnGap: 12, alignItems:'start' }}>
         {/* Left */}
         <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems: 'flex-start' }}>
@@ -297,7 +292,7 @@ function EventCard({ ev, interested, onToggleInterest }) {
         <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems:'center', justifyContent:'flex-start' }}>
           <div style={{ display:'flex', alignItems:'center', gap: 8 }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--surface-text)' }}>{dateStr} · {timeStr} · {venueName}</div>
-            <span style={{ padding: '2px 6px', borderRadius: 999, fontSize: 11, background:'var(--dm-card-bg)', color: 'var(--dm-urgency)', border:'none' }}>{rel}</span>
+            <span className={styles.relPill}>{rel}</span>
           </div>
           <div style={{ display:'flex', gap: 16, justifyContent:'center' }}>
             {ev.spotifyUrl && <a href={ev.spotifyUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#1DB954' }}>Spotify</a>}

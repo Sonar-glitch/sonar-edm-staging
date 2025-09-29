@@ -6,7 +6,7 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
-  background: var(--app-page-bg); /* Pure theme-aware background */
+  background: var(--app-page-bg); /* light gray in white theme, true black in black theme */
   min-height: 100vh;
   position: relative; /* For tooltip positioning */
 }
@@ -170,7 +170,7 @@
 
 /* Cards: theme-aware surfaces with proper contrast */
 .card {
-  background: var(--surface-bg);
+  background: var(--surface-bg); /* white: #fff; black: glass surface */
   border: 1px solid var(--surface-border);
   border-radius: 12px;
   padding: 20px;
@@ -232,6 +232,14 @@
   background: transparent; /* white theme requires no header fill */
   border: none;            /* remove header boundary in all themes by default */
   box-shadow: none;
+}
+
+/* Extra guard: any header row inside a card stays transparent in white theme */
+:global([data-theme='white']) .cardHeader,
+:global([data-theme='white']) .cardHeader * {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
 }
 
 .cardTitle {
@@ -444,6 +452,40 @@
 .cardContent > * {
   flex: 1;
   min-height: 0;
+}
+
+/* Theme-accurate EventCard surface */
+.eventCard {
+  background: var(--surface-bg);
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  color: var(--surface-text);
+}
+
+/* White theme: no blur, plain white card */
+:global([data-theme='white']) .eventCard {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Black theme keeps glassmorphism on event cards */
+:global([data-theme='black']) .eventCard {
+  background: var(--glass-surface, var(--surface-bg)) !important;
+  border: 1px solid var(--glass-border, var(--surface-border)) !important;
+  -webkit-backdrop-filter: saturate(120%) blur(14px) !important;
+  backdrop-filter: saturate(120%) blur(14px) !important;
+}
+
+/* Relative time pill in EventCard */
+.relPill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--chip-bg);
+  color: var(--dm-urgency);
+  border: 1px solid var(--surface-border);
 }
 
 /* Theme-aware section styling for better hierarchy */
