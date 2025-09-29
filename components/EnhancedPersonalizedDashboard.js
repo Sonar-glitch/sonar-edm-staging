@@ -1690,7 +1690,7 @@ export default function EnhancedPersonalizedDashboard() {
           </div>
           
           <div className={styles.rightHalf}>
-            <div className={styles.card}>
+            <div className={`${styles.card} ${styles.cardTransparent}`}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Seasonal Vibes</h2>
                 {getDataIndicator('seasonal')}
@@ -1733,7 +1733,7 @@ export default function EnhancedPersonalizedDashboard() {
         {/* ROW 2: SOUND CHARACTERISTICS (ENHANCED - NO RED SECTION) */}
         <div className={styles.row2}>
           <div className={styles.fullWidth}>
-            <div className={styles.card}>
+            <div className={`${styles.card} ${styles.cardTransparent}`}>
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Your Sound Characteristics</h2>
                 {getDataIndicator('soundstat')}
