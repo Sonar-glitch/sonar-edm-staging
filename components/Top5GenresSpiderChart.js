@@ -125,47 +125,6 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
     );
   };
 
-
-  // Custom label component for genre names with always-visible delta
-  const CustomLabel = ({ payload, x, y, textAnchor }) => {
-    if (!payload || !payload.value) {
-      return null;
-    }
-    const labelName = payload.value;
-    const deltaInfo = genreDeltas[labelName];
-    // Lookup current share value for this genre
-    const share = (chartData || []).find(it => it.genre === labelName)?.value;
-    return (
-      <g>
-        <text
-          x={x}
-          y={y}
-          textAnchor={textAnchor}
-          fontSize={12}
-          fill="var(--text-dark)"
-          fontWeight="600"
-        >
-          {labelName}
-          {Number.isFinite(share) && (
-            <tspan dx={6} fontSize={11} fill="var(--dm-interactive)" fontWeight="700">
-              {Math.round(share)}%
-            </tspan>
-          )}
-          {deltaInfo && (
-              <tspan
-                dx={8}
-                fontSize={11}
-                fill={deltaInfo.color}
-                fontWeight="700"
-              >
-                {deltaInfo.arrow} {deltaInfo.change}
-              </tspan>
-          )}
-        </text>
-      </g>
-    );
-  };
-
   if (loading) {
     return (
       <div className={styles.container}>
@@ -198,44 +157,69 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
     );
   }
 
+  const legendItems = Array.isArray(chartData) ? chartData : [];
+
   return (
     <div className={styles.container}>
-      <div className={styles.chartContainer}>
-        <ResponsiveContainer width="100%" height={300}>
-          <RadarChart
-            data={chartData}
-            margin={{ top: 80, right: 60, bottom: 60, left: 60 }}  // Increased top margin for delta above labels
-          >
-            <PolarGrid
-              stroke="rgba(0, 255, 255, 0.2)"
-            />
-            <PolarAngleAxis
-              dataKey="genre"
-              tick={<CustomLabel />}
-            />
-            <PolarRadiusAxis
-              domain={[0, 100]}
-              tickCount={6}
-              axisLine={false}
-              tick={{ fill: '#9CA3AF', fontSize: 10 }}
-              tickFormatter={(v) => `${v}%`}
-            />
-            <Radar
-              name="Genre Preference"
-              dataKey="value"
-              stroke="#FF00CC"
-              fill="rgba(255, 0, 204, 0.2)"
-              strokeWidth={2}
-              dot={{
-                fill: '#FF00CC',
-                strokeWidth: 2,
-                stroke: '#DADADA',
-                r: 4
-              }}
-            />
-            <Tooltip content={<CustomTooltip />} />
-          </RadarChart>
-        </ResponsiveContainer>
+      <div className={styles.chartRow}>
+        <div className={styles.chartWrapper}>
+          <ResponsiveContainer width="100%" height={260}>
+            <RadarChart
+              data={chartData}
+              margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
+            >
+              <PolarGrid
+                radialLines={false}
+                stroke="rgba(15, 23, 42, 0.08)"
+              />
+              <PolarAngleAxis
+                dataKey="genre"
+                tick={false}
+              />
+              <PolarRadiusAxis
+                domain={[0, 100]}
+                tickCount={5}
+                axisLine={false}
+                tick={false}
+              />
+              <Radar
+                name="Genre Preference"
+                dataKey="value"
+                stroke="#FF00CC"
+                fill="rgba(255, 0, 204, 0.16)"
+                strokeWidth={2}
+                dot={{
+                  fill: '#FF00CC',
+                  strokeWidth: 2,
+                  stroke: '#FFFFFF',
+                  r: 4
+                }}
+              />
+              <Tooltip content={<CustomTooltip />} />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <ul className={styles.legend}>
+          {legendItems.map((item, index) => {
+            const deltaInfo = genreDeltas[item.genre];
+            return (
+              <li key={item.genre} className={styles.legendItem}>
+                <span
+                  className={styles.bullet}
+                  style={{ background: index % 2 === 0 ? '#0284C7' : '#DB2777' }}
+                />
+                <span className={styles.legendLabel}>{item.genre}</span>
+                <span className={styles.legendValue}>{Math.round(item.value)}%</span>
+                {deltaInfo && (
+                  <span className={styles.legendDelta} style={{ color: deltaInfo.color }}>
+                    {deltaInfo.arrow} {deltaInfo.change}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </div>
   );

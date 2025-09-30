@@ -45,62 +45,29 @@
 .seasonCard {
   position: relative;
   --season-accent: #0284C7;
-  --season-accent-soft: rgba(2, 132, 199, 0.16);
-  --season-chip-bg: rgba(2, 132, 199, 0.12);
+  --season-chip-bg: rgba(2, 132, 199, 0.08);
   --season-chip-color: #0284C7;
-  border-radius: 20px;
-  padding: 22px;
-  min-height: 140px;
+  border-radius: 16px;
+  padding: 20px;
+  min-height: 132px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background: #FFFFFF !important;
-  border: 1px solid #E5E7EB !important;
-  box-shadow: 0 12px 30px rgba(17, 24, 39, 0.08) !important;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  background: #FFFFFF;
+  border: 1.5px solid var(--season-accent);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
   cursor: pointer;
-  overflow: hidden;
-}
-
-.seasonCard::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(135deg, var(--season-accent-soft) 0%, rgba(255, 255, 255, 0) 70%);
-  opacity: 1;
-}
-
-.seasonCard::after {
-  content: '';
-  position: absolute;
-  inset: 10px;
-  border-radius: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  pointer-events: none;
-}
-
-.seasonCard > * {
-  position: relative;
-  z-index: 1;
 }
 
 .seasonCard:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 20px 44px rgba(17, 24, 39, 0.14);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.12);
 }
 
 .currentSeason {
-  box-shadow: 0 18px 44px var(--season-accent-soft), 0 0 1px rgba(17, 24, 39, 0.05);
-  border-color: var(--season-accent-soft);
-}
-
-.currentSeason::before {
-  background: linear-gradient(135deg, var(--season-accent-soft) 0%, rgba(255, 255, 255, 0) 75%);
-}
-
-.currentSeason::after {
-  border-color: rgba(255, 255, 255, 0.75);
+  border-color: var(--season-accent);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.12);
 }
 
 .seasonContent {
@@ -130,9 +97,9 @@
 }
 
 .currentBadge {
-  background: var(--season-chip-bg);
-  border: 1px solid var(--season-accent-soft);
-  color: var(--season-chip-color);
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(229, 231, 235, 0.9);
+  color: var(--season-accent);
   padding: 3px 12px;
   border-radius: 999px;
   font-size: 0.7rem;
@@ -178,71 +145,36 @@
 }
 
 /* Seasonal accents */
+
 :root[data-theme='white'] .seasonCard[data-season="Spring"] {
   --season-accent: #22C55E;
-  --season-accent-soft: rgba(34, 197, 94, 0.16);
-  --season-chip-bg: rgba(34, 197, 94, 0.12);
+  --season-chip-bg: rgba(34, 197, 94, 0.08);
   --season-chip-color: #15803D;
 }
 
 :root[data-theme='white'] .seasonCard[data-season="Summer"] {
-  --season-accent: #DB2777;
-  --season-accent-soft: rgba(219, 39, 119, 0.18);
-  --season-chip-bg: rgba(219, 39, 119, 0.12);
-  --season-chip-color: #BE185D;
+  --season-accent: #F59E0B;
+  --season-chip-bg: rgba(245, 158, 11, 0.08);
+  --season-chip-color: #B45309;
 }
 
 :root[data-theme='white'] .seasonCard[data-season="Fall"] {
-  --season-accent: #F97316;
-  --season-accent-soft: rgba(249, 115, 22, 0.18);
-  --season-chip-bg: rgba(249, 115, 22, 0.12);
-  --season-chip-color: #C2410C;
+  --season-accent: #DB2777;
+  --season-chip-bg: rgba(219, 39, 119, 0.08);
+  --season-chip-color: #BE185D;
 }
 
 :root[data-theme='white'] .seasonCard[data-season="Winter"] {
   --season-accent: #3B82F6;
-  --season-accent-soft: rgba(59, 130, 246, 0.18);
-  --season-chip-bg: rgba(59, 130, 246, 0.12);
+  --season-chip-bg: rgba(59, 130, 246, 0.08);
   --season-chip-color: #1D4ED8;
 }
 
 :root[data-theme='black'] .seasonCard,
 :root[data-theme='dark'] .seasonCard {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0)) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.35) !important;
-}
-
-:root[data-theme='black'] .seasonCard[data-season="Spring"],
-:root[data-theme='dark'] .seasonCard[data-season="Spring"] {
-  --season-accent: rgba(34, 197, 94, 0.65);
-  --season-accent-soft: rgba(34, 197, 94, 0.28);
-  --season-chip-bg: rgba(34, 197, 94, 0.14);
-  --season-chip-color: rgba(240, 253, 244, 0.95);
-}
-
-:root[data-theme='black'] .seasonCard[data-season="Summer"],
-:root[data-theme='dark'] .seasonCard[data-season="Summer"] {
-  --season-accent: rgba(219, 39, 119, 0.65);
-  --season-accent-soft: rgba(219, 39, 119, 0.3);
-  --season-chip-bg: rgba(219, 39, 119, 0.18);
-  --season-chip-color: rgba(255, 241, 242, 0.95);
-}
-
-:root[data-theme='black'] .seasonCard[data-season="Fall"],
-:root[data-theme='dark'] .seasonCard[data-season="Fall"] {
-  --season-accent: rgba(249, 115, 22, 0.65);
-  --season-accent-soft: rgba(249, 115, 22, 0.3);
-  --season-chip-bg: rgba(249, 115, 22, 0.18);
-  --season-chip-color: rgba(255, 247, 237, 0.95);
-}
-
-:root[data-theme='black'] .seasonCard[data-season="Winter"],
-:root[data-theme='dark'] .seasonCard[data-season="Winter"] {
-  --season-accent: rgba(59, 130, 246, 0.65);
-  --season-accent-soft: rgba(59, 130, 246, 0.3);
-  --season-chip-bg: rgba(59, 130, 246, 0.18);
-  --season-chip-color: rgba(239, 246, 255, 0.95);
+  background: rgba(15, 23, 42, 0.35);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.45);
 }
 
 :root[data-theme='black'] .genreChip,
