@@ -12,7 +12,7 @@
 }
 
 /* 🎵 TIKO HEADER */
-.header {
+.logo {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -22,11 +22,9 @@
 }
 
 .headerContent {
-  display: flex;
   justify-content: space-between;
   align-items: center;
-  width: 100%;
-  max-width: 1200px;
+  color: var(--text-dim);
   margin: 0 auto 16px auto; /* center header content */
 }
 
@@ -36,7 +34,7 @@
   align-items: flex-start;
 }
 
-.logo {
+.logoTitle {
   font-size: 2.5rem;
   font-weight: 800;
   background: linear-gradient(135deg, #00CFFF 0%, #FF00CC 100%);
@@ -49,13 +47,7 @@
 
 .tagline {
   font-size: 0.9rem;
-  color: var(--text-dim);
   margin-top: 4px;
-}
-
-.profileSection {
-  display: flex;
-  align-items: center;
 }
 
 /* 🎵 NAVIGATION TABS */
@@ -131,14 +123,14 @@
 .dashboardGrid {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 28px;
 }
 
 /* ROW 1: TOP 5 GENRES (50%) + SEASONAL VIBES (50%) */
 .row1 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  gap: 24px;
   min-height: 300px;
 }
 
@@ -152,6 +144,7 @@
 .row2 {
   display: flex;
   flex-direction: column;
+  gap: 24px;
   min-height: 200px; /* Lower height as requested */
 }
 
@@ -159,6 +152,7 @@
 .row3 {
   display: flex;
   flex-direction: column;
+  gap: 24px;
   min-height: 400px;
 }
 
@@ -166,24 +160,26 @@
   width: 100%;
   display: flex;
   flex-direction: column;
+  gap: 18px;
 }
 
 /* Cards: theme-aware surfaces with proper contrast */
 .card {
   background: var(--surface-bg); /* white: #fff; black: glass surface */
   border: 1px solid var(--surface-border);
-  border-radius: 12px;
-  padding: 20px;
+  border-radius: 18px;
+  padding: 24px;
   height: 100%;
   display: flex;
   flex-direction: column;
   transition: box-shadow 0.2s ease, transform 0.2s ease;
   color: var(--surface-text);
+  box-shadow: 0 12px 28px rgba(17, 24, 39, 0.08) !important;
 }
 
 /* Remove transparency - we want proper white cards like the mock */
 
-.card:hover { transform: translateY(-2px); }
+.card:hover { transform: translateY(-3px); box-shadow: 0 18px 36px rgba(17, 24, 39, 0.12) !important; }
 
 /* Theme-aware global card styling */
 .container :global(.card),
@@ -191,7 +187,7 @@
 .container :global([class*="Card"]) {
   background: var(--surface-bg) !important;
   border: 1px solid var(--surface-border) !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06) !important;
+  box-shadow: 0 12px 28px rgba(17, 24, 39, 0.08) !important;
   color: var(--surface-text) !important;
 }
 
@@ -415,14 +411,14 @@
 }
 
 /* Vibe & City: vertical stack layout + slider thumb styling */
-.vibeStack { display: flex; flex-direction: column; gap: 12px; }
-.vibeRow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+.vibeStack { display: flex; flex-direction: column; gap: 16px; }
+.vibeRow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
 .vibeLabel { font-size: 0.95rem; font-weight: 700; color: var(--text-dark); }
 .vibeSlider { position: relative; width: 100%; }
 .vibeSlider input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 6px; outline: none; cursor: pointer; background: transparent; }
-.vibeSlider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-.vibeSlider input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-.vibeSlider input[type="range"]::-ms-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--surface-border); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.vibeSlider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, #0284C7, #DB2777); border: none; box-shadow: 0 4px 10px rgba(219, 39, 119, 0.28); }
+.vibeSlider input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, #0284C7, #DB2777); border: none; box-shadow: 0 4px 10px rgba(219, 39, 119, 0.28); }
+.vibeSlider input[type="range"]::-ms-thumb { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, #0284C7, #DB2777); border: none; box-shadow: 0 4px 10px rgba(219, 39, 119, 0.28); }
 
 
 /* RESPONSIVE DESIGN */
@@ -504,9 +500,9 @@
 .eventCard {
   background: var(--surface-bg);
   border: 1px solid var(--surface-border);
-  border-radius: 12px;
-  padding: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 10px 24px rgba(17, 24, 39, 0.08) !important;
   color: var(--surface-text);
 }
 

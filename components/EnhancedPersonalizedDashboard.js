@@ -24,7 +24,7 @@ const ScoreBreakdownPopover = dynamic(() => import('./ScoreBreakdownPopover'), {
 function FilterChip({ label, active, onClick }) {
   const activeStyle = active
     ? { background: 'linear-gradient(135deg, #0284C7, #DB2777)', color: '#fff', boxShadow: '0 3px 10px rgba(219,39,119,0.22)', border: 'none' }
-    : { border: '1px solid var(--surface-border)', color: 'var(--text-dark)', background: '#fff' };
+    : { border: '1px solid #E5E7EB', color: '#111111', background: '#F3F4F6' };
   return (
     <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap: 6, padding: '6px 10px', borderRadius: 999, fontSize: 14, fontWeight: 500, whiteSpace:'nowrap', cursor: 'pointer', ...activeStyle }}>{label}</button>
   );
@@ -1815,8 +1815,8 @@ export default function EnhancedPersonalizedDashboard() {
                         background: 'linear-gradient(135deg, #0284C7, #DB2777)',
                         border: '1px solid transparent',
                         color: '#fff',
-                        padding: '0 12px',
-                        height: 40,
+                        padding: '0 16px',
+                        height: 44,
                         borderRadius: 999,
                         cursor: 'pointer',
                         fontSize: '0.85rem',
@@ -1824,7 +1824,7 @@ export default function EnhancedPersonalizedDashboard() {
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
-                        boxShadow: '0 4px 10px rgba(17,24,39,0.08)'
+                        boxShadow: '0 8px 18px rgba(219,39,119,0.18)'
                       }}
                     >
                       ⟳ Refresh
@@ -1848,11 +1848,12 @@ export default function EnhancedPersonalizedDashboard() {
                 
                 
                 <div style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  margin: '0.5rem 0 0.75rem', padding: '12px 14px', borderRadius: 12,
-                  border: '1px solid var(--surface-border)', background: '#F9FAFB', boxShadow: 'none'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
+                  gap: 14,
+                  margin: '0.5rem 0 0.75rem', padding: '16px 18px', borderRadius: 18,
+                  border: '1px solid #E5E7EB', background: '#F9FAFB', boxShadow: '0 8px 18px rgba(15,23,42,0.05)'
                 }}>
-                  <div style={{ color: '#111111', fontSize: '1rem', fontWeight: 700 }}>
+                  <div style={{ color: '#111111', fontSize: '1rem', fontWeight: 700, minWidth: 220 }}>
                     See something exciting we’re missing?
                     <span style={{ fontWeight: 500, marginLeft: 6, color: '#4B5563' }}>Share a link and help the community.</span>
                   </div>

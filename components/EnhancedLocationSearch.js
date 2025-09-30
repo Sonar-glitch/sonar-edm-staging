@@ -273,9 +273,9 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
 
   const containerStyle = compact
     ? {
-        padding: '0 12px',
+        padding: '0 14px',
         marginBottom: 0,
-        height: 40,
+        height: 44,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -284,21 +284,21 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
         backdropFilter: 'none',
         borderRadius: 999,
         border: '1px solid #E5E7EB',
-        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.08)',
-        color: '#4B5563',
+        boxShadow: '0 10px 28px rgba(15, 23, 42, 0.08)',
+        color: '#111111',
         position: 'relative',
         width: '100%',
       }
     : {
-        padding: '0.75rem 1rem',
-        marginBottom: '1.25rem',
+        padding: '0.85rem 1.1rem',
+        marginBottom: '1.5rem',
         background: '#ffffff',
         WebkitBackdropFilter: 'none',
         backdropFilter: 'none',
-        borderRadius: '12px',
+        borderRadius: '16px',
         border: '1px solid #E5E7EB',
-        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.08)',
-        color: '#4B5563',
+        boxShadow: '0 12px 32px rgba(15, 23, 42, 0.08)',
+        color: '#111111',
         position: 'relative',
         width: '100%',
       };
@@ -307,8 +307,8 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
     <div style={containerStyle}>
       <div style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
         {/* Inner flex holds icon + input for perfect vertical alignment */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
-          <span aria-hidden style={{ color: '#4B5563', display: 'inline-flex', alignItems: 'center', lineHeight: 1 }}>📍</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+          <span aria-hidden style={{ color: '#0284C7', display: 'inline-flex', alignItems: 'center', lineHeight: 1, fontSize: 16 }}>📍</span>
           <input
             ref={inputRef}
             type="text"
@@ -321,14 +321,18 @@ export default function EnhancedLocationSearch({ selectedLocation, onLocationSel
             placeholder="Search for a city..."
             style={{
               width: '100%',
-              padding: compact ? '8px 10px' : '0.25rem 0',
-              height: compact ? 40 : undefined,
-              lineHeight: compact ? '20px' : undefined,
+              padding: compact ? '8px 0' : '0.35rem 0',
+              height: compact ? 44 : undefined,
+              lineHeight: compact ? '22px' : undefined,
               background: 'transparent',
               border: 'none',
               borderRadius: '999px',
-              color: 'var(--text-dark)',
-              fontSize: '0.95rem',
+              color: '#111111',
+              fontSize: '1rem',
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              textOverflow: 'ellipsis',
+              overflow: 'hidden',
               outline: 'none',
               backdropFilter: 'none',
               transition: 'color 0.15s ease',

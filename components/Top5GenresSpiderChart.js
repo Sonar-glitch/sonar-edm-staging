@@ -142,12 +142,12 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
           y={y}
           textAnchor={textAnchor}
           fontSize={12}
-          fill="#DADADA"
-          fontWeight="500"
+          fill="var(--text-dark)"
+          fontWeight="600"
         >
           {labelName}
           {Number.isFinite(share) && (
-            <tspan dx={6} fontSize={11} fill="#A7F3D0" fontWeight="600">
+            <tspan dx={6} fontSize={11} fill="var(--dm-interactive)" fontWeight="700">
               {Math.round(share)}%
             </tspan>
           )}
@@ -156,7 +156,7 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
                 dx={8}
                 fontSize={11}
                 fill={deltaInfo.color}
-                fontWeight="600"
+                fontWeight="700"
               >
                 {deltaInfo.arrow} {deltaInfo.change}
               </tspan>
