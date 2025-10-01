@@ -164,7 +164,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const eventIdStr = String(event?._id || '');
 
   const breakdown = [];
-  let score = 25; breakdown.push(['base', 25]); // Reduced from 35 to 25
+  // Restore baseline to 35 to avoid global score deflation that made matches look too low
+  let score = 35; breakdown.push(['base', 35]);
 
   // Music heuristics
   const musicHints = ['dj','music','concert','festival','electronic','house','techno','edm','dance','club','live','artist'];
@@ -1486,9 +1487,20 @@ export default async function handler(req, res) {
           userEvents.forEach(e => { const k = keyOf(e); if (!byId.has(k)) { filtered.push(e); byId.add(k); } });
         }
       } catch {}
-      // Apply vibe threshold only when a user sound profile exists
-      if (minVibe > 0 && userSound) {
-        filtered = filtered.filter(e => (e.vibeMatch || 0) >= minVibe);
+      // Apply threshold against what the UI shows for the match circle:
+      // Use vibeMatch when available; otherwise fall back to personalizedScore (or legacy matchScore).
+      // This keeps the filter consistent even when a user sound profile is missing.
+      if (minVibe > 0) {
+        filtered = filtered.filter(e => {
+          const shown = Number.isFinite(e?.vibeMatch)
+            ? e.vibeMatch
+            : (Number.isFinite(e?.personalizedScore)
+                ? e.personalizedScore
+                : (Number.isFinite(e?.matchScore)
+                    ? e.matchScore
+                    : computeFallbackScore(e, userPrefs)));
+          return (shown || 0) >= minVibe;
+        });
       }
       // Map legacy matchScore and sort
       filtered = filtered
