@@ -1580,7 +1580,7 @@ export default async function handler(req, res) {
         userProfile: buildUserProfile(filtered),
   userSoundProfile: userSound || null,
   edmFocusApplied,
-    vibeFilterApplied: Boolean(minVibe > 0 && userSound),
+  vibeFilterApplied: Boolean(minVibe > 0),
         timestamp: new Date().toISOString()
       });
     }
