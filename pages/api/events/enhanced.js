@@ -152,6 +152,8 @@ function classifyVenueType(ev) {
 
 // More detailed scorer used internally to expose reasoning and proper hard caps
 export function computeFallbackScoreDetailed(event, userPrefs = {}) {
+  // Unified scoring switch (Option A): one combined match score used for display and gating
+  const UNIFIED_SCORING = true;
   const name = ((event?.name || event?.title || '')).toLowerCase();
   const desc = (event?.description || '').toLowerCase();
   const full = `${name} ${desc}`;
@@ -162,6 +164,150 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   const artists = Array.isArray(event?.artists) ? event.artists : [];
   const provider = (event?.source || event?.provider || '').toLowerCase();
   const eventIdStr = String(event?._id || '');
+
+  // Early-return path: compute unified three-dimension score and return without adding
+  // non-sound extras (timing/venue/price) into the score. They will remain as labels.
+  if (UNIFIED_SCORING) {
+    const toLower = (s) => String(s || '').toLowerCase();
+    // 1) ARTIST dimension (0-100): recency-weighted listens via weightedArtists, with fuzzy match fallback
+    let artistPct = 0;
+    try {
+      const weighted = Array.isArray(userPrefs?.weightedArtists) ? userPrefs.weightedArtists : [];
+      const wMap = new Map();
+      weighted.forEach(a => {
+        const key = toLower(a?.name || a?.id || a);
+        if (key) wMap.set(key, Math.max(0, Math.min(1, Number(a?.weight || 0))));
+      });
+      const names = Array.isArray(artists) ? artists.map(a => (typeof a === 'object' ? (a?.name || a?.id || a) : a)).map(toLower) : [];
+      let sum = 0;
+      for (const n of names) {
+        if (wMap.has(n)) { sum += wMap.get(n); continue; }
+        // loose contains match as fallback (partial names)
+        for (const [k, w] of wMap.entries()) { if (n.includes(k) || k.includes(n)) { sum += w * 0.7; break; } }
+      }
+      // Light bonus for direct overlaps with topArtists when weights missing
+      if (sum < 0.1 && Array.isArray(userPrefs?.topArtists) && names.length) {
+        const tops = userPrefs.topArtists.map(a => toLower(typeof a === 'object' ? (a?.name || a?.id || a) : a));
+        const hits = names.filter(n => tops.some(t => t === n || n.includes(t) || t.includes(n))).length;
+        sum += Math.min(1, hits * 0.15);
+      }
+      // Similar-artist vector proximity (optional)
+      if (Array.isArray(userPrefs?.similarArtistVector) && names.length) {
+        const sMap = new Map();
+        userPrefs.similarArtistVector.forEach(x => { const k = toLower(x?.name || x?.id || ''); if (k) sMap.set(k, Math.max(0, Math.min(1, Number(x?.weight || 0)))); });
+        let simSum = 0;
+        for (const n of names) {
+          if (sMap.has(n)) simSum += sMap.get(n);
+          else { for (const [k,w] of sMap.entries()) { if (n === k || n.includes(k) || k.includes(n)) { simSum += w * 0.6; break; } } }
+        }
+        sum += Math.min(0.6, simSum * 0.5); // cap contribution
+      }
+      artistPct = Math.max(0, Math.min(100, Math.round(sum * 100)));
+    } catch { artistPct = 0; }
+
+    // 2) GENRE dimension (0-100): overlap of event normalized genres with user's preferred/derived genres,
+    // with recency boost for recentGenreUps
+    let genrePct = 0;
+    try {
+      const preferred = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(toLower) : [];
+      const derived = Array.isArray(userPrefs?.artistGenres) ? userPrefs.artistGenres.map(toLower) : [];
+      const recentUps = Array.isArray(userPrefs?.recentGenreUps) ? userPrefs.recentGenreUps.map(toLower) : [];
+      const uSet = new Set([...preferred, ...derived]);
+      const gLower = genres.map(toLower);
+      const matches = gLower.filter(g => uSet.has(g)).length;
+      const base = gLower.length ? (matches / gLower.length) * 100 : 0;
+      const recencyHits = gLower.filter(g => recentUps.includes(g)).length;
+      const recencyBoost = recencyHits > 0 ? Math.min(20, 8 + (recencyHits - 1) * 4) : 0; // 8..20 depending on overlap
+      genrePct = Math.max(0, Math.min(100, Math.round(base + recencyBoost)));
+    } catch { genrePct = 0; }
+
+    // 3) SOUND dimension (0-100): 3D audio vibe match (energy, danceability, valence)
+    let soundPct = 50;
+    try {
+      const usp = userPrefs?.audioProfile;
+      if (usp && (usp.energy!=null || usp.danceability!=null || usp.valence!=null)) {
+        soundPct = computeVibeMatch({
+          energy: clamp01(Number(usp.energy ?? 0.6)),
+          danceability: clamp01(Number(usp.danceability ?? 0.6)),
+          valence: clamp01(Number(usp.valence ?? 0.5))
+        }, deriveSoundProfile(event));
+      } else {
+        soundPct = 50; // neutral when no profile
+      }
+      // Placeholder hook: if audio profile was updated very recently, lightly uplift
+      // (recency applies to all 3 dimensions per product note). If a timestamp is provided, use it.
+      const updatedAt = userPrefs?.audioProfile?.updatedAt || userPrefs?.audioProfileUpdatedAt;
+      if (updatedAt) {
+        const days = Math.max(0, (Date.now() - new Date(updatedAt).getTime()) / (1000*60*60*24));
+        if (days <= 7) soundPct = Math.min(100, Math.round(soundPct * 1.06));
+        else if (days <= 30) soundPct = Math.min(100, Math.round(soundPct * 1.03));
+      }
+    } catch { soundPct = 50; }
+
+    // OR-priority + synergy combination
+    const dims = [artistPct, genrePct, soundPct].sort((a,b)=>b-a);
+    const top1 = dims[0] || 0;
+    const top2 = dims[1] || 0;
+    const top3 = dims[2] || 0;
+    let synergy = 0;
+    let mustWatch = false;
+    if (top3 >= 80) { synergy += 10; mustWatch = true; }
+    else if (top1 >= 90 && top2 >= 90) { synergy += 10; mustWatch = true; }
+    else {
+      // Smooth synergy from top-2 being strong
+      const s1 = Math.max(0, top1 - 70) * 0.3; // up to 9
+      const s2 = Math.max(0, top2 - 70) * 0.2; // up to 6
+      synergy += Math.round(s1 + s2);
+    }
+    let combined = Math.round(top1 + synergy);
+    // Saved/interested events get a real boost
+    let savedBoost = 0;
+    try {
+      const savedIds = Array.isArray(userPrefs?.savedEventIds) ? userPrefs.savedEventIds.map(String) : [];
+      if (eventIdStr && savedIds.includes(eventIdStr)) { savedBoost = 15; }
+    } catch {}
+    // User-submitted events (provider/source: 'user') get a small boost as well
+    let userSubmissionBoost = 0;
+    try {
+      const providerLower = toLower(event?.source || event?.provider || '');
+      if (providerLower === 'user') userSubmissionBoost = 8;
+    } catch {}
+    combined = Math.max(0, Math.min(100, combined + savedBoost + userSubmissionBoost));
+
+    const vType = classifyVenueType(event);
+    const classificationReasons = [];
+    if (Array.isArray(genres) && genres.length) classificationReasons.push('has-genres');
+    if (Array.isArray(artists) && artists.length) classificationReasons.push('has-artists');
+    if (vType?.type) classificationReasons.push(`venue:${vType.type}`);
+
+    const breakdown = [
+      ['max-dimension', top1],
+      ['synergy', synergy],
+      ...(savedBoost ? [['saved-event', savedBoost]] : []),
+      ...(userSubmissionBoost ? [['user-submission', userSubmissionBoost]] : [])
+    ];
+    const breakdownSum = breakdown.reduce((s,[,v])=>s+v,0);
+
+    return {
+      score: combined,
+      rawScore: combined,
+      breakdown,
+      breakdownSum,
+      hardCap: 100,
+      classification: {
+        provider: (event?.source || event?.provider || null),
+        genres: Array.isArray(event?.genres) ? event.genres : [],
+        normalizedGenres: Array.isArray(genres) ? genres : [],
+        displayGenres: (Array.isArray(genres) && genres.length)
+          ? genres
+          : (Array.isArray(event?.genres) ? event.genres : []),
+        reasons: classificationReasons,
+        venueType: vType?.type || 'unknown',
+        venueTypeConfidence: vType?.confidence || 0.0,
+        dimensions: { artist: artistPct, genre: genrePct, sound: soundPct, mustWatch }
+      }
+    };
+  }
 
   const breakdown = [];
   // Restore baseline to 35 to avoid global score deflation that made matches look too low
@@ -372,15 +518,7 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     hardCap = Math.min(hardCap, 57); breakdown.push(['safety-cap-non-edm', 57]);
   }
 
-  // Timing
-  const now = new Date();
-  const dt = event?.date ? new Date(event.date) : (event?.startUtc ? new Date(event.startUtc) : null);
-  if (dt && !isNaN(dt)) {
-    const days = Math.ceil((dt - now) / (1000*60*60*24));
-    if (days >= 0 && days <= 7) { score += 7; breakdown.push(['timing-0-7d', 7]); }
-    else if (days <= 30) { score += 4; breakdown.push(['timing-8-30d', 4]); }
-    else { score += 2; breakdown.push(['timing-30d+', 2]); }
-  }
+  // Timing (no longer contributes to match score in unified mode) — retained below only when UNIFIED_SCORING is false
 
   // Preferences influence (lightweight)
   if (preferredGenres.length > 0 && genres.length > 0) {
@@ -468,23 +606,8 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
     if (!hasSimProxy && orApplied.val > 0) { score += orApplied.val; breakdown.push([orApplied.key, orApplied.val]); }
   } catch {}
 
-  // Venue-type classification & user venue preferences
+  // Venue-type preferences now treated as labels (non-sound), not contributing to score in unified mode
   const vType = classifyVenueType(event);
-  try {
-    const weights = userPrefs?.venueTypeWeights && typeof userPrefs.venueTypeWeights === 'object' ? userPrefs.venueTypeWeights : null;
-    const preferredTypes = Array.isArray(userPrefs?.preferredVenueTypes) ? userPrefs.preferredVenueTypes : [];
-    if (weights && vType.type && vType.type !== 'unknown') {
-      const w = Number(weights[vType.type]);
-      if (!isNaN(w) && w !== 0) {
-        const v = Math.round(10 * vType.confidence * w);
-        score += v; breakdown.push([w > 0 ? 'venue-bonus' : 'venue-penalty', v]);
-        if (w < -0.5) { const cap = 65; breakdown.push(['cap-venue-mismatch', cap]); hardCap = Math.min(hardCap, cap); }
-      }
-    } else if (preferredTypes.length && vType.type && preferredTypes.includes(vType.type)) {
-      const v = Math.round(6 * vType.confidence);
-      score += v; breakdown.push(['venue-bonus', v]);
-    }
-  } catch {}
 
   // Saved event boost
   try {
@@ -1487,18 +1610,14 @@ export default async function handler(req, res) {
           userEvents.forEach(e => { const k = keyOf(e); if (!byId.has(k)) { filtered.push(e); byId.add(k); } });
         }
       } catch {}
-      // Apply threshold against what the UI shows for the match circle:
-      // Use vibeMatch when available; otherwise fall back to personalizedScore (or legacy matchScore).
-      // This keeps the filter consistent even when a user sound profile is missing.
+      // Unified threshold against the same combined score used for display
       if (minVibe > 0) {
         filtered = filtered.filter(e => {
-          const shown = Number.isFinite(e?.vibeMatch)
-            ? e.vibeMatch
-            : (Number.isFinite(e?.personalizedScore)
-                ? e.personalizedScore
-                : (Number.isFinite(e?.matchScore)
-                    ? e.matchScore
-                    : computeFallbackScore(e, userPrefs)));
+          const shown = Number.isFinite(e?.personalizedScore)
+            ? e.personalizedScore
+            : (Number.isFinite(e?.matchScore)
+                ? e.matchScore
+                : computeFallbackScore(e, userPrefs));
           return (shown || 0) >= minVibe;
         });
       }
