@@ -1,5 +1,5 @@
 // /c/sonar/users/sonar-edm-user/components/Navigation.js
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useSession, signOut } from 'next-auth/react';
@@ -8,20 +8,6 @@ import Image from 'next/image';
 const Navigation = () => {
   const router = useRouter();
   const { data: session } = useSession();
-  const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => {
-    let active = true;
-    async function check() {
-      try {
-        const r = await fetch('/api/admin/status');
-        const d = await r.json();
-        if (!active) return;
-        setIsAdmin(!!d.isAdmin);
-      } catch { setIsAdmin(false); }
-    }
-    if (session) check(); else setIsAdmin(false);
-    return () => { active = false; };
-  }, [session]);
   
   // Determine active route
   const isActive = (path) => {
@@ -36,9 +22,6 @@ const Navigation = () => {
         <Link href="/dashboard" className={isActive('/dashboard')}>Dashboard</Link>
         <Link href="/users/music-taste" className={isActive('/users/music-taste')}>Music Taste</Link>
         <Link href="/events" className={isActive('/events')}>Events</Link>
-        {isAdmin && (
-          <Link href="/admin/submissions" className={isActive('/admin/submissions')}>Admin</Link>
-        )}
         
         {session ? (
           <div className="ml-4 relative group">

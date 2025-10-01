@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import styles from '@/styles/EnhancedEventCard.module.css';
 import MatchPercentage from './MatchPercentage';
 import { FaCalendarAlt, FaMapMarkerAlt, FaMusic } from 'react-icons/fa';
-import ScoreBreakdownPopover from './ScoreBreakdownPopover';
 
 // Helper function to format price safely (supports number | string | {min,max,currency})
 const formatPrice = (price) => {
@@ -40,15 +39,12 @@ const formatPrice = (price) => {
 };
 
 export default function EnhancedEventCard({ event }) {
-  const [showFullLineup, setShowFullLineup] = useState(false);
   // Use provided scores, normalize to 0-100 if given in 0-1 range, clamp, and round to 1-decimal
-  // Unified score display: always use combined personalizedScore (or legacy matchScore)
   const base = Number.isFinite(event?.personalizedScore)
     ? event.personalizedScore
     : (Number.isFinite(event?.matchScore) ? event.matchScore : 0);
   const normalized = base <= 1 && base >= 0 ? base * 100 : base; // handle 0-1 inputs
   const effectiveMatch = Number(Math.max(0, Math.min(100, Math.round(normalized * 10) / 10)));
-  const matchLabel = 'Match Score';
   // Format date to display as "Thu, May 1"
   const formatDate = (dateString) => {
     if (!dateString) return '';
@@ -81,20 +77,20 @@ export default function EnhancedEventCard({ event }) {
     return event.venueType || 'Venue';
   };
 
-  // Format artists with match percentages and headliner flag
+  // Format artists with match percentages
   const formatArtists = () => {
     if (!event.artists || !Array.isArray(event.artists) || event.artists.length === 0) {
       // If no artists array, try to extract from name or use default
-      return [{ name: (event.name || '').split(' - ')[0] || 'TBA', matchScore: Math.round((effectiveMatch || 0) * 0.9), headliner: true }];
+      return [{ name: (event.name || '').split(' - ')[0] || 'TBA', matchScore: Math.round((effectiveMatch || 0) * 0.9) }];
     }
-    // Map all artists with match scores
-    return event.artists.map(artist => {
+    
+    // Return up to 3 artists with match scores
+    return event.artists.slice(0, 3).map(artist => {
       const name = typeof artist === 'string' ? artist : (artist?.name || 'Artist');
       const aScore = typeof artist === 'object' && Number.isFinite(artist.matchScore)
         ? Math.round(artist.matchScore)
         : Math.round((effectiveMatch || 0) * 0.9);
-      const headliner = !!(artist && typeof artist === 'object' && artist.headliner);
-      return { name, matchScore: aScore, headliner };
+      return { name, matchScore: aScore };
     });
   };
 
@@ -106,7 +102,6 @@ export default function EnhancedEventCard({ event }) {
   
   // Get artists
   const artists = formatArtists();
-  const visibleArtists = showFullLineup ? artists : artists.slice(0, 3);
   
   // Get primary genre
   const primaryGenre = Array.isArray(event.genres) && event.genres.length > 0 
@@ -128,61 +123,23 @@ export default function EnhancedEventCard({ event }) {
         </p>
       </div>
       
-      {/* Artists (Lineup) section */}
+      {/* Artists section */}
       <div className={styles.artistsSection}>
         <p className={styles.featuring}>Featuring:</p>
-        {visibleArtists.map((artist, index) => (
-          <div key={`${artist.name}-${index}`} className={styles.artist}>
-            <span className={artist.headliner ? styles.artistNameHeadliner : styles.artistName}>
-              {artist.name}
-              {artist.headliner && <span className={styles.headlinerBadge}>Headliner</span>}
-            </span>
+        {artists.map((artist, index) => (
+          <div key={index} className={styles.artist}>
+            <span className={styles.artistName}>{artist.name}</span>
             <span className={styles.artistMatch}>{artist.matchScore}%</span>
           </div>
         ))}
-        {artists.length > 3 && (
-          <button
-            className={styles.expandButton}
-            onClick={() => setShowFullLineup(v => !v)}
-            aria-expanded={showFullLineup}
-          >
-            {showFullLineup ? 'Hide lineup' : `+${artists.length - 3} more`}
+        
+        {/* View more artists link if needed */}
+        {event.artists && event.artists.length > 3 && (
+          <button className={styles.viewMore}>
+            +{event.artists.length - 3} more
           </button>
         )}
       </div>
-
-      {/* Similar Artists section (separate from lineup) */}
-      {(() => {
-        try {
-          const rec = event.musicApiData?.recommendations?.similarArtists;
-          if (Array.isArray(rec) && rec.length) {
-            // Filter out any that are already in lineup, and show up to 3
-            const lineupNames = new Set(artists.map(a => (a.name || '').toLowerCase()));
-            const sims = rec
-              .map(r => (typeof r === 'string' ? { name: r } : r))
-              .filter(r => r && r.name && !lineupNames.has(String(r.name).toLowerCase()))
-              .slice(0, 3)
-              .map(r => ({
-                name: r.name,
-                match: Number.isFinite(r.matchScore) ? Math.round(r.matchScore) : (Number.isFinite(r.correlationScore) ? Math.round(r.correlationScore) : Math.round(effectiveMatch * 0.8))
-              }));
-            if (sims.length) {
-              return (
-                <div className={styles.similarSection}>
-                  <p className={styles.sectionLabel}>Similar to</p>
-                  {sims.map((s, idx) => (
-                    <div key={`${s.name}-${idx}`} className={styles.similarItem}>
-                      <span className={styles.similarName}>{s.name}</span>
-                      <span className={styles.similarMatch}>{s.match}%</span>
-                    </div>
-                  ))}
-                </div>
-              );
-            }
-          }
-        } catch {}
-        return null;
-      })()}
       
       {/* Event details */}
       <div className={styles.details}>
@@ -212,17 +169,10 @@ export default function EnhancedEventCard({ event }) {
         )}
       </div>
       
-      {/* Bottom section with details button, score breakdown popover, and match percentage */}
+      {/* Bottom section with details button and match percentage */}
       <div className={styles.bottomSection}>
   <button className={styles.detailsButton}>Details</button>
-        <div className={styles.breakdownWrapper}>
-          <ScoreBreakdownPopover 
-            score={Number.isFinite(event?.personalizedScore) ? event.personalizedScore : (Number.isFinite(event?.matchScore)? event.matchScore : undefined)}
-            hardCap={event?.hardCap}
-            breakdown={Array.isArray(event?.scoreBreakdown) ? event.scoreBreakdown : []}
-          />
-        </div>
-        <div className={styles.matchPercentage} title={matchLabel}>
+        <div className={styles.matchPercentage}>
           <MatchPercentage percentage={effectiveMatch} />
         </div>
       </div>

@@ -2,8 +2,7 @@
 // ADDS: Custom themed tooltips, weekly delta indicators, comprehensive data source info
 // REMOVES: Redundant red section as requested
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import styles from '../styles/EnhancedPersonalizedDashboard.module.css';
@@ -17,521 +16,6 @@ const EnhancedLocationSearch = dynamic(() => import('./EnhancedLocationSearch'),
 const TasteCollectionProgress = dynamic(() => import('./TasteCollectionProgress'), { ssr: false });
 const ConfidenceIndicator = dynamic(() => import('./ConfidenceIndicator'), { ssr: false });
 const UserProfileButton = dynamic(() => import('./UserProfileButton'), { ssr: false });
-const UserEventSuggestForm = dynamic(() => import('./UserEventSuggestForm'), { ssr: false });
-const ScoreBreakdownPopover = dynamic(() => import('./ScoreBreakdownPopover'), { ssr: false });
-
-// Mobile dashboard components
-function FilterChip({ label, active, onClick }) {
-  const activeStyle = active
-    ? { background: 'linear-gradient(135deg, #0284C7, #DB2777)', color: '#fff', boxShadow: '0 3px 10px rgba(219,39,119,0.22)', border: 'none' }
-    : { border: '1px solid #E5E7EB', color: '#111111', background: '#F3F4F6' };
-  return (
-    <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap: 6, padding: '6px 10px', borderRadius: 999, fontSize: 14, fontWeight: 500, whiteSpace:'nowrap', cursor: 'pointer', ...activeStyle }}>{label}</button>
-  );
-}
-
-function Section({ title, children, defaultOpen = false }) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div style={{ marginBottom: 20 }}>
-      <div
-        onClick={() => setOpen(!open)}
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginBottom: 8, cursor: 'pointer', padding: '8px 10px', borderRadius: 10,
-          background: 'linear-gradient(90deg, #0284C722, #DB277722)'
-        }}
-      >
-        <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--surface-text)', margin: 0 }}>{title}</h2>
-        <motion.span
-          aria-hidden
-          style={{ fontSize: 12, color: 'var(--dm-text-secondary)', display: 'inline-block' }}
-          animate={{ rotate: open ? 180 : 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          ▼
-        </motion.span>
-      </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            style={{ overflow: 'hidden' }}
-          >
-            <div style={{ display: 'grid', gap: 12 }}>{children}</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function MatchCircle({ value, breakdown, hardCap }) {
-  const size = 80; const stroke = 7; const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
-  const pct = Math.max(0, Math.min(100, Number(value) || 0));
-  const dash = (pct / 100) * c;
-  return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: size, height: size }}>
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ filter: 'drop-shadow(0 0 6px #FF00CC55)' }}>
-          <circle cx={size/2} cy={size/2} r={r} stroke='var(--dm-card-border)' strokeWidth={stroke} fill='none' />
-          <circle cx={size/2} cy={size/2} r={r} stroke='var(--dm-cta)' strokeWidth={stroke} strokeLinecap='round' strokeDasharray={`${dash} ${c-dash}`} transform={`rotate(-90 ${size/2} ${size/2})`} fill='none' />
-        </svg>
-        <span style={{ position:'absolute', fontSize: 14, fontWeight: 800, color: 'var(--surface-text)' }}>{Math.round(pct)}%</span>
-      </div>
-      <ScoreBreakdownPopover 
-        score={value} 
-        hardCap={hardCap}
-        breakdown={breakdown}
-      />
-    </div>
-  );
-}
-
-function GenreLabel({ text }) {
-  return <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--dm-genre)' }}>{text}</span>;
-}
-
-function formatPrice(priceRange) {
-  if (!priceRange) return 'Price TBA';
-  if (typeof priceRange === 'string') return priceRange;
-  const { min, max, currency = 'USD' } = priceRange;
-  if (min === 0 && max === 0) return 'Free';
-  if (min === max) return `$${min}`;
-  if (Number.isFinite(min) && Number.isFinite(max)) return `$${min} - $${max}`;
-  return 'Price TBA';
-}
-
-// Helper: robust local event start datetime from mixed fields
-function getEventStartLocal(ev) {
-  try {
-    // Prefer explicit local, then UTC, then compose from date+startTime
-    if (ev?.startLocal) {
-      const d = new Date(ev.startLocal); if (!isNaN(d)) return d;
-    }
-    if (ev?.startUtc) {
-      const d = new Date(ev.startUtc); if (!isNaN(d)) return d;
-    }
-    if (ev?.date && ev?.startTime) {
-      // Compose local datetime from ISO date and time string HH:MM[:SS]
-      const t = String(ev.startTime).trim();
-      const [hh='00', mm='00', ss='00'] = t.split(':');
-      const d = new Date(ev.date);
-      if (!isNaN(d)) {
-        d.setHours(Number(hh)||0, Number(mm)||0, Number(ss)||0, 0);
-        return d;
-      }
-    }
-    if (ev?.date) { const d = new Date(ev.date); if (!isNaN(d)) return d; }
-  } catch {}
-  return null;
-}
-
-function toLocalParts(ev) {
-  const dt = getEventStartLocal(ev);
-  if (!dt || isNaN(dt)) return { dateStr: 'Date TBD', timeStr: '', dt: null };
-  const dateStr = dt.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' });
-  const timeStr = dt.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', hour12:true });
-  return { dateStr, timeStr, dt };
-}
-
-// Human friendly relative label with hours/minutes within 24h
-function relativeTimeLabel(dt) {
-  if (!dt) return '';
-  const now = new Date();
-  const ms = dt.getTime() - now.getTime();
-  const past = ms < 0;
-  const absMs = Math.abs(ms);
-  const minutes = Math.round(absMs / 60000);
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-
-  const startOfToday = new Date(now); startOfToday.setHours(0,0,0,0);
-  const endOfToday = new Date(now); endOfToday.setHours(23,59,59,999);
-  const startOfTomorrow = new Date(startOfToday); startOfTomorrow.setDate(startOfToday.getDate()+1);
-  const endOfTomorrow = new Date(endOfToday); endOfTomorrow.setDate(endOfToday.getDate()+1);
-
-  if (!past && dt <= endOfToday) {
-    if (hours === 0) return `in ${mins}m`;
-    return `in ${hours}h${mins?` ${mins}m`:''}`;
-  }
-  if (!past && dt > endOfToday && dt <= endOfTomorrow) return 'Tomorrow';
-  if (past && dt >= startOfToday && dt <= endOfToday) return 'Started';
-  if (past && dt < startOfToday) return 'Past';
-  // Fallback for future dates > 1 day
-  const days = Math.ceil(ms / 86400000);
-  return days === 1 ? 'in 1 day' : `in ${days} days`;
-}
-
-function EventCard({ ev, interested, onToggleInterest }) {
-  const { dateStr, timeStr, dt } = toLocalParts(ev);
-  const rel = relativeTimeLabel(dt);
-  const price = formatPrice(ev.priceRange);
-  const title = ev.name || ev.title || 'Untitled Event';
-  const venueName = typeof ev.venue === 'object' ? (ev.venue?.name || ev.venue?.title || ev.venue?.venue || 'Venue TBD') : (ev.venue || 'Venue TBD');
-  const baseMatch = Number.isFinite(ev.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev.matchScore) ? ev.matchScore : 0);
-  const match = Number.isFinite(ev.displayScore) ? ev.displayScore : baseMatch;
-  const breakdown = ev.personalizedScoreBreakdown || ev.scoreBreakdown || [];
-  const hardCap = ev.hardCap;
-  const genres = Array.isArray(ev.normalizedGenres) && ev.normalizedGenres.length ? ev.normalizedGenres.slice(0,2).map(g => String(g).replace(/\b\w/g, c=>c.toUpperCase())) : (Array.isArray(ev.genres) ? ev.genres.slice(0,2) : []);
-  const [showFullLineup, setShowFullLineup] = useState(false);
-
-  // Build lineup with match% and headliner flag
-  const effective = Number.isFinite(ev.vibeMatch) ? (ev.vibeMatch <= 1 && ev.vibeMatch >= 0 ? ev.vibeMatch * 100 : ev.vibeMatch) : match;
-  const lineup = (() => {
-    if (!Array.isArray(ev.artists) || ev.artists.length === 0) {
-      return [{ name: (ev.name || '').split(' - ')[0] || 'TBA', matchScore: Math.round((effective || 0) * 0.9), headliner: true }];
-    }
-    return ev.artists.map(a => {
-      const name = typeof a === 'string' ? a : (a?.name || 'Artist');
-      const aScore = (a && typeof a === 'object' && Number.isFinite(a.matchScore)) ? Math.round(a.matchScore) : Math.round((effective || 0) * 0.9);
-      const headliner = !!(a && typeof a === 'object' && a.headliner);
-      return { name, matchScore: aScore, headliner };
-    });
-  })();
-  const visibleLineup = showFullLineup ? lineup : lineup.slice(0,3);
-
-  // Similar artists from recommendations; always keep separate from lineup
-  const similarArtists = (() => {
-    try {
-      const rec = ev.musicApiData?.recommendations?.similarArtists;
-      if (Array.isArray(rec) && rec.length) {
-        const lineupNames = new Set(lineup.map(a => (a.name || '').toLowerCase()));
-        return rec
-          .map(r => (typeof r === 'string' ? { name: r } : r))
-          .filter(r => r && r.name && !lineupNames.has(String(r.name).toLowerCase()))
-          .slice(0, 3)
-          .map(r => ({
-            name: r.name,
-            match: Number.isFinite(r.matchScore) ? Math.round(r.matchScore) : (Number.isFinite(r.correlationScore) ? Math.round(r.correlationScore) : Math.round((effective || 0) * 0.8))
-          }));
-      }
-    } catch {}
-    return [];
-  })();
-
-  // Choose the best outbound link (prefer get-in/direct tickets/RA/venue, avoid edmtrain)
-  const sanitizeOutboundUrl = (u) => {
-    try {
-      if (!u) return u;
-      const url = new URL(u);
-      if ((url.hostname||'').toLowerCase().includes('edmtrain.com')) {
-        url.search = '';
-        return url.toString();
-      }
-      return url.toString();
-    } catch { return u; }
-  };
-
-  const pickBestLink = (evt) => {
-    const cands = [evt?.url, evt?.ticketUrl, evt?.tickets?.ticketUrl, evt?.tickets?.url, evt?.tickets?.purchaseUrl, evt?.tickets?.buyLink, evt?.sourceUrl, evt?.providerLink, evt?.eventUrl, evt?.purchaseUrl, evt?.bookingUrl, evt?.registrationUrl, evt?.listingUrl, ...(Array.isArray(evt?.urls)?evt.urls:[])]
-      .filter(u => typeof u === 'string' && u.trim() && u !== '#');
-    const score = (u) => {
-      const s = String(u).toLowerCase();
-      if (/\bget-in\.com\b/.test(s)) return 100;
-      if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|see\.tickets|showclix|frontgatetickets|universe\.com|nightout\.com|prekindle\.com|ticketfairy\.com|showpass\.com|posh\.vip|posh\.events|etix\.com|moshtix\.com|ticketleap\.com|bigstub\.com|ticketbud\.com)\b/.test(s)) return 90;
-      if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
-      if (/edmtrain\.com/.test(s)) return 0;
-      if (/(club|venue|tickets?|boxoffice|buy|purchase)/.test(s) && !/edmtrain\.com/.test(s)) return 70;
-      if (/facebook\.com\/events|instagram\.com|linktr\.ee/.test(s)) return 40;
-      return 50;
-    };
-    let best = null, bestSc = -1;
-    for (const u of cands) { const sc = score(u); if (sc > bestSc) { best = u; bestSc = sc; } }
-    return best ? sanitizeOutboundUrl(best) : null;
-  };
-  const ticketUrl = pickBestLink(ev) || '#';
-  const hasArtists = Array.isArray(ev.artists) && ev.artists.length > 0;
-
-  return (
-    <div className={styles.eventCard}>
-      <div style={{ display:'grid', gridTemplateColumns:'1fr auto 140px', columnGap: 12, alignItems:'start' }}>
-        {/* Left */}
-        <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems: 'flex-start' }}>
-          <h3 style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.1, color: 'var(--surface-text)', margin: 0 }}>{title}</h3>
-          <div style={{ display:'flex', gap: 8, flexWrap:'wrap', width:'100%', justifyContent:'flex-start' }}>
-            {genres.map(g => <GenreLabel key={g} text={g} />)}
-          </div>
-          {hasArtists && (
-            <div style={{ display:'flex', flexDirection:'column', gap: 6, width: '100%' }}>
-              <div style={{ display:'flex', gap: 8, flexWrap:'wrap', alignItems:'center' }}>
-                <span style={{ fontSize: 14, color: 'var(--dm-text-secondary)' }}>Featuring</span>
-                {visibleLineup.map(a => (
-                  <span key={a.name} style={{ fontSize: 14, fontWeight: a.headliner ? 800 : 600, color: a.headliner ? 'var(--dm-genre)' : 'var(--dm-interactive)' }}>
-                    {a.name}{a.headliner ? ' • Headliner' : ''} <span style={{ color:'var(--dm-interactive)' }}>{a.matchScore}%</span>
-                  </span>
-                ))}
-              </div>
-              {lineup.length > 3 && (
-                <button onClick={() => setShowFullLineup(v => !v)} style={{ background:'none', border:'none', color:'var(--dm-interactive)', fontSize:13, cursor:'pointer', padding:0, textAlign:'left', width:'fit-content' }}>
-                  {showFullLineup ? 'Hide lineup' : `+${lineup.length - 3} more`}
-                </button>
-              )}
-            </div>
-          )}
-          <span style={{ fontSize: 15, fontWeight: 700, color: price === 'Free' ? 'var(--dm-interactive)' : 'var(--dm-text-secondary)' }}>{price}</span>
-
-          {/* Similar to section */}
-          {similarArtists.length > 0 && (
-            <div style={{ display:'flex', flexDirection:'column', gap: 4, marginTop: 6, width:'100%' }}>
-              <span style={{ fontSize: 14, color: 'var(--dm-text-secondary)' }}>Similar to</span>
-              {similarArtists.map(s => (
-                <div key={s.name} style={{ display:'flex', justifyContent:'space-between' }}>
-                  <span style={{ fontSize: 14, color: 'var(--surface-text)' }}>{s.name}</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--dm-interactive)' }}>{s.match}%</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Center */}
-        <div style={{ display:'flex', flexDirection:'column', gap: 8, alignItems:'center', justifyContent:'flex-start' }}>
-          <div style={{ display:'flex', alignItems:'center', gap: 8 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--surface-text)' }}>{dateStr} · {timeStr} · {venueName}</div>
-            <span className={styles.relPill}>{rel}</span>
-          </div>
-          <div style={{ display:'flex', gap: 16, justifyContent:'center' }}>
-            {ev.spotifyUrl && <a href={ev.spotifyUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#1DB954' }}>Spotify</a>}
-            {ev.soundcloudUrl && <a href={ev.soundcloudUrl} target='_blank' rel='noreferrer' style={{ fontSize: 14, fontWeight: 600, color: '#FF7700' }}>SoundCloud</a>}
-          </div>
-        </div>
-
-        {/* Right */}
-        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap: 8, justifyContent:'flex-start' }}>
-          <MatchCircle value={match} breakdown={breakdown} hardCap={hardCap} />
-          <div style={{ display:'flex', gap: 8, justifyContent:'flex-end' }}>
-            <button
-              onClick={onToggleInterest}
-              style={{
-                height: 28, padding: '0 10px', borderRadius: 8, fontSize: 14, fontWeight: 700,
-                display:'flex', alignItems:'center', gap: 6, cursor: 'pointer',
-                background: interested ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
-                color: interested ? '#fff' : 'var(--surface-text)', border: interested ? 'none' : '1px solid var(--surface-border)'
-              }}
-            >
-              <span style={{ marginRight: 4 }}>{interested ? '★' : '☆'}</span> Interested
-            </button>
-            <a
-              href={ticketUrl}
-              target="_blank"
-              rel="noreferrer"
-              style={{ height: 28, padding: '0 12px', borderRadius: 8, fontSize: 14, fontWeight: 800, display:'flex', alignItems:'center', background:'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))', color:'#fff' }}
-            >
-              Tickets
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function MobileEventSections({ userProfile, location, vibeMatch, filters, refreshTick = 0, onDataSourceUpdate, onLocationResolved, onDebugUpdate }) {
-  const [events, setEvents] = useState([]);
-  const [savedIds, setSavedIds] = useState(new Set());
-
-  // Load saved favourites for interest state
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await fetch('/api/user/profile');
-        if (r.ok) { const j = await r.json(); if (Array.isArray(j?.savedEventIds)) setSavedIds(new Set(j.savedEventIds.map(String))); }
-      } catch {}
-    })();
-  }, []);
-
-  // Fetch events (avoid unstable callback dependencies to prevent loops)
-  useEffect(() => {
-    if (!location) return;
-    (async () => {
-      const qs = new URLSearchParams({
-        lat: String(location.lat || location.latitude || 43.6532),
-        lon: String(location.lon || location.longitude || -79.3832),
-        city: location.city || 'Toronto',
-        radius: '50',
-        // edmOnly=false turns off EDM gating by sending edmFocus=false
-        edmFocus: filters.edmOnly ? 'true' : 'false',
-        enhance: 'false',
-        background: 'true',
-        vibeMatch: String(Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0))
-      });
-      const url = `/api/events/enhanced?${qs.toString()}`;
-      try {
-        const r = await fetch(url);
-        if (r.ok) {
-          const j = await r.json();
-          const arr = Array.isArray(j.events) ? j.events : [];
-          setEvents(arr);
-          if (typeof onDataSourceUpdate === 'function') onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: Array.isArray(j.events) ? j.events.length : 0, location: location?.city || 'Unknown', vibeMatchFilter: Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0) });
-          if (typeof onLocationResolved === 'function') onLocationResolved(location);
-          if (typeof onDebugUpdate === 'function') onDebugUpdate(j);
-
-          // Fallback: if EDM-only returned nothing, immediately try without EDM gating once
-          if (filters.edmOnly && (!arr || arr.length === 0)) {
-            try {
-              const qs2 = new URLSearchParams({
-                lat: String(location.lat || location.latitude || 43.6532),
-                lon: String(location.lon || location.longitude || -79.3832),
-                city: location.city || 'Toronto',
-                radius: '50',
-                edmFocus: 'false',
-                enhance: 'false',
-                background: 'true',
-                vibeMatch: String(Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0))
-              });
-              const url2 = `/api/events/enhanced?${qs2.toString()}`;
-              const r2 = await fetch(url2);
-              if (r2.ok) {
-                const j2 = await r2.json();
-                const arr2 = Array.isArray(j2.events) ? j2.events : [];
-                if (arr2.length > 0) {
-                  setEvents(arr2);
-                  if (typeof onDataSourceUpdate === 'function') onDataSourceUpdate({ isReal: true, lastFetch: new Date().toISOString(), eventsFound: arr2.length, location: location?.city || 'Unknown', vibeMatchFilter: Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0), fallback: 'no-edm-gate' });
-                }
-              }
-            } catch {}
-          }
-        }
-      } catch {}
-    })();
-  }, [location, filters.edmOnly, vibeMatch, refreshTick]);
-
-  // Derived filters
-  const filtered = useMemo(() => {
-    let list = events.slice();
-    if (filters.favourites) list = list.filter(e => savedIds.has(String(e._id || e.id || e.eventId || e.sourceId)));
-    if (filters.mySubmissions) list = list.filter(e => String(e.source || e.provider || '').toLowerCase() === 'user');
-    if (filters.national) list = list.filter(e => {
-      const txt = `${e?.city||''} ${(e?.venue?.city)||''}`.toLowerCase();
-      return /(montreal|vancouver|calgary|edmonton|ottawa|winnipeg|halifax|quebec city)/.test(txt);
-    });
-    if (filters.international) list = list.filter(e => {
-      const txt = `${e?.city||''} ${(e?.venue?.city)||''}`.toLowerCase();
-      return /(new york|los angeles|miami|london|berlin|amsterdam|paris|madrid|rome|barcelona|tokyo|sydney|melbourne|mexico city|chicago|las vegas|san francisco|boston|seattle|detroit|philadelphia)/.test(txt);
-    });
-    // Only future/upcoming events (exclude past dates)
-    const now = new Date();
-    return list.filter(e => {
-      const d = getEventStartLocal(e); return d && d.getTime() >= now.getTime();
-    });
-  }, [events, savedIds, filters]);
-
-  // Grouping + Local score amplifier (recency + repeated series)
-  // Apply vibe threshold locally for display (vibeMatch is min score)
-  const minScore = Number.isFinite(vibeMatch) ? vibeMatch : (filters?.vibeMatch || 0);
-  const now = new Date();
-  const startOfToday = new Date(now); startOfToday.setHours(0,0,0,0);
-  const endOfToday = new Date(now); endOfToday.setHours(23,59,59,999);
-  const startOfTomorrow = new Date(startOfToday); startOfTomorrow.setDate(startOfToday.getDate()+1);
-  const endOfTomorrow = new Date(endOfToday); endOfTomorrow.setDate(endOfToday.getDate()+1);
-  const weekAhead = new Date(now.getTime() + 7*86400000);
-
-  // Build series frequency map (use name prefix before dash as coarse series key)
-  const seriesCounts = (() => {
-    const m = new Map();
-    for (const e of filtered) {
-      const key = String(e?.name || e?.title || '').toLowerCase().split(' - ')[0].trim();
-      if (!key) continue;
-      m.set(key, (m.get(key) || 0) + 1);
-    }
-    return m;
-  })();
-
-  // Compute adjusted display scores and cache dt
-  // NOTE: Do not discard events client-side by vibe again; API already applies min vibe
-  const thresholded = filtered.map(e => {
-    const dt = getEventStartLocal(e);
-    const base = Number.isFinite(e.personalizedScore) ? e.personalizedScore : (Number.isFinite(e.matchScore) ? e.matchScore : 0);
-    let boost = 0;
-    if (dt) {
-      const hoursUntil = (dt.getTime() - now.getTime()) / 3600000;
-      if (hoursUntil <= 3) boost += 10; else
-      if (hoursUntil <= 6) boost += 8; else
-      if (hoursUntil <= 12) boost += 6; else
-      if (hoursUntil <= 24) boost += 5; else
-      if (hoursUntil <= 48) boost += 3; else
-      if (hoursUntil <= 72) boost += 2;
-    }
-    const sKey = String(e?.name || e?.title || '').toLowerCase().split(' - ')[0].trim();
-    const freq = seriesCounts.get(sKey) || 0;
-    if (freq >= 3) boost += 6; else if (freq === 2) boost += 3;
-    const displayScore = Math.max(0, Math.min(100, Math.round(base + boost)));
-    return { ...e, displayScore, _computedDt: dt };
-  });
-
-  // Buckets
-  const tonight = thresholded.filter(e => e._computedDt && e._computedDt <= endOfToday);
-  const tomorrow = thresholded.filter(e => e._computedDt && e._computedDt > endOfToday && e._computedDt <= endOfTomorrow);
-  const upcoming = thresholded.filter(e => e._computedDt && e._computedDt > endOfTomorrow);
-
-  // Must See: top by adjusted score within 7 days, stricter threshold >=85
-  const within7d = thresholded.filter(e => e._computedDt && e._computedDt <= weekAhead && e.displayScore >= 85);
-  const mustSee = within7d.sort((a,b) => (b.displayScore - a.displayScore)).slice(0, 6);
-
-  const onToggleInterest = async (ev) => {
-    const id = String(ev._id || ev.id || ev.eventId || ev.sourceId || '');
-    if (!id) return;
-    const has = savedIds.has(id);
-    const next = new Set(savedIds);
-    try {
-      if (has) {
-        const r = await fetch(`/api/user/favourites?eventId=${encodeURIComponent(id)}`, { method:'DELETE' });
-        if (!r.ok) throw new Error('fav remove failed');
-        next.delete(id);
-      } else {
-        const r = await fetch('/api/user/favourites', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ eventId: id }) });
-        if (!r.ok) throw new Error('fav add failed');
-        next.add(id);
-      }
-      setSavedIds(next);
-    } catch {}
-  };
-
-  return (
-    <div>
-      <Section title='Must See' defaultOpen={false}>
-        {mustSee.map(ev => (
-          <EventCard key={String(ev._id||ev.id)} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
-        ))}
-      </Section>
-
-      <Section title='Tonight' defaultOpen={false}>
-        {tonight.map(ev => (
-          <EventCard key={`ton-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
-        ))}
-      </Section>
-
-      <Section title='Tomorrow' defaultOpen={false}>
-        {tomorrow.map(ev => (
-          <EventCard key={`tom-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
-        ))}
-      </Section>
-
-      <Section title='Upcoming' defaultOpen={false}>
-        {upcoming.map(ev => (
-          <EventCard key={`up-${String(ev._id||ev.id)}`} ev={ev} interested={savedIds.has(String(ev._id||ev.id||''))} onToggleInterest={() => onToggleInterest(ev)} />
-        ))}
-      </Section>
-
-      {mustSee.length === 0 && tonight.length === 0 && tomorrow.length === 0 && upcoming.length === 0 && (
-        <div style={{
-          marginTop: 12,
-          padding: '12px 16px',
-          borderRadius: 8,
-          border: 'none',
-          background: 'rgba(21,21,31,0.6)',
-          color: '#AFAFAF'
-        }}>
-          No events match your current vibe in {location?.city ? `${location.city}${location?.state || location?.region ? ', ' + (location.state || location.region) : ''}` : 'this city'}. Try lowering the vibe threshold or choose another city from the search box.
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function EnhancedPersonalizedDashboard() {
   const { data: session, status } = useSession();
@@ -546,10 +30,10 @@ export default function EnhancedPersonalizedDashboard() {
 
   // ENHANCED: Data source tracking with weekly deltas
   const [dataSources, setDataSources] = useState({
-    spotify: { isReal: false, error: null, lastFetch: null },
-    soundstat: { isReal: false, error: null, lastFetch: null },
-    events: { isReal: false, error: null, lastFetch: null },
-    seasonal: { isReal: false, error: null, lastFetch: null }
+    spotify: { isReal: false, error: 'MOCK_DATA_ACTIVE', lastFetch: null },
+    soundstat: { isReal: false, error: 'ZERO_QUERIES', lastFetch: null },
+    events: { isReal: false, error: 'API_ERROR', lastFetch: null },
+    seasonal: { isReal: false, error: 'STATIC_DATA', lastFetch: null }
   });
 
   // Weekly delta tracking state with initial demo data
@@ -580,67 +64,85 @@ export default function EnhancedPersonalizedDashboard() {
   const [eventFilters, setEventFilters] = useState({
   // Default vibe match set to 50% per requirements
   vibeMatch: 50,
-    location: null,
-    favourites: false,
-    mySubmissions: false,
-    national: false,
-    international: false,
-    edmOnly: true
+    location: null
   });
   // Collect debug data from EnhancedEventList for surface QA
   const [eventsDebug, setEventsDebug] = useState(null);
-  // Filters are always visible now (collapse only applies to Add Event panel)
-  const [filtersExpanded, setFiltersExpanded] = useState(true);
-  // Collapsible user submission panel
-  const [submitOpen, setSubmitOpen] = useState(false);
-  // Manual refresh trigger (re-fetch using current filters/location)
-  const [refreshTick, setRefreshTick] = useState(0);
-
-  // URL flags: allow forcing UI states without code changes
-  useEffect(() => {
-    try {
-      if (typeof window === 'undefined') return;
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('showSubmission') === '1') setSubmitOpen(true);
-    } catch {}
-  }, []);
-  const [mySubmissionsCount, setMySubmissionsCount] = useState(0);
   // Refs for geolocation gating
   const locationInitializedRef = useRef(false);
   const geoInProgressRef = useRef(false);
-  // Ensure we bootstrap data loading only once per auth session
-  const bootstrappedRef = useRef(false);
 
   useEffect(() => {
-    // Run once when user is authenticated; avoid re-runs on unrelated state changes
-    if (status !== 'authenticated' || !session?.user?.email) return;
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
-
-    console.log('🔐 User is authenticated:', session.user.email);
-    try {
-      if (typeof window !== 'undefined') {
-        window.tikoUserEmail = session.user.email;
-      }
-    } catch {}
-
-    // Kick off dashboard data fetches
-    try { loadDashboardData?.(); } catch (e) { console.error('Dashboard load init failed', e); }
-    try { loadWeeklyDeltas?.(); } catch (e) { console.error('Weekly deltas init failed', e); }
-
-    // Initialize location if not yet resolved; use IP with Toronto fallback
-    if (!locationInitializedRef.current) {
-      locationInitializedRef.current = true;
-      try {
-        // Prefer IP-based quick detection; fallback to Toronto if it fails
-        Promise.resolve(tryIPLocation?.()).catch(() => {
-          try { useTorontoFallback?.(); } catch {}
-        });
-      } catch {
-        try { useTorontoFallback?.(); } catch {}
-      }
+    // 🔐 SIMPLIFIED: Only check onboarding for authenticated users
+    if (session) {
+      console.log('🔐 User is authenticated:', session.user.email);
+  try { if (typeof window !== 'undefined') { window.tikoUserEmail = session.user.email; } } catch {}
+      checkTasteCollectionStatus();
+    } else {
+      console.log('🔐 User is NOT authenticated - showing sign-in prompt');
+      // For unauthenticated users, don't load any data - just show sign-in
+      setLoading(false);
+      setTasteCollectionStatus('completed'); // Skip onboarding entirely
     }
-  }, [status, session]);
+  }, [session]);
+
+  // 🎵 FIXED: Check taste collection status without redirect loop
+  const checkTasteCollectionStatus = async () => {
+    try {
+      const response = await fetch('/api/user/dashboard-status');
+      if (response.ok) {
+        const data = await response.json();
+        const status = data.status;
+        
+        console.log('🎵 Dashboard status:', status);
+        
+        // 🎯 FIXED: Only redirect if user explicitly needs onboarding AND doesn't have any profile data
+        // Prevent redirect loop by checking if we're already in demo mode or have shown onboarding
+        if (status.showTasteLoader && status.isFirstLogin && !isDemoMode && !localStorage.getItem('onboarding_attempted')) {
+          console.log('🔄 Redirecting first-time user to onboarding page');
+          localStorage.setItem('onboarding_attempted', 'true');
+          window.location.href = '/onboarding';
+          return;
+        }
+        
+        // For returning users or users who have attempted onboarding, set status to completed
+        setTasteCollectionStatus('completed');
+        
+        // If no real profile data exists, enable demo mode
+        if (!status.userHasProfile || status.userType === 'guest') {
+          console.log('🎭 No real profile data found, enabling demo mode');
+          setIsDemoMode(true);
+        }
+        
+        if (status.showEventsLoader) {
+          setEventsLoadingStatus('loading');
+        } else {
+          setEventsLoadingStatus('loaded');
+        }
+        
+        // Load dashboard data for returning users and unauthenticated users
+        await loadDashboardData();
+        loadWeeklyDeltas();
+        // autoDetectLocation removed (user gesture required)
+        
+      } else {
+        // Fallback: load dashboard normally and set status to completed
+        setTasteCollectionStatus('completed');
+        setIsDemoMode(true); // Enable demo mode on API failure
+        await loadDashboardData();
+        loadWeeklyDeltas();
+        // autoDetectLocation removed
+      }
+    } catch (error) {
+      console.error('Error checking dashboard status:', error);
+      // Fallback: load dashboard normally and set status to completed
+      setTasteCollectionStatus('completed');
+      setIsDemoMode(true); // Enable demo mode on error
+      await loadDashboardData();
+      loadWeeklyDeltas();
+      // autoDetectLocation removed
+    }
+  };
 
   // User-initiated geolocation request (replaces autoDetectLocation)
   const requestBrowserLocation = async () => {
@@ -659,7 +161,6 @@ export default function EnhancedPersonalizedDashboard() {
                 const locationData = await response.json();
                 console.log('🌍 [Dashboard] Browser location detected:', locationData);
                 setUserLocation(locationData);
-                setSelectedLocation(locationData);
                 setEventFilters(prev => ({ ...prev, location: locationData }));
                 geoInProgressRef.current = false;
                 return;
@@ -667,7 +168,6 @@ export default function EnhancedPersonalizedDashboard() {
             } catch(err) { console.error('🌍 Reverse geocoding failed:', err); }
             const fallbackLocation = { latitude: position.coords.latitude, longitude: position.coords.longitude, city: 'Your Location', country: 'Unknown', region: 'Unknown' };
             setUserLocation(fallbackLocation);
-            setSelectedLocation(fallbackLocation);
             setEventFilters(prev => ({ ...prev, location: fallbackLocation }));
             geoInProgressRef.current = false;
           },
@@ -697,8 +197,7 @@ export default function EnhancedPersonalizedDashboard() {
       if (response.ok) {
         const locationData = await response.json();
         console.log('🌍 [Dashboard] IP location detected:', locationData);
-  setUserLocation(locationData);
-  setSelectedLocation(locationData);
+        setUserLocation(locationData);
         setEventFilters(prev => ({
           ...prev,
           location: locationData
@@ -724,8 +223,7 @@ export default function EnhancedPersonalizedDashboard() {
       lon: -79.3832
     };
     console.log('🌍 [Dashboard] Using Toronto fallback location');
-  setUserLocation(torontoLocation);
-  setSelectedLocation(torontoLocation);
+    setUserLocation(torontoLocation);
     setEventFilters(prev => ({
       ...prev,
       location: torontoLocation
@@ -737,70 +235,24 @@ export default function EnhancedPersonalizedDashboard() {
     try {
       setLoading(true);
 
-      // CLIENT CACHE (sessionStorage) with manual bypass and version bump to surface latest changes
-  if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const bypassCache = params.get('refresh') === '1' || params.get('nocache') === '1';
-        const CACHE_KEY = 'tiko_dashboard_cache_v2';
+      // � CLIENT CACHE (sessionStorage) to prevent refetch on tab switch within same session
+      if (typeof window !== 'undefined') {
+        const CACHE_KEY = 'tiko_dashboard_cache_v1';
         const raw = sessionStorage.getItem(CACHE_KEY);
-        if (!bypassCache && raw) {
+        if (raw) {
             try {
               const cachedObj = JSON.parse(raw);
               // 5 min TTL client-side
               if (Date.now() - cachedObj._ts < 5 * 60 * 1000 && cachedObj.payload) {
                 console.log('⚡ Using client cached dashboard payload');
                 setDashboardData(cachedObj.payload);
-                // Hydrate dataSources from cached payload and normalize so tooltips don't show mock/static defaults
-                const p = cachedObj.payload;
-                try {
-                  const dsIn = p.dataSources || {};
-                  const genreArr = Array.isArray(p.genreProfile?.topGenres) ? p.genreProfile.topGenres : [];
-                  const sc = p.soundCharacteristics || {};
-                  const seasonalGenres = p.seasonalAnalysis?.genres || {};
-                  let inferredTracks = p.genreProfile?.tracksAnalyzed || sc.tracksAnalyzed || genreArr.reduce((a,g)=> a + (typeof g.count==='number'?g.count:0),0) || 0;
-                  if (!inferredTracks && genreArr.length > 0) {
-                    const withAltSignals = genreArr.filter(g => (
-                      typeof g.weight === 'number' || typeof g.pct === 'number' || typeof g.score === 'number' ||
-                      typeof g.plays === 'number' || typeof g.listens === 'number' || (typeof g.count === 'number' && g.count > 0)
-                    )).length;
-                    inferredTracks = Math.max(2, withAltSignals || genreArr.length);
-                  }
-          const normalizedDS = {
-                    spotify: {
-                      ...(dsIn.spotify || {}),
-                      isReal: (dsIn.spotify?.isReal !== undefined) ? dsIn.spotify.isReal : (genreArr.length > 0 && inferredTracks > 0),
-                      tracksAnalyzed: dsIn.spotify?.tracksAnalyzed || inferredTracks,
-            confidence: (dsIn.spotify?.confidence != null) ? dsIn.spotify.confidence : (p.genreProfile?.confidence ?? Math.min(1, inferredTracks / 100)),
-            error: (dsIn.spotify?.isReal || (genreArr.length > 0 && inferredTracks > 0)) ? null : (dsIn.spotify?.error || null)
-                    },
-                    soundstat: {
-                      ...(dsIn.soundstat || {}),
-                      isReal: (dsIn.soundstat?.isReal !== undefined) ? dsIn.soundstat.isReal : (Object.keys(sc).filter(k => typeof sc[k] === 'number').length >= 3 && inferredTracks > 0),
-                      tracksAnalyzed: dsIn.soundstat?.tracksAnalyzed || inferredTracks,
-            confidence: (dsIn.soundstat?.confidence != null) ? dsIn.soundstat.confidence : (sc.confidence ?? Math.min(1, inferredTracks / 100)),
-                      error: (dsIn.soundstat?.isReal || (Object.keys(sc).filter(k => typeof sc[k] === 'number').length >= 3)) ? null : (dsIn.soundstat?.error || null)
-                    },
-                    seasonal: {
-                      ...(dsIn.seasonal || {}),
-                      isReal: (dsIn.seasonal?.isReal !== undefined) ? dsIn.seasonal.isReal : (Object.keys(seasonalGenres).length >= 2 && inferredTracks > 0),
-                      tracksAnalyzed: dsIn.seasonal?.tracksAnalyzed || inferredTracks,
-            confidence: (dsIn.seasonal?.confidence != null) ? dsIn.seasonal.confidence : (p.seasonalAnalysis?.metadata?.confidence ?? Math.min(1, inferredTracks / 100)),
-                      error: (dsIn.seasonal?.isReal || (Object.keys(seasonalGenres).length >= 2)) ? null : (dsIn.seasonal?.error || null)
-                    },
-                    weeklyDeltas: dsIn.weeklyDeltas || undefined
-                  };
-                  setDataSources(prev => ({ ...prev, ...normalizedDS }));
-                } catch (e) {
-                  console.warn('Client cache: failed to hydrate dataSources', e.message);
-                }
                 // Re-run real data detection quickly
-                
-                const p2 = p; // alias for continuity
+                const p = cachedObj.payload;
                 const isRealSpotifyData = p.dataSources?.spotify?.isReal === true;
                 const isRealSoundData = p.dataSources?.soundstat?.isReal === true;
                 const isRealSeasonalData = p.dataSources?.seasonal?.isReal === true;
-                const hasGenres = Array.isArray(p2.genreProfile?.topGenres) && p2.genreProfile.topGenres.length > 0;
-                const tracksAnalyzed = p2.genreProfile?.tracksAnalyzed || p2.soundCharacteristics?.tracksAnalyzed || 0;
+                const hasGenres = Array.isArray(p.genreProfile?.topGenres) && p.genreProfile.topGenres.length > 0;
+                const tracksAnalyzed = p.genreProfile?.tracksAnalyzed || p.soundCharacteristics?.tracksAnalyzed || 0;
                 const realSourcesCount = [isRealSpotifyData, isRealSoundData, isRealSeasonalData].filter(Boolean).length;
                 const allSourcesNonReal = realSourcesCount === 0;
                 if (!(allSourcesNonReal && (!hasGenres || tracksAnalyzed === 0))) {
@@ -812,9 +264,6 @@ export default function EnhancedPersonalizedDashboard() {
             } catch (e) {
               console.warn('Client cache parse failed', e.message);
             }
-        }
-        if (bypassCache) {
-          console.log('⏭️ Bypassing client cache due to URL flag (?refresh=1)');
         }
       }
 
@@ -983,21 +432,20 @@ export default function EnhancedPersonalizedDashboard() {
           };
 
           // Sound characteristics (if events carry soundProfile)
-          const acc = { count: 0, energy: 0, danceability: 0, valence: 0 };
+          const acc = { count:0, energy:0, danceability:0, valence:0 };
           evts.forEach(e => {
-            const sp = e.soundProfile || e.audioFeatures || e.soundCharacteristics;
+            const sp = e?.soundProfile;
             if (sp && (sp.energy!=null || sp.danceability!=null || sp.valence!=null)) {
               acc.count += 1;
-              if (Number.isFinite(Number(sp.energy))) acc.energy += Number(sp.energy);
-              if (Number.isFinite(Number(sp.danceability))) acc.danceability += Number(sp.danceability);
-              if (Number.isFinite(Number(sp.valence))) acc.valence += Number(sp.valence);
+              if (Number.isFinite(sp.energy)) acc.energy += Number(sp.energy);
+              if (Number.isFinite(sp.danceability)) acc.danceability += Number(sp.danceability);
+              if (Number.isFinite(sp.valence)) acc.valence += Number(sp.valence);
             }
           });
           const soundCharacteristics = acc.count > 0 ? {
             energy: +(acc.energy/acc.count).toFixed(3),
             danceability: +(acc.danceability/acc.count).toFixed(3),
-            valence: +(acc.valence/acc.count).toFixed(3),
-            tracksAnalyzed: acc.count
+            positivity: +(acc.valence/acc.count).toFixed(3)
           } : null;
 
           return { topGenres, seasonalProfile, soundCharacteristics };
@@ -1007,58 +455,122 @@ export default function EnhancedPersonalizedDashboard() {
         }
       };
 
-      // Skipping enhanced events fetch in this build; eventsSource remains default demo unless set elsewhere.
+      try {
+        // 🚀 PERFORMANCE: Use cached events API for fast loading
+        const eventsResponse = await fetch('/api/events/cached-enhanced');
+        if (eventsResponse.ok) {
+          eventsData = await eventsResponse.json();
+          
+          // 🎯 FIXED: Only mark as real if we actually have valid events data
+          const hasRealEvents = eventsData.events && eventsData.events.length > 0 && !eventsData.error;
+          
+          eventsSource = {
+            isReal: hasRealEvents,
+            lastFetch: eventsData.timestamp || new Date().toISOString(),
+            eventsFound: eventsData.events?.length || 0,
+            confidence: eventsData.enhancementStats?.enhancedEvents > 0 ? 0.9 : 0.5,
+            source: hasRealEvents ? 'enhanced_events_api' : 'demo_data',
+            timePeriod: hasRealEvents ? 'live_data' : 'static',
+            description: hasRealEvents ? 'real events with Spotify/Apple Music + Essentia analysis' : 'demo events for UI testing',
+            enhanced: eventsData.enhanced || false,
+            enhancementStats: eventsData.enhancementStats,
+            musicApiIntegration: eventsData.enhancementStats?.enhancedEvents > 0,
+            essentiaIntegration: true, // Essentia is integrated
+            location: userLocation?.city || 'Auto-detected',
+            vibeMatchFilter: eventFilters.vibeMatch || 50,
+            error: hasRealEvents ? null : 'DEMO_DATA'
+          };
+          console.log('✅ [Dashboard] Enhanced events data loaded:', eventsData.enhancementStats);
+          // If taste is in demo mode but we have real events, backfill taste cards from events
+          try {
+            const tasteSourcesReal = (
+              (newDataSources?.spotify?.isReal ? 1 : 0) +
+              (newDataSources?.soundstat?.isReal ? 1 : 0) +
+              (newDataSources?.seasonal?.isReal ? 1 : 0)
+            ) > 0;
+            if (hasRealEvents && !tasteSourcesReal) {
+              const inferred = buildTasteFromEvents(eventsData.events || []);
+              if (inferred && (inferred.topGenres?.length || inferred.seasonalProfile)) {
+                setDashboardData(prev => {
+                  const next = { ...(prev||{}) };
+                  // Ensure genreProfile exists
+                  next.genreProfile = next.genreProfile || {};
+                  // Only fill when empty to avoid overwriting real data
+                  if (!Array.isArray(next.genreProfile.topGenres) || next.genreProfile.topGenres.length === 0) {
+                    next.genreProfile.topGenres = inferred.topGenres || [];
+                    // Provide a minimal confidence and track estimate
+                    next.genreProfile.confidence = Math.max(0.4, next.genreProfile.confidence || 0.4);
+                    next.genreProfile.tracksAnalyzed = Math.max(10, next.genreProfile.tracksAnalyzed || (eventsData.events?.length || 10));
+                    next.genreProfile.dataSource = 'inferred_from_events';
+                  }
+                  if (!next.seasonalProfile && inferred.seasonalProfile) {
+                    next.seasonalProfile = inferred.seasonalProfile;
+                  }
+                  if ((!next.soundCharacteristics || Object.keys(next.soundCharacteristics||{}).length === 0) && inferred.soundCharacteristics) {
+                    next.soundCharacteristics = inferred.soundCharacteristics;
+                  }
+                  // Also reflect in dataSources so indicators show Limited/Partial instead of Demo
+                  setDataSources(prevDS => ({
+                    ...prevDS,
+                    spotify: { ...(prevDS.spotify||{}), isReal: true, source: 'inferred_from_events', tracksAnalyzed: next.genreProfile.tracksAnalyzed, confidence: Math.max(0.4, prevDS.spotify?.confidence||0.4) },
+                    seasonal: { ...(prevDS.seasonal||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.4, prevDS.seasonal?.confidence||0.4) },
+                    soundstat: inferred.soundCharacteristics ? { ...(prevDS.soundstat||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.35, prevDS.soundstat?.confidence||0.35) } : (prevDS.soundstat||{})
+                  }));
+                  return next;
+                });
+                // Disable global demo banner since we now have real events and inferred taste
+                setIsDemoMode(false);
+              }
+            } else if (hasRealEvents) {
+              // At minimum, don't show a global demo banner when events are real
+              setIsDemoMode(false);
+            }
+          } catch (bfErr) {
+            console.warn('⚠️ Backfill from events failed:', bfErr.message);
+          }
+        }
+      } catch (eventsError) {
+        console.warn('⚠️ [Dashboard] Events loading failed, using fallback:', eventsError.message);
+        eventsSource.error = `API_ERROR: ${eventsError.message}`;
+      }
 
       // ENHANCED: Process data sources with detailed tracking - preserve API response flags
     // Upgrade isReal when we inferred taste from events or have seasonal profile present
     const inferredFromEvents = (tasteData.genreProfile?.dataSource === 'inferred_from_events');
     const hasSeasonalProfile = !!(tasteData.seasonalProfile && (Object.keys(tasteData.seasonalProfile).length >= 3));
     const newDataSources = {
-      spotify: {
-        isReal: isRealSpotifyData || inferredFromEvents,
-        lastFetch: tasteData.dataSources?.spotify?.lastFetch,
-        tracksAnalyzed: inferredTracksAnalyzed || (inferredFromEvents ? (tasteData.genreProfile?.tracksAnalyzed || (eventsSource.eventsFound || 10)) : 0),
-        confidence: tasteData.genreProfile?.confidence || ((isRealSpotifyData || inferredFromEvents) ? Math.min(1, ((inferredTracksAnalyzed || eventsSource.eventsFound || 10) / 100)) : 0),
-        source: tasteData.dataSources?.spotify?.source || ((isRealSpotifyData || inferredFromEvents) ? 'inferred_spotify_api' : 'cached_profile'),
-        timePeriod: 'cached',
-        description: (isRealSpotifyData || inferredFromEvents) ? 'Real Spotify listening profile (inferred)' : 'Cached Spotify profile',
-        error: (isRealSpotifyData || inferredFromEvents) ? null : tasteData.dataSources?.spotify?.error,
-        // Diagnostics
-        pending: !!tasteData.genreProfile?.pending,
-        demoReason: tasteData.dataSources?.spotify?.demoReason,
-        errorDetails: tasteData.dataSources?.spotify?.errorDetails
-      },
-      soundstat: {
-        isReal: isRealSoundData || (inferredFromEvents && !!tasteData.soundCharacteristics),
-        lastFetch: tasteData.dataSources?.soundstat?.lastFetch,
-        tracksAnalyzed: sc.tracksAnalyzed || inferredTracksAnalyzed || (inferredFromEvents ? (eventsSource.eventsFound || 8) : 0),
-        confidence: sc.confidence || ((isRealSoundData || inferredFromEvents) ? 0.6 : 0),
-        source: tasteData.dataSources?.soundstat?.source || ((isRealSoundData || inferredFromEvents) ? 'inferred_audio_features' : 'cached_profile'),
-        timePeriod: 'cached',
-        description: (isRealSoundData || inferredFromEvents) ? 'Audio feature profile (inferred)' : 'Cached audio feature profile',
-        error: (isRealSoundData || inferredFromEvents) ? null : tasteData.dataSources?.soundstat?.error,
-        // Diagnostics
-        pending: !!tasteData.dataSources?.soundstat?.analysisStatus?.pending,
-        usedSource: tasteData.dataSources?.soundstat?.usedSource,
-        demoReason: tasteData.dataSources?.soundstat?.demoReason,
-        errorDetails: tasteData.dataSources?.soundstat?.errorDetails
-      },
-      events: eventsSource,
-      seasonal: {
-        isReal: isRealSeasonalData || hasSeasonalProfile,
-        lastFetch: tasteData.dataSources?.seasonal?.lastFetch,
-        tracksAnalyzed: tasteData.seasonalAnalysis?.metadata?.tracksAnalyzed || inferredTracksAnalyzed || (hasSeasonalProfile ? (eventsSource.eventsFound || 10) : 0),
-        confidence: tasteData.seasonalAnalysis?.metadata?.confidence || ((isRealSeasonalData || hasSeasonalProfile) ? 0.5 : 0),
-        source: tasteData.dataSources?.seasonal?.source || ((isRealSeasonalData || hasSeasonalProfile) ? 'inferred_seasonal_profile' : 'cached_profile'),
-        timePeriod: 'cached',
-        description: (isRealSeasonalData || hasSeasonalProfile) ? 'Seasonal listening pattern (inferred)' : 'Seasonal listening pattern',
-        error: (isRealSeasonalData || hasSeasonalProfile) ? null : tasteData.dataSources?.seasonal?.error,
-        // Diagnostics
-        pending: !!tasteData.seasonalAnalysis?.metadata?.pending,
-        demoReason: tasteData.dataSources?.seasonal?.demoReason,
-        errorDetails: tasteData.dataSources?.seasonal?.errorDetails
-      }
-    };
+        spotify: {
+      isReal: isRealSpotifyData || inferredFromEvents,
+          lastFetch: tasteData.dataSources?.spotify?.lastFetch,
+      tracksAnalyzed: inferredTracksAnalyzed || (inferredFromEvents ? (tasteData.genreProfile?.tracksAnalyzed || (eventsSource.eventsFound || 10)) : 0),
+      confidence: tasteData.genreProfile?.confidence || ((isRealSpotifyData || inferredFromEvents) ? Math.min(1, ((inferredTracksAnalyzed || eventsSource.eventsFound || 10) / 100)) : 0),
+      source: tasteData.dataSources?.spotify?.source || ((isRealSpotifyData || inferredFromEvents) ? 'inferred_spotify_api' : 'cached_profile'),
+          timePeriod: 'cached',
+      description: (isRealSpotifyData || inferredFromEvents) ? 'Real Spotify listening profile (inferred)' : 'Cached Spotify profile',
+      error: (isRealSpotifyData || inferredFromEvents) ? null : tasteData.dataSources?.spotify?.error
+        },
+        soundstat: {
+      isReal: isRealSoundData || (inferredFromEvents && !!tasteData.soundCharacteristics),
+          lastFetch: tasteData.dataSources?.soundstat?.lastFetch,
+      tracksAnalyzed: sc.tracksAnalyzed || inferredTracksAnalyzed || (inferredFromEvents ? (eventsSource.eventsFound || 8) : 0),
+      confidence: sc.confidence || ((isRealSoundData || inferredFromEvents) ? 0.6 : 0),
+      source: tasteData.dataSources?.soundstat?.source || ((isRealSoundData || inferredFromEvents) ? 'inferred_audio_features' : 'cached_profile'),
+          timePeriod: 'cached',
+      description: (isRealSoundData || inferredFromEvents) ? 'Audio feature profile (inferred)' : 'Cached audio feature profile',
+      error: (isRealSoundData || inferredFromEvents) ? null : tasteData.dataSources?.soundstat?.error
+        },
+        events: eventsSource,
+        seasonal: {
+      isReal: isRealSeasonalData || hasSeasonalProfile,
+          lastFetch: tasteData.dataSources?.seasonal?.lastFetch,
+      tracksAnalyzed: tasteData.seasonalAnalysis?.metadata?.tracksAnalyzed || inferredTracksAnalyzed || (hasSeasonalProfile ? (eventsSource.eventsFound || 10) : 0),
+      confidence: tasteData.seasonalAnalysis?.metadata?.confidence || ((isRealSeasonalData || hasSeasonalProfile) ? 0.5 : 0),
+      source: tasteData.dataSources?.seasonal?.source || ((isRealSeasonalData || hasSeasonalProfile) ? 'inferred_seasonal_profile' : 'cached_profile'),
+          timePeriod: 'cached',
+      description: (isRealSeasonalData || hasSeasonalProfile) ? 'Seasonal listening pattern (inferred)' : 'Seasonal listening pattern',
+      error: (isRealSeasonalData || hasSeasonalProfile) ? null : tasteData.dataSources?.seasonal?.error
+        }
+      };
       console.log('[Dashboard] Data source real flags', {
         spotify: newDataSources.spotify.isReal,
         soundstat: newDataSources.soundstat.isReal,
@@ -1071,7 +583,7 @@ export default function EnhancedPersonalizedDashboard() {
       // Store in sessionStorage client cache
       if (typeof window !== 'undefined') {
         try {
-          sessionStorage.setItem('tiko_dashboard_cache_v2', JSON.stringify({ _ts: Date.now(), payload: tasteData }));
+          sessionStorage.setItem('tiko_dashboard_cache_v1', JSON.stringify({ _ts: Date.now(), payload: tasteData }));
         } catch (e) {
           console.warn('Failed to cache dashboard data client-side', e.message);
         }
@@ -1174,7 +686,7 @@ export default function EnhancedPersonalizedDashboard() {
           energy: { change: 3, direction: 'up' },
           danceability: { change: 2, direction: 'up' },
           positivity: { change: -1, direction: 'down' },
-          acoustic: { change: 1, direction: 'up' }
+          acoustic: { change: 11, direction: 'up' }
         }
       };
       
@@ -1351,8 +863,6 @@ export default function EnhancedPersonalizedDashboard() {
   if (source.fallbackReason) errorChain.push(`fallback: ${source.fallbackReason}`);
   if (source.apiError) errorChain.push(`apiError: ${source.apiError}`);
   if (source.networkError) errorChain.push(`network: ${source.networkError}`);
-  if (source.errorDetails) errorChain.push(`details: ${source.errorDetails}`);
-  if (source.demoReason) errorChain.push(`demo: ${source.demoReason}`);
   const errorSummary = errorChain.length ? `\nIssues: ${errorChain.join(' | ')}` : '';
     if (isReal) {
   if (sourceKey === 'events') {
@@ -1371,7 +881,7 @@ export default function EnhancedPersonalizedDashboard() {
           }
         }
         
-  tooltipContent = `${label}${integrations}\n${source.eventsFound || 0} events found\nLocation: ${source.location || 'Unknown'}\nVibe Match: ${source.vibeMatchFilter || 50}%${statsText}\nLast updated: ${source.lastFetch ? new Date(source.lastFetch).toLocaleString() : 'Unknown'}${errorSummary}`;
+        tooltipContent = `${label}${integrations}\n${source.eventsFound || 0} events found\nLocation: ${source.location || 'Unknown'}\nVibe Match: ${source.vibeMatchFilter || 50}%${statsText}\nLast updated: ${source.lastFetch ? new Date(source.lastFetch).toLocaleString() : 'Unknown'}`;
       } else if (sourceKey === 'weeklyDeltas') {
         const completionPercent = tracksAnalyzed > 0 ? 100 : 0;
         const confidencePercent = Math.round(confidence * 100);
@@ -1393,8 +903,8 @@ export default function EnhancedPersonalizedDashboard() {
       }
     } else {
       // Fallback/demo data tooltip
-  const errorCode = source.error || 'INSUFFICIENT_DATA';
-  const fallbackReason = source.errorDetails || source.demoReason || source.fallbackReason || 'Not enough tracks for reliable analysis';
+      const errorCode = source.error || 'INSUFFICIENT_DATA';
+      const fallbackReason = source.fallbackReason || 'Not enough tracks for reliable analysis';
       
       if (sourceKey === 'events') {
   tooltipContent = `${label}\nReason: ${fallbackReason}\nUsing demonstration events${errorSummary}\nNote: Real events require valid location and API access`;
@@ -1655,10 +1165,7 @@ export default function EnhancedPersonalizedDashboard() {
                       .map((g, idx) => {
                         const key = (g.name || g.genre || '').toLowerCase();
                         const delta = getDeltaIndicator('genres', key);
-        // Resolve a percent-like value from multiple possible fields
-        const rawVal = (g.value!=null?g.value:(g.weight!=null?g.weight*100:(g.score!=null?g.score:(g.pct!=null?(g.pct>1?g.pct:g.pct*100):0))));
-        const pctVal = Math.max(0, Math.min(100, Math.round(rawVal)));
-        return (
+                        return (
                           <div key={idx} style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
                             <div style={{display:'flex', alignItems:'center', gap:8}}>
                               <span style={{fontWeight:600}}>{g.name || g.genre || 'Genre'}</span>
@@ -1666,8 +1173,8 @@ export default function EnhancedPersonalizedDashboard() {
                                 <span style={{color:delta.color, fontSize:12}}>{delta.arrow} {delta.change}</span>
                               )}
                             </div>
-          <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
-          <div style={{width:`${pctVal}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                              <div style={{width:120, height:6, background:'rgba(255,255,255,0.1)', borderRadius:4, overflow:'hidden'}}>
+                              <div style={{width:`${Math.min(100, Math.round((g.value!=null?g.value:(g.weight!=null?g.weight*100:(g.score!=null?g.score:(g.pct!=null?g.pct*100:0))))))}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
                             </div>
                           </div>
                         );
@@ -1768,19 +1275,25 @@ export default function EnhancedPersonalizedDashboard() {
           </div>
         </div>
 
-        {/* ROW 3: FILTERS + EVENTS */}
+        {/* ROW 3: EVENTS MATCHING YOUR VIBE */}
         <div className={styles.row3}>
-          {/* Filters section: Separate card above events */}
           <div className={styles.fullWidth}>
             <div className={styles.card}>
               <div className={styles.cardHeader}>
-                <h2 className={styles.cardTitle}>Your Vibe & City</h2>
+                <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
+                {getDataIndicator('events')}
               </div>
               <div className={styles.cardContent}>
-                {/* Option A: vertical stack like the mock */}
-                <div className={`${styles.vibeStack} ${styles.vibeCityControls}`}>
-                  <span className={styles.vibeLabel}>Vibe Match: {eventFilters.vibeMatch}%</span>
-                  <div className={styles.vibeSlider}>
+                <div style={{ marginBottom: '1rem' }}>
+                  <label style={{ 
+                    display: 'block', 
+                    marginBottom: '0.5rem', 
+                    color: '#fff', 
+                    fontSize: '0.9rem' 
+                  }}>
+                    Vibe Match: {eventFilters.vibeMatch}%
+                  </label>
+                  <div style={{ position: 'relative', width: '100%' }}>
                     <input
                       type="range"
                       min="0"
@@ -1791,134 +1304,57 @@ export default function EnhancedPersonalizedDashboard() {
                         vibeMatch: parseInt(e.target.value)
                       }))}
                       style={{
-                        background: `linear-gradient(to right, #0284C7 0%, #DB2777 ${eventFilters.vibeMatch}%, #E5E7EB ${eventFilters.vibeMatch}%, #E5E7EB 100%)`
+                        width: '100%',
+                        height: '6px',
+                        background: `linear-gradient(to right, 
+                          #00CFFF 0%, 
+                          #FF00CC ${eventFilters.vibeMatch}%, 
+                          rgba(255, 255, 255, 0.1) ${eventFilters.vibeMatch}%, 
+                          rgba(255, 255, 255, 0.1) 100%)`,
+                        borderRadius: '3px',
+                        outline: 'none',
+                        WebkitAppearance: 'none',
+                        cursor: 'pointer',
+                        transition: 'background 0.2s ease'
                       }}
                     />
                   </div>
-                  <div className={styles.vibeRow}>
-                    <div style={{ minWidth: 0 }}>
-                      <EnhancedLocationSearch
-                        compact
-                        selectedLocation={selectedLocation || userLocation}
-                        onLocationSelect={(locationData) => {
-                          setSelectedLocation(locationData);
-                          setUserLocation(locationData);
-                          setEventFilters(prev => ({ ...prev, location: locationData }));
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setRefreshTick((t) => t + 1)}
-                      title="Refresh events"
-                      style={{
-                        background: 'linear-gradient(135deg, #0284C7, #DB2777)',
-                        border: '1px solid transparent',
-                        color: '#fff',
-                        padding: '0 16px',
-                        height: 44,
-                        borderRadius: 999,
-                        cursor: 'pointer',
-                        fontSize: '0.85rem',
-                        fontWeight: 700,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        boxShadow: '0 8px 18px rgba(219,39,119,0.18)'
-                      }}
-                    >
-                      ⟳ Refresh
-                    </button>
-                  </div>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Events section: with Real Data tag in header */}
-          <div className={styles.fullWidth}>
-            <div className={`${styles.card} ${styles.cardTransparent}`}>
-              <div className={styles.cardHeader}>
-                <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {getDataIndicator('events')}
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+                  <button type="button" onClick={requestBrowserLocation} style={{ background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>📍 {userLocation ? 'Refresh Location' : 'Use My Location'}</button>
+                  {userLocation && <span style={{ fontSize: '0.75rem', color: '#aaa' }}>{userLocation.city || 'Location set'}</span>}
                 </div>
-              </div>
-              <div className={styles.cardContent}>
+                <EnhancedLocationSearch 
+                  selectedLocation={selectedLocation || userLocation}
+                  onLocationSelect={(locationData) => {
+                    setSelectedLocation(locationData);
+                    setUserLocation(locationData);
+                    setEventFilters(prev => ({
+                      ...prev,
+                      location: locationData
+                    }));
+                  }}
+                />
                 
-                
-                <div style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
-                  gap: 14,
-                  margin: '0.5rem 0 0.75rem', padding: '16px 18px', borderRadius: 18,
-                  border: '1px solid #E5E7EB', background: '#F9FAFB', boxShadow: '0 8px 18px rgba(15,23,42,0.05)'
-                }}>
-                  <div style={{ color: '#111111', fontSize: '1rem', fontWeight: 700, minWidth: 220 }}>
-                    See something exciting we’re missing?
-                    <span style={{ fontWeight: 500, marginLeft: 6, color: '#4B5563' }}>Share a link and help the community.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {mySubmissionsCount > 0 && (
-                      <span style={{ fontSize: '0.85rem', color: 'var(--dm-interactive)', fontWeight: 600 }}>You submitted {mySubmissionsCount} event{mySubmissionsCount>1?'s':''}</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSubmitOpen(v => !v)}
-                      style={{
-                        /* TIKO white-theme primary button */
-                        background: submitOpen ? 'var(--surface-bg)' : 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))',
-                        border: submitOpen ? '1px solid var(--surface-border)' : '1px solid transparent',
-                        color: submitOpen ? 'var(--surface-text)' : '#fff',
-                        padding: '10px 18px',
-                        borderRadius: 999,
-                        fontWeight: 700,
-                        fontSize: '0.95rem',
-                        letterSpacing: 0.2,
-                        boxShadow: submitOpen ? 'none' : '0 4px 10px rgba(17,24,39,0.08)',
-                        transition: 'transform 0.15s ease, box-shadow 0.2s ease',
-                        transform: submitOpen ? 'none' : 'translateY(-1px)'
-                      }}
-                    >
-                      {submitOpen ? 'Close' : 'Add an event'}
-                    </button>
-                  </div>
-                </div>
-
-                {submitOpen && (
-                  <div className="rounded-xl border border-base-300 p-4 mb-3" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                    <p className="text-sm mb-3 opacity-80">Help others discover what’s happening. Share an event link and details. We’ll verify the link before sending it to the admin for approval.</p>
-                    <UserEventSuggestForm onSuccess={() => { setSubmitOpen(false); setMySubmissionsCount(c=>c+1); }} onClose={() => setSubmitOpen(false)} defaultCity={(userLocation?.city)||''} />
-                  </div>
-                )}
-
-                
-                {/* Filter chips row */}
-                <div style={{ display:'flex', gap: 8, overflowX:'auto', paddingBottom: 12, marginBottom: 20 }}>
-                  <FilterChip label='♥ favourites' active={eventFilters.favourites} onClick={() => setEventFilters(prev => ({ ...prev, favourites: !prev.favourites }))} />
-                  <FilterChip label='♦ national' active={eventFilters.national} onClick={() => setEventFilters(prev => ({ ...prev, national: !prev.national }))} />
-                  <FilterChip label='● international' active={eventFilters.international} onClick={() => setEventFilters(prev => ({ ...prev, international: !prev.international }))} />
-                  <FilterChip label='■ EDM only' active={eventFilters.edmOnly} onClick={() => setEventFilters(prev => ({ ...prev, edmOnly: !prev.edmOnly }))} />
-                  {/* Removed 'unselect all' chip; unchecking EDM only disables gating */}
-                </div>
-
+                {/* 🎵 NEW: Show events loading or actual events */}
                 {eventsLoadingStatus === 'loading' ? (
                   <EventsLoadingIndicator />
                 ) : (
-                  <MobileEventSections 
+                  <EnhancedEventList 
                     userProfile={dashboardData}
                     location={eventFilters.location || userLocation}
                     vibeMatch={eventFilters.vibeMatch}
-                    filters={eventFilters}
-                    refreshTick={refreshTick}
                     onDataSourceUpdate={(dataSource) => {
                       setDataSources(prev => ({
                         ...prev,
                         events: dataSource
                       }));
+                      // Mark events as loaded when we get data
                       setEventsLoadingStatus('loaded');
                     }}
                     onLocationResolved={(resolved) => {
                       if (!resolved) return;
+                      // Sync both selectedLocation and filters to reflect the actual fetch location
                       setSelectedLocation(resolved);
                       setUserLocation(resolved);
                       setEventFilters(prev => ({ ...prev, location: resolved }));
@@ -1930,7 +1366,36 @@ export default function EnhancedPersonalizedDashboard() {
             </div>
           </div>
         </div>
+          {eventsDebug?.qaSummary && (
+            <div style={{marginTop:24}}>
+              <details>
+                <summary style={{cursor:'pointer',fontSize:12,color:'#bbb'}}>Events QA (dashboard aggregate)</summary>
+                <pre style={{fontSize:11,background:'rgba(255,255,255,0.05)',padding:12,borderRadius:8,overflow:'auto'}}>{JSON.stringify(eventsDebug.qaSummary, null, 2)}</pre>
+              </details>
+            </div>
+          )}
       </div>
+
+      {/* NEW: Custom Themed Tooltip */}
+      {activeTooltip && (
+        <div 
+          className={styles.customTooltip}
+          style={{
+            left: tooltipPosition.x + 10,
+            top: tooltipPosition.y - 10,
+          }}
+        >
+          <div className={styles.tooltipContent}>
+            {(activeTooltip.content || '').toString().split('\n').map((line, index) => (
+              <div key={index} className={styles.tooltipLine}>
+                {String(line)}
+              </div>
+            ))}
+          </div>
+          <div className={styles.tooltipArrow}></div>
+        </div>
+      )}
+
     </div>
   );
 }

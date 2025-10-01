@@ -196,8 +196,7 @@ const groupEventsByTime = (events, userLocation) => {
     thisWeekend: [],
     nextWeekend: [],
     national: [],
-    international: [],
-    later: []
+    international: []
   };
 
   // Get user's country (default to Canada for Toronto)
@@ -205,11 +204,7 @@ const groupEventsByTime = (events, userLocation) => {
   const userCity = userLocation?.city?.toLowerCase() || 'toronto';
 
   events.forEach((event) => {
-    const eventDate = event?.date
-      ? new Date(event.date)
-      : (event?.startUtc
-        ? new Date(event.startUtc)
-        : (event?.startLocal ? new Date(event.startLocal) : null));
+    const eventDate = event.date ? new Date(event.date) : null;
     const daysUntilEvent = eventDate ? Math.ceil((eventDate - now) / (1000 * 60 * 60 * 24)) : null;
     const score = event.personalizedScore || 0;
     
@@ -247,17 +242,17 @@ const groupEventsByTime = (events, userLocation) => {
       eventLocationText.includes('calgary') || eventLocationText.includes('edmonton') ||
       eventLocationText.includes('ottawa') || eventLocationText.includes('winnipeg') ||
       eventLocationText.includes('halifax') || eventLocationText.includes('quebec city')
-  ) && !eventLocationText.includes(userCity);
+    ) && !eventLocationText.includes(userCity);
     
     // Local = Same city (Toronto area)
     const isLocal = !isInternational && !isNational;
 
-    // Categorize events by priority and timing
+    // Categorize events by priority
     if (score >= 90) {
       groups.mustSee.push(event);
-    } else if (isInternational) {
+    } else if (isInternational && score >= 70) {
       groups.international.push(event);
-    } else if (isNational) {
+    } else if (isNational && score >= 65) {
       groups.national.push(event);
     } else if (daysUntilEvent === 0) {
       groups.tonight.push(event);
@@ -267,8 +262,6 @@ const groupEventsByTime = (events, userLocation) => {
       groups.thisWeekend.push(event);
     } else if (daysUntilEvent > 7 && daysUntilEvent <= 14) {
       groups.nextWeekend.push(event);
-    } else if (daysUntilEvent > 14) {
-      groups.later.push(event);
     }
   });
 
@@ -284,60 +277,22 @@ export default function EnhancedEventList({
   onLocationResolved,
   onDebugUpdate
 }) {
-  // Helper to choose best outbound link for an event (get-in > direct tickets > RA > non-edmtrain > edmtrain)
-  const pickBestLink = (evt) => {
-    const candidates = [evt?.url, evt?.ticketUrl, evt?.tickets?.ticketUrl, ...(Array.isArray(evt?.urls)?evt.urls:[])].filter(u => typeof u === 'string' && u.trim() && u !== '#');
-    if (candidates.length === 0) return null;
-    const rank = (u) => {
-      const s = String(u).toLowerCase();
-      if (/\bget-in\.com\b/.test(s)) return 100;
-      if (/(ticketmaster|ticketweb|eventbrite|dice\.fm|axs\.com|tixr\.com|seetickets|showclix|frontgatetickets|universe\.com)\b/.test(s)) return 90;
-      if (/(^|\.)ra\.co\b|residentadvisor/.test(s)) return 60;
-      if (/edmtrain\.com/.test(s)) return 0;
-      return 50;
-    };
-    let best = candidates[0];
-    let bestScore = rank(best);
-    for (let i = 1; i < candidates.length; i++) {
-      const sc = rank(candidates[i]);
-      if (sc > bestScore) { bestScore = sc; best = candidates[i]; }
-    }
-    return best;
-  };
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [debugInfo, setDebugInfo] = useState(null);
-  // Lightweight debug toggle (hidden by default). Enable via UI chip or URL ?debug=1
-  const [showDebug, setShowDebug] = useState(false);
   // SURGICAL ADDITION: Location state for debugging
   const [userLocation, setUserLocation] = useState(null);
   // NEW: Notice when we fall back from detected/selected location
   const [notice, setNotice] = useState(null);
   // SURGICAL ADDITION: Collapsible groups state - START COLLAPSED
-  const [collapsedGroups, setCollapsedGroups] = useState(new Set(['mustSee', 'tonight', 'tomorrow', 'thisWeekend', 'nextWeekend', 'national', 'international', 'later']));
+  const [collapsedGroups, setCollapsedGroups] = useState(new Set(['mustSee', 'tonight', 'tomorrow', 'thisWeekend', 'nextWeekend', 'national', 'international']));
   // NEW: Local saved IDs (optimistic) + toasts
   const initialSavedIds = useMemo(() => new Set(userProfile?.savedEventIds || []), [userProfile?.savedEventIds]);
   const [savedIds, setSavedIds] = useState(initialSavedIds);
   const [toasts, setToasts] = useState([]);
   // NEW: Toggle to show only EDM/music events (default true)
   const [showEdmOnly, setShowEdmOnly] = useState(true);
-  const [showFavouritesOnly, setShowFavouritesOnly] = useState(false);
-  const [showMySubmissions, setShowMySubmissions] = useState(false);
-  const [mySubmissions, setMySubmissions] = useState(null); // null = not loaded, [] = loaded none
-  const [groupFilter, setGroupFilter] = useState('all'); // 'all' | 'national' | 'international'
-  // Hide client QA summary by default; allow opt-in via ?qa=1
-  const showClientQA = (typeof window !== 'undefined')
-    ? (new URLSearchParams(window.location.search).get('qa') === '1')
-    : false;
-  // Initialize debug from URL flag once on mount
-  useEffect(() => {
-    try {
-      if (typeof window === 'undefined') return;
-      const p = new URLSearchParams(window.location.search);
-      if (p.get('debug') === '1') setShowDebug(true);
-    } catch {}
-  }, []);
 
   // Sync when userProfile changes
   useEffect(() => { setSavedIds(new Set(userProfile?.savedEventIds || [])); }, [userProfile?.savedEventIds]);
@@ -351,14 +306,12 @@ export default function EnhancedEventList({
   // SURGICAL ADDITION: Trigger reload when filters change
   useEffect(() => {
     // Client cache to avoid constant refetching on navigation within session
-    const CACHE_KEY = 'tiko_events_cache_v2';
+  const CACHE_KEY = 'tiko_events_cache_v2';
     const keyParts = [
       location?.city || 'unknown',
       location?.latitude || 'lat',
       location?.longitude || 'lon',
-      vibeMatch,
-      showEdmOnly ? 'edm' : 'all',
-      groupFilter
+      vibeMatch
     ];
     const scopedKey = `${CACHE_KEY}:${keyParts.join('|')}`;
 
@@ -366,38 +319,33 @@ export default function EnhancedEventList({
       const raw = sessionStorage.getItem(scopedKey);
       if (raw) {
         const cached = JSON.parse(raw);
-        // 60 min TTL (hourly cache). Only trust cache if it has > 0 events.
-        if (Date.now() - cached._ts < 60 * 60 * 1000 && Array.isArray(cached.events)) {
-          if ((cached.events || []).length > 0) {
-            setEvents(cached.events);
-            setLoading(false);
-            setDebugInfo({
-              query: `Cached: ${cached.events.length} events`,
-              timestamp: new Date().toISOString(),
-              source: 'client-cache',
-              vibeMatchFilter: vibeMatch
+  // 60 min TTL (hourly cache)
+  if (Date.now() - cached._ts < 60 * 60 * 1000 && Array.isArray(cached.events)) {
+          setEvents(cached.events);
+          setLoading(false);
+          setDebugInfo({
+            query: `Cached: ${cached.events.length} events`,
+            timestamp: new Date().toISOString(),
+            source: 'client-cache',
+            vibeMatchFilter: vibeMatch
+          });
+          if (onDataSourceUpdate) {
+            onDataSourceUpdate({
+              isReal: true,
+              lastFetch: new Date().toISOString(),
+              eventsFound: cached.events.length,
+              vibeMatchFilter: vibeMatch,
+              location: location?.city || 'Toronto',
+              source: 'client-cache'
             });
-            if (onDataSourceUpdate) {
-              onDataSourceUpdate({
-                isReal: true,
-                lastFetch: new Date().toISOString(),
-                eventsFound: cached.events.length,
-                vibeMatchFilter: vibeMatch,
-                location: location?.city || 'Toronto',
-                source: 'client-cache'
-              });
-            }
-            return; // Skip network
-          } else {
-            // Clear stale zero-result cache so we fetch fresh data
-            try { sessionStorage.removeItem(scopedKey); } catch {}
           }
+          return; // Skip network
         }
       }
     } catch {}
 
     loadEvents(scopedKey);
-  }, [userProfile, location, vibeMatch, showEdmOnly, groupFilter]);
+  }, [userProfile, location, vibeMatch]);
 
   // Helper: Try browser geolocation with timeout and reverse geocode to a city string
   const tryBrowserGeo = async () => {
@@ -470,8 +418,7 @@ export default function EnhancedEventList({
 
   // Helper to build a deterministic scoped cache key
   const buildScopedKey = () => {
-    // Align with main cache key version to avoid mismatches on retry
-    const CACHE_KEY = 'tiko_events_cache_v2';
+    const CACHE_KEY = 'tiko_events_cache_v1';
     const keyParts = [
       location?.city || userLocation?.city || 'unknown',
       (location?.latitude || userLocation?.latitude || 'lat').toString(),
@@ -520,7 +467,7 @@ export default function EnhancedEventList({
           radius: '50',
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || ''),
-          edmFocus: showEdmOnly ? 'true' : 'false',
+          edmFocus: 'true',
           enhance: 'false',
           background: 'true',
           ver: 'ui-venue-recency-v1'
@@ -549,7 +496,7 @@ export default function EnhancedEventList({
           radius: '50',
           vibeMatch: vibeMatch.toString(), // SURGICAL ADDITION: Pass vibe match filter
           userEmail: (window?.tikoUserEmail || ''),
-          edmFocus: showEdmOnly ? 'true' : 'false',
+          edmFocus: 'true',
           enhance: 'false',
           background: 'true',
           ver: 'ui-venue-recency-v1'
@@ -728,29 +675,6 @@ export default function EnhancedEventList({
     }
   };
 
-  // Lazy-load my submissions when toggled on (must be above any early returns)
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      if (!showMySubmissions) return;
-      if (mySubmissions !== null) return; // already loaded
-      try {
-        const r = await fetch('/api/events/my-submissions-anon');
-        if (!active) return;
-        if (r.ok) {
-          const j = await r.json();
-          setMySubmissions(Array.isArray(j.items) ? j.items : []);
-        } else {
-          setMySubmissions([]);
-        }
-      } catch {
-        if (active) setMySubmissions([]);
-      }
-    };
-    load();
-    return () => { active = false; };
-  }, [showMySubmissions, mySubmissions]);
-
   // PRESERVED: All existing loading state handling (unchanged)
   if (loading) {
     return (
@@ -822,26 +746,9 @@ export default function EnhancedEventList({
   }
 
   // Enhanced events display with grouping
-  let filteredEvents = (events || []).filter(event => event && typeof event === 'object');
-  if (showEdmOnly) {
-    filteredEvents = filteredEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint));
-  }
-  if (showFavouritesOnly) {
-    filteredEvents = filteredEvents.filter(ev => {
-      const eventId = ev._id || ev.id || ev.eventId || ev.sourceId || ev.eventKey;
-      return eventId && savedIds.has(eventId);
-    });
-  }
-  const groupedEventsRaw = groupEventsByTime(filteredEvents, userLocation);
-  const groupedEvents = (() => {
-    if (groupFilter === 'all') return groupedEventsRaw;
-    const keysToKeep = groupFilter === 'national' ? ['national'] : ['international'];
-    const out = {};
-    for (const [k, v] of Object.entries(groupedEventsRaw)) {
-      out[k] = keysToKeep.includes(k) ? v : [];
-    }
-    return out;
-  })();
+  const filteredEvents = (events || []).filter(event => event && typeof event === 'object');
+  const edmFiltered = showEdmOnly ? filteredEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint)) : filteredEvents;
+  const groupedEvents = groupEventsByTime(edmFiltered, userLocation);
   
   const groupTitles = {
     mustSee: 'Must See',
@@ -850,8 +757,7 @@ export default function EnhancedEventList({
     thisWeekend: 'This Weekend',
     nextWeekend: 'Next Weekend',
     national: 'National',
-    international: 'International',
-    later: 'Later'
+    international: 'International'
   };
 
   // Toggle group collapse state
@@ -881,8 +787,8 @@ export default function EnhancedEventList({
           fontSize: 12
         }}>{notice}</div>
       )}
-      {/* Inline QA summary (toggle) - hidden unless ?qa=1 */}
-      {showClientQA && debugInfo?.qaSummary && (
+      {/* Inline QA summary (toggle) */}
+      {debugInfo?.qaSummary && (
         <details style={{marginBottom:12}}>
           <summary style={{cursor:'pointer',fontSize:12,color:'#ccc'}}>QA Summary (client) ▸</summary>
           <div style={{fontSize:11,lineHeight:1.4,marginTop:6,display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:8}}>
@@ -899,157 +805,16 @@ export default function EnhancedEventList({
           )}
         </details>
       )}
-      {/* Themed filter chips bar (mobile-friendly, horizontally scrollable) */}
-  <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'auto',padding:'4px 2px 10px',margin:'-4px 0 4px 0'}}>
-        <button
-          onClick={() => setShowFavouritesOnly(prev => !prev)}
-          aria-pressed={showFavouritesOnly}
-          className="filter-chip"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: showFavouritesOnly ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
-            color: showFavouritesOnly ? '#fff' : 'var(--surface-text)',
-            border: showFavouritesOnly ? '1px solid transparent' : '1px solid var(--surface-border)',
-            boxShadow: showFavouritesOnly ? '0 2px 8px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.06)'
-          }}
-        >
-          ♥ favourites
-        </button>
-
-        <button
-          onClick={() => setShowDebug(prev => !prev)}
-          aria-pressed={showDebug}
-          className="filter-chip"
-          title="Toggle debug panel"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: showDebug ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
-            color: showDebug ? '#fff' : 'var(--surface-text)',
-            border: showDebug ? '1px solid transparent' : '1px solid var(--surface-border)',
-            boxShadow: showDebug ? '0 2px 8px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.06)'
-          }}
-        >
-          🧪 debug
-        </button>
-
-        <button
-          onClick={() => setShowMySubmissions(prev => !prev)}
-          aria-pressed={showMySubmissions}
-          className="filter-chip"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: showMySubmissions ? 'linear-gradient(135deg, var(--dm-interactive), var(--dm-cta))' : 'var(--surface-bg)',
-            color: showMySubmissions ? '#fff' : 'var(--surface-text)',
-            border: showMySubmissions ? '1px solid transparent' : '1px solid var(--surface-border)',
-            boxShadow: showMySubmissions ? '0 2px 8px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.06)'
-          }}
-        >
-          📄 my submissions
-        </button>
-
-        <button
-          onClick={() => setGroupFilter(groupFilter==='national' ? 'all' : 'national')}
-          aria-pressed={groupFilter==='national'}
-          className="filter-chip"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: groupFilter==='national' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : 'var(--surface-bg)',
-            color: 'var(--surface-text)',
-            border: groupFilter==='national' ? '1px solid transparent' : '1px solid var(--surface-border)'
-          }}
-        >
-          🍁 national
-        </button>
-
-        <button
-          onClick={() => setGroupFilter(groupFilter==='international' ? 'all' : 'international')}
-          aria-pressed={groupFilter==='international'}
-          className="filter-chip"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: groupFilter==='international' ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : 'var(--surface-bg)',
-            color: 'var(--surface-text)',
-            border: groupFilter==='international' ? '1px solid transparent' : '1px solid var(--surface-border)'
-          }}
-        >
-          🌍 international
-        </button>
-
-        <button
-          onClick={() => setShowEdmOnly(prev => !prev)}
-          aria-pressed={showEdmOnly}
-          className="filter-chip"
-          title="Toggle to include non-EDM events too"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: showEdmOnly ? 'linear-gradient(90deg, rgba(255,0,204,0.18), rgba(0,207,255,0.18))' : 'var(--surface-bg)',
-            color: 'var(--surface-text)',
-            border: showEdmOnly ? '1px solid transparent' : '1px solid var(--surface-border)'
-          }}
-        >
-          ✅ EDM only
-        </button>
-
-        <button
-          onClick={() => { setGroupFilter('all'); setShowEdmOnly(false); }}
-          aria-pressed={false}
-          className="filter-chip"
-          title="Clear all filters"
-          style={{
-            padding:'6px 10px',
-            borderRadius:999,
-            background: 'var(--surface-bg)',
-            color: 'var(--surface-text)',
-            border: '1px solid var(--surface-border)'
-          }}
-        >
-          ✕ unselect all
-        </button>
+      <div style={{display:'flex',alignItems:'center',gap:12,margin:'0 0 12px 0',fontSize:12}}>
+        <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none'}}>
+          <input type="checkbox" checked={showEdmOnly} onChange={e=>setShowEdmOnly(e.target.checked)} />
+          <span>Show EDM / music events only</span>
+        </label>
+        {showEdmOnly && (
+          <span style={{opacity:0.7}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
+        )}
       </div>
       <div className={styles.eventsList}>
-        {showMySubmissions && Array.isArray(mySubmissions) && mySubmissions.length > 0 && (
-          <div className={styles.eventGroup}>
-            <div className={styles.groupHeader}>
-              <div className={styles.groupHeaderLeft}>
-                <span className={styles.groupIcon}>📝</span>
-                <h3 className={styles.groupTitle}>My Submissions ({mySubmissions.length})</h3>
-              </div>
-            </div>
-            <div className={styles.groupEvents}>
-              {mySubmissions.map((it) => (
-                <div key={it._id} className={styles.eventCard} style={{borderColor:'rgba(0,255,255,0.15)'}}>
-                  <div className={styles.eventHeader}>
-                    <div className={styles.eventTitle}>
-                      {it.tickets?.ticketUrl ? (
-                        <a href={it.tickets.ticketUrl} target="_blank" rel="noreferrer" className="link" style={{color:'#DADADA'}}>
-                          {it.title || '(untitled)'}
-                        </a>
-                      ) : (
-                        <span style={{color:'#DADADA'}}>{it.title || '(untitled)'}</span>
-                      )}
-                    </div>
-                    <div className={styles.eventMetaRight}>
-                      <span className={styles.scorePill} style={{background:'#1a1f2e',borderColor:'rgba(0,255,255,0.15)',color:'#9CA3AF'}}>Submitted</span>
-                    </div>
-                  </div>
-                  <div className={styles.eventMeta}>
-                    <div className={styles.eventDate} style={{color:'#9CA3AF'}}>{new Date(it.startUtc).toLocaleString()}</div>
-                    <div className={styles.eventVenue} style={{color:'#8B93A6'}}>
-                      {it.venue?.name}{it.venue?.city ? `, ${it.venue.city}` : ''}
-                    </div>
-                    <div className={styles.eventPrice} style={{color:'#9CA3AF'}}>Status: {it.status}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
           if (groupEvents.length === 0) return null;
           
@@ -1149,12 +914,8 @@ export default function EnhancedEventList({
                   return;
                 }
                 
-                // Use the same helper as the ticket button so behavior is consistent
-                const best = pickBestLink(event);
-                if (best) {
-                  console.log('🚀 Opening best event URL:', best);
-                  window.open(best, '_blank');
-                } else if (event.url && event.url !== '#') {
+                // Use event.url instead of ticketUrl (based on DB analysis)
+                if (event.url && event.url !== '#') {
                   console.log('🚀 Opening event URL:', event.url);
                   window.open(event.url, '_blank');
                 } else if (event.ticketUrl && event.ticketUrl !== '#') {
@@ -1260,46 +1021,6 @@ export default function EnhancedEventList({
                 </span>
               </div>
 
-              {/* Artist links row (Spotify/SoundCloud) */}
-              {Array.isArray(event.artists) && event.artists.length > 0 && (
-                <div className={styles.artistLinksRow}>
-                  {event.artists.slice(0, 3).map((a, idx) => {
-                    const name = typeof a === 'object' ? a?.name : a;
-                    const spotifyId = typeof a === 'object' ? a?.spotifyId : null;
-                    const scUrl = typeof a === 'object' ? a?.soundcloudUrl : null;
-                    return (
-                      <div key={idx} className={styles.artistLinkItem} title={name || 'Artist'}>
-                        <span className={styles.artistName}>{name}</span>
-                        <span className={styles.linkIcons}>
-                          {spotifyId && (
-                            <a
-                              href={`https://open.spotify.com/artist/${encodeURIComponent(spotifyId)}`}
-                              target="_blank" rel="noopener noreferrer"
-                              aria-label="Open Spotify artist"
-                              onClick={(e)=>e.stopPropagation()}
-                              className={styles.iconLink}
-                            >
-                              🎧
-                            </a>
-                          )}
-                          {scUrl && (
-                            <a
-                              href={scUrl}
-                              target="_blank" rel="noopener noreferrer"
-                              aria-label="Open SoundCloud artist"
-                              onClick={(e)=>e.stopPropagation()}
-                              className={styles.iconLink}
-                            >
-                              ☁️
-                            </a>
-                          )}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
               {/* Generate "why this matches you" insights with tooltips */}
               <div className={styles.matchInsights}>
                 {(() => {
@@ -1361,9 +1082,9 @@ export default function EnhancedEventList({
 
               {/* Compact action row */}
               <div className={styles.compactActions}>
-                {pickBestLink(event) && !event.isSoldOut && (
+                {event.ticketUrl && !event.isSoldOut && (
                   <a
-                    href={pickBestLink(event)}
+                    href={event.ticketUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={styles.compactTicketButton}
@@ -1389,7 +1110,7 @@ export default function EnhancedEventList({
       </div>
 
       {/* PRESERVED: Debug information for successful loads (unchanged) */}
-      {debugInfo && showDebug && (
+      {debugInfo && (
         <div className={styles.debugInfo}>
           <h4>Debug Information</h4>
           <p><strong>Query:</strong> {debugInfo.query}</p>
