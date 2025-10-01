@@ -1,10 +1,10 @@
-// Lightweight debug endpoint to inspect server-side score vs vibe filter application
-// GET /api/debug/score-check?name=Test&genres=house,techno&vibe=60
+// Lightweight debug endpoint to inspect server-side score vs threshold application
+// GET /api/debug/score-check?name=Test&genres=house,techno&min=60
 import { computeFallbackScoreDetailed } from '../events/enhanced';
 
 export default function handler(req, res) {
   try {
-    const { name = 'Test Event', genres = '', vibe = '0' } = req.query;
+    const { name = 'Test Event', genres = '', min = '0' } = req.query;
     const event = {
       name: String(name),
       genres: String(genres).split(',').map(s => s.trim()).filter(Boolean),
@@ -13,9 +13,9 @@ export default function handler(req, res) {
     };
     const details = computeFallbackScoreDetailed(event, {});
     const personalizedScore = details.score;
-    const vibeMatch = parseInt(vibe, 10) || 0;
-    const passes = (Number.isFinite(vibeMatch) && vibeMatch > 0) ? (vibeMatch >= vibeMatch) : (personalizedScore >= (parseInt(vibe,10)||0));
-    return res.status(200).json({ personalizedScore, vibeMatch, passes, breakdown: details.breakdown });
+    const threshold = parseInt(min, 10) || 0;
+    const passes = personalizedScore >= threshold;
+    return res.status(200).json({ personalizedScore, threshold, passes, breakdown: details.breakdown });
   } catch (e) {
     return res.status(500).json({ error: e?.message || 'unknown-error' });
   }
