@@ -619,6 +619,18 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   };
 }
 
+// Lightweight wrapper for legacy imports. Returns only the numeric score.
+// This maintains compatibility with modules that import { computeFallbackScore } from './enhanced'.
+export function computeFallbackScore(event, userPrefs = {}) {
+  try {
+    const details = computeFallbackScoreDetailed(event, userPrefs);
+    const v = Number(details?.score);
+    return Number.isFinite(v) ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
 // Resolve a human-friendly venue name from multiple possible fields
 export function resolveVenueName(ev) {
   try {
