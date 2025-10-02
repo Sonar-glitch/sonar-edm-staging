@@ -11,7 +11,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
     const session = await getServerSession(req, res, authOptions);
-  const { title, date, venueName, city, region, country, address, ticketUrl, artists = [], genres = [], links = {}, autoFilled = {}, sources = {}, originalLocal = {} } = req.body || {};
+  const { title, date, venueName, city, region, country, address, ticketUrl, artists = [], genres = [], links = {}, autoFilled = {}, sources = {}, originalLocal = {}, durationDays = 1, note = '', ticketLinkType } = req.body || {};
     if (!date || !venueName) return res.status(400).json({ error: 'Missing required fields' });
     if (!ticketUrl) return res.status(400).json({ error: 'Ticket/Event link required for verification' });
 
@@ -51,7 +51,9 @@ export default async function handler(req, res) {
       title: derivedTitle ? String(derivedTitle).trim() : undefined,
       startUtc: new Date(date),
       venue: { name: String(venueName).trim(), city: city ? String(city).trim() : undefined, region: region || undefined, country: country || undefined, address: address || undefined },
-      tickets: { ticketUrl, verified: true, verification: v },
+      tickets: { ticketUrl, verified: true, verification: v, linkType: ticketLinkType || sources?.linkType || 'more' },
+      durationDays: Number.isFinite(durationDays) ? durationDays : 1,
+      note: note || undefined,
       artists: artistList,
       genres: genreList,
       sources: Object.keys(sources||{}).length ? sources : undefined,

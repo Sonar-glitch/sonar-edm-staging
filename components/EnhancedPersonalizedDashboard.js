@@ -16,6 +16,7 @@ const EnhancedLocationSearch = dynamic(() => import('./EnhancedLocationSearch'),
 const TasteCollectionProgress = dynamic(() => import('./TasteCollectionProgress'), { ssr: false });
 const ConfidenceIndicator = dynamic(() => import('./ConfidenceIndicator'), { ssr: false });
 const UserProfileButton = dynamic(() => import('./UserProfileButton'), { ssr: false });
+const UserEventSuggestForm = dynamic(() => import('./UserEventSuggestForm'), { ssr: false });
 
 export default function EnhancedPersonalizedDashboard() {
   const { data: session, status } = useSession();
@@ -27,6 +28,7 @@ export default function EnhancedPersonalizedDashboard() {
   const [tasteCollectionStatus, setTasteCollectionStatus] = useState('checking');
   const [eventsLoadingStatus, setEventsLoadingStatus] = useState('pending');
   const [isDemoMode, setIsDemoMode] = useState(false); // Track if using demo data
+  const [showAddEvent, setShowAddEvent] = useState(false);
 
   // ENHANCED: Data source tracking with weekly deltas
   const [dataSources, setDataSources] = useState({
@@ -1282,8 +1284,51 @@ export default function EnhancedPersonalizedDashboard() {
               <div className={styles.cardHeader}>
                 <h2 className={styles.cardTitle}>Events Matching Your Vibe</h2>
                 {getDataIndicator('events')}
+                <div style={{ marginLeft: 'auto' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEvent(v => !v)}
+                    className="btn btn-sm"
+                    style={{
+                      background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
+                      border: 'none', color: '#fff', padding: '6px 10px', borderRadius: 6,
+                      cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700
+                    }}
+                    aria-expanded={showAddEvent}
+                    aria-controls="add-event-panel"
+                  >
+                    {showAddEvent ? 'Close' : '+ Event'}
+                  </button>
+                </div>
               </div>
               <div className={styles.cardContent}>
+                {/* Collapsible Add Event panel integrated with admin approvals */}
+                {showAddEvent && (
+                  <div id="add-event-panel" style={{
+                    marginBottom: 16,
+                    border: '1px solid rgba(0,255,255,0.12)',
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    background: 'rgba(21,21,31,0.65)'
+                  }}>
+                    <div style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span>🆕</span>
+                        <strong style={{ color: '#E6E6E6' }}>New Event</strong>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#9CA3AF' }}>Goes to Admin for approval</div>
+                    </div>
+                    <div style={{ padding: 12 }}>
+                      <UserEventSuggestForm
+                        defaultCity={(eventFilters?.location?.city || userLocation?.city) || ''}
+                        onSuccess={() => {
+                          setShowAddEvent(false);
+                        }}
+                        onClose={() => setShowAddEvent(false)}
+                      />
+                    </div>
+                  </div>
+                )}
                 <div style={{ marginBottom: '1rem' }}>
                   <label style={{ 
                     display: 'block', 

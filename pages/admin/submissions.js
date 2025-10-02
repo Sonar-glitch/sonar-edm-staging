@@ -66,6 +66,10 @@ export default function SubmissionsAdmin({ pending }) {
                   </div>
                 </div>
                 {item.title && <div className="text-base font-semibold" style={{color:'#DADADA'}}>{item.title}</div>}
+                <div className="text-xs mt-1" style={{color:'#8B93A6'}}>
+                  {item.durationDays ? `${item.durationDays} ${item.durationDays===1?'day':'days'}` : '1 day'}
+                  {item.tickets?.linkType ? ` · ${String(item.tickets.linkType)}` : ''}
+                </div>
                 {item.venue?.address && <div className="text-xs" style={{color:'#8B93A6'}}>{item.venue.address}</div>}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {Array.isArray(item.artists) && item.artists.map(a => (

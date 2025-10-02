@@ -11,6 +11,8 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
     region: '',
     country: '',
     ticketUrl: '',
+    ticketLinkType: 'more',
+    durationDays: 1,
     artists: '',
     genres: '',
     startTime: '', // HH:MM (24h)
@@ -352,6 +354,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         genres: genreArr,
         // preserve backward compatibility: send combined ISO in `date`
         date: startISO || form.date,
+        durationDays: Number.isFinite(form.durationDays) ? form.durationDays : 1,
         endDateISO: endISO,
         autoFilled: {
           title: !!(linkStatus.details?.details?.title),
@@ -363,7 +366,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
           artists: !!form.artists,
           genres: !!form.genres
         },
-        sources: linkStatus.details ? { link: true } : {},
+        sources: linkStatus.details ? { link: true, linkType: form.ticketLinkType } : { linkType: form.ticketLinkType },
         originalLocal: { date: form.date, startTime: form.startTime, endTime: form.endTime || null }
       };
 
@@ -372,7 +375,7 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
       if (!resp.ok) throw new Error(data?.message || data?.error || 'Submit failed');
   try { document.cookie = `submissionKey=${encodeURIComponent(data.id)}; Path=/; Max-Age=${60*60*24*30}`; } catch {}
       setOk(true);
-      setForm({ title: '', date: '', startTime: '', endTime:'', venueName: '', address: '', city: defaultCity || '', region: '', country: '', ticketUrl: '', artists: '', genres: '', links: { spotify: '', soundcloud: '', other: '' } });
+  setForm({ title: '', date: '', startTime: '', endTime:'', venueName: '', address: '', city: defaultCity || '', region: '', country: '', ticketUrl: '', ticketLinkType: 'more', durationDays: 1, artists: '', genres: '', links: { spotify: '', soundcloud: '', other: '' } });
       setAutoGenres([]);
       setActive('ticketUrl');
       onSuccess && onSuccess(data);
@@ -554,6 +557,28 @@ export default function UserEventSuggestForm({ onSuccess, onClose, defaultCity }
         <div className="md:col-span-2">
           <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Event title (optional)</label>
           <input aria-label="Event title" className={inputClass('title')} style={{...inputStyle('title'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="Event title (optional)" value={form.title} onFocus={()=>setActive('title')} onChange={e=>setForm({...form, title:e.target.value})} />
+        </div>
+
+        {/* Duration and Ticket Link Type (aligned with screenshots) */}
+        <div>
+          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Duration</label>
+          <select className="select select-bordered w-full" value={form.durationDays} onChange={e=>setForm({...form, durationDays: parseInt(e.target.value)||1})} style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}>
+            {[1,2,3,4,5,6,7].map(d => (<option key={d} value={d}>{d} {d===1?'Day':'Days'}</option>))}
+          </select>
+        </div>
+        <div>
+          <label className="text-sm mb-1 block" style={{color:'#9CA3AF'}}>Ticket Link</label>
+          <div className="flex gap-2">
+            <select className="select select-bordered" value={form.ticketLinkType} onChange={e=>setForm({...form, ticketLinkType: e.target.value})} style={{background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}}>
+              <option value="more">More</option>
+              <option value="website">Event Website Link</option>
+              <option value="guestlist">Guestlist Link</option>
+              <option value="instagram">Instagram Link</option>
+              <option value="facebook">Facebook Event Link</option>
+              <option value="multiday">Multi-Day Ticket Link</option>
+            </select>
+            <input aria-label="Ticket URL" className={inputClass('ticketUrl')} style={{...inputStyle('ticketUrl'), background:'#11131a', color:'#E6E6E6', borderColor:'rgba(0,255,255,0.15)'}} placeholder="https://…" value={form.ticketUrl} onChange={e=>{ setForm({...form, ticketUrl:e.target.value}); }} />
+          </div>
         </div>
 
         {/* Artists */}
