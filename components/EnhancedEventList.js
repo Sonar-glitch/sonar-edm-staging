@@ -4,6 +4,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import TasteMatchVisuals from './TasteMatchVisuals';
+import EnhancedEventFilters from './EnhancedEventFilters';
+import EnhancedEventCard from './EnhancedEventCard';
 import styles from '../styles/EnhancedEventList.module.css';
 
 // Enhanced Circular Progress Component - SOLID COMPLETION CIRCLE
@@ -296,6 +298,17 @@ export default function EnhancedEventList({
   const [toasts, setToasts] = useState([]);
   // NEW: Toggle to show only EDM/music events (default true)
   const [showEdmOnly, setShowEdmOnly] = useState(true);
+  // Classic layout UI filters (defaults follow incoming vibeMatch)
+  const [uiFilters, setUiFilters] = useState({
+    vibeMatch: Number(vibeMatch) || 0,
+    eventType: 'all',
+    distance: 'all'
+  });
+
+  // Keep UI slider in sync if parent vibeMatch changes
+  useEffect(() => {
+    setUiFilters(prev => ({ ...prev, vibeMatch: Number(vibeMatch) || 0 }));
+  }, [vibeMatch]);
 
   // Sync when userProfile changes
   useEffect(() => { setSavedIds(new Set(userProfile?.savedEventIds || [])); }, [userProfile?.savedEventIds]);
@@ -748,33 +761,53 @@ export default function EnhancedEventList({
     );
   }
 
-  // Enhanced events display with grouping
-  const filteredEvents = (events || []).filter(event => event && typeof event === 'object');
-  const edmFiltered = showEdmOnly ? filteredEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint)) : filteredEvents;
-  const groupedEvents = groupEventsByTime(edmFiltered, userLocation);
-  
-  const groupTitles = {
-    mustSee: 'Must See',
-    tonight: 'Tonight',
-    tomorrow: 'Tomorrow', 
-    thisWeekend: 'This Weekend',
-    nextWeekend: 'Next Weekend',
-    national: 'National',
-    international: 'International'
+  // Classic events display (flat list) with client-side filters
+  const allEvents = (events || []).filter(e => e && typeof e === 'object');
+  const edmFiltered = showEdmOnly
+    ? allEvents.filter(ev => ev.classification && (ev.classification.isEDM || ev.classification.hasEDMGenre || ev.classification.hasMusicHint))
+    : allEvents;
+
+  // Helpers for distance and venue type filtering
+  const eventMatchesDistance = (ev) => {
+    if (uiFilters.distance === 'all' || !userLocation) return true;
+    // Build a simple city/venue text for heuristics
+    const evLoc = typeof ev.location === 'object'
+      ? (ev.location?.city || ev.location?.name || '')
+      : (ev.location || '');
+    const evVenue = typeof ev.venue === 'object' ? (ev.venue?.city || ev.venue?.address || '') : '';
+    const txt = `${evLoc} ${evVenue}`.toLowerCase();
+    const userCity = String(userLocation?.city || '').toLowerCase();
+    const international = (
+      /new york|los angeles|chicago|miami|las vegas|san francisco|boston|seattle|detroit|philadelphia|london|berlin|amsterdam|paris|madrid|rome|barcelona|prague|tokyo|sydney|melbourne|mexico city/.test(txt)
+    );
+    const national = !international && (
+      /montreal|vancouver|calgary|edmonton|ottawa|winnipeg|halifax|quebec city/.test(txt)
+    ) && !txt.includes(userCity);
+    const local = !international && !national;
+    if (uiFilters.distance === 'local') return local;
+    if (uiFilters.distance === 'national') return national;
+    if (uiFilters.distance === 'international') return international;
+    return true;
   };
 
-  // Toggle group collapse state
-  const toggleGroupCollapse = (groupKey) => {
-    setCollapsedGroups(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(groupKey)) {
-        newSet.delete(groupKey);
-      } else {
-        newSet.add(groupKey);
-      }
-      return newSet;
-    });
+  const eventMatchesType = (ev) => {
+    if (uiFilters.eventType === 'all') return true;
+    const vname = typeof ev.venue === 'object' ? (ev.venue?.name || '') : (ev.venue || '');
+    const vt = String(ev.venueType || '').toLowerCase();
+    const hay = `${vname} ${vt}`.toLowerCase();
+    return hay.includes(uiFilters.eventType.toLowerCase());
   };
+
+  const vibeScore = (ev) => {
+    const base = Number.isFinite(ev?.personalizedScore) ? ev.personalizedScore : (Number.isFinite(ev?.matchScore) ? ev.matchScore : 0);
+    return Math.max(0, Math.min(100, base));
+  };
+
+  const processedEvents = edmFiltered
+    .filter(ev => vibeScore(ev) >= (Number(uiFilters.vibeMatch) || 0))
+    .filter(eventMatchesDistance)
+    .filter(eventMatchesType)
+    .sort((a, b) => vibeScore(b) - vibeScore(a));
 
   return (
     <div className={styles.container}>
@@ -808,13 +841,14 @@ export default function EnhancedEventList({
           )}
         </details>
       )}
-      <div style={{display:'flex',alignItems:'center',gap:12,margin:'0 0 12px 0',fontSize:12}}>
+      {/* Filters + controls */}
+      <div style={{display:'flex',alignItems:'center',gap:12,margin:'0 0 12px 0',fontSize:12, flexWrap:'wrap'}}>
         <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none'}}>
           <input type="checkbox" checked={showEdmOnly} onChange={e=>setShowEdmOnly(e.target.checked)} />
           <span>Show EDM / music events only</span>
         </label>
         {showEdmOnly && (
-          <span style={{opacity:0.7}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
+          <span style={{opacity:0.7}}>Filtered: {edmFiltered.length}/{allEvents.length}</span>
         )}
         <a
           href="/events/suggest"
@@ -833,299 +867,19 @@ export default function EnhancedEventList({
           Submit Event
         </a>
       </div>
+      {/* Classic filters panel */}
+      <div style={{ marginBottom: 12 }}>
+        <EnhancedEventFilters
+          initialFilters={uiFilters}
+          onFilterChange={(f) => setUiFilters(f)}
+        />
+      </div>
+
+      {/* Classic list of enhanced event cards */}
       <div className={styles.eventsList}>
-        {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
-          if (groupEvents.length === 0) return null;
-          
-          const isCollapsed = collapsedGroups.has(groupKey);
-
-          return (
-            <div key={groupKey} className={styles.eventGroup}>
-              <div 
-                className={styles.groupHeader}
-                onClick={() => toggleGroupCollapse(groupKey)}
-              >
-                <div className={styles.groupHeaderLeft}>
-                  <span className={styles.groupIcon}>
-                    {groupKey === 'mustSee' ? '🎯' : 
-                     groupKey === 'tonight' ? '🌙' : 
-                     groupKey === 'tomorrow' ? '🌅' : 
-                     groupKey === 'thisWeekend' ? '🎉' : 
-                     groupKey === 'nextWeekend' ? '📅' : 
-                     groupKey === 'national' ? '🍁' :
-                     groupKey === 'international' ? '🌍' : '🎵'}
-                  </span>
-                  <h3 className={styles.groupTitle}>
-                    {groupTitles[groupKey]} ({groupEvents.length})
-                  </h3>
-                </div>
-                <div className={styles.groupHeaderRight}>
-                  <span className={styles.collapseIcon}>
-                    {isCollapsed ? '▶' : '▼'}
-                  </span>
-                </div>
-              </div>
-              
-              {!isCollapsed && (
-                <div className={styles.groupEvents}>
-                  {groupEvents.map((event, index) => {
-          // Format date and time for better display
-          const eventDate = event.date ? new Date(event.date) : null;
-          const now = new Date();
-          const daysUntilEvent = eventDate ? Math.ceil((eventDate - now) / (1000 * 60 * 60 * 24)) : null;
-          
-          let dateDisplay = 'Date TBD';
-          let timeDisplay = '';
-          let urgencyClass = '';
-          
-          if (eventDate) {
-            const dateStr = eventDate.toLocaleDateString('en-US', { 
-              weekday: 'short', 
-              month: 'short', 
-              day: 'numeric' 
-            });
-            
-            // Format time in user's timezone
-            const timeStr = eventDate.toLocaleTimeString('en-US', {
-              hour: 'numeric',
-              minute: '2-digit',
-              hour12: true
-            });
-            
-            timeDisplay = timeStr;
-            
-            if (daysUntilEvent < 0) {
-              dateDisplay = `${dateStr} (Past)`;
-              urgencyClass = styles.pastEvent;
-            } else if (daysUntilEvent === 0) {
-              dateDisplay = `${dateStr} (Today!)`;
-              urgencyClass = styles.todayEvent;
-            } else if (daysUntilEvent <= 7) {
-              dateDisplay = `${dateStr} (${daysUntilEvent} days)`;
-              urgencyClass = styles.soonEvent;
-            } else if (daysUntilEvent <= 30) {
-              dateDisplay = `${dateStr} (${daysUntilEvent} days)`;
-              urgencyClass = styles.thisMonthEvent;
-            } else {
-              dateDisplay = `${dateStr} (${daysUntilEvent} days)`;
-              urgencyClass = styles.futureEvent;
-            }
-          }
-          
-      const eventId = event._id || event.id;
-  const isFav = savedIds.has(eventId);
-      return (
-            <div 
-        key={eventId || index} 
-              className={`${styles.compactEventCard} ${urgencyClass}`}
-              onClick={(e) => {
-                console.log('🔗 Event card clicked:', {
-                  eventName: event.name,
-                  url: event.url,
-                  ticketUrl: event.ticketUrl,
-                  hasUrl: !!event.url,
-                  urlValid: event.url && event.url !== '#'
-                });
-                
-                // Prevent event bubbling from button clicks
-                if (e.target.closest('a')) {
-                  console.log('📎 Click was on ticket button, not card');
-                  return;
-                }
-                
-                // Use event.url instead of ticketUrl (based on DB analysis)
-                if (event.url && event.url !== '#') {
-                  console.log('🚀 Opening event URL:', event.url);
-                  window.open(event.url, '_blank');
-                } else if (event.ticketUrl && event.ticketUrl !== '#') {
-                  console.log('🚀 Opening ticket URL:', event.ticketUrl);
-                  window.open(event.ticketUrl, '_blank');
-                } else {
-                  console.log('❌ No valid URL found');
-                }
-              }}
-              style={{ cursor: (event.url || event.ticketUrl) && (event.url !== '#' && event.ticketUrl !== '#') ? 'pointer' : 'default' }}
-            >
-              {/* Improved header with title, location, date/time, and match score */}
-              <div className={styles.compactHeader}>
-                <div className={styles.eventTitleCompact}>
-                  <div className={styles.titleLocationRow}>
-                    <h4 className={styles.eventTitleText}>{event.name || 'Untitled Event'}</h4>
-                    <span className={styles.locationBadge}>
-                      {typeof event.location === 'object' ? (event.location?.city || event.location?.name || 'Location TBD') : (event.location || 'Location TBD')}
-                    </span>
-                    {event.isSoldOut && (
-                      <span className={styles.soldOutBadge} title="Tickets are sold out">SOLD OUT</span>
-                    )}
-                  </div>
-                  <div className={styles.dateTimeRow}>
-                    <div className={styles.eventDateCompact}>{dateDisplay}</div>
-                    {timeDisplay && (
-                      <div className={styles.eventTimeCompact}>{timeDisplay}</div>
-                    )}
-                  </div>
-                </div>
-                <div className={styles.matchScoreCompact}>
-                  <EnhancedCircularProgress 
-                    score={Number.isFinite(event?.personalizedScore) ? event.personalizedScore : (Number.isFinite(event?.matchScore) ? event.matchScore : 0)}
-                    event={event}
-                    userProfile={userProfile}
-                  />
-                  <button
-                    type="button"
-                    className={styles.saveButton}
-                    aria-label={isFav ? 'Unsave event' : 'Save event'}
-                    onClick={async (btnEvt) => {
-                      btnEvt.stopPropagation();
-                      if (!eventId) return;
-                      const next = new Set(savedIds);
-                      const willSave = !isFav;
-                      // Optimistic update
-                      if (willSave) {
-                        next.add(eventId);
-                        pushToast('Event saved ✓', 'success');
-                      } else {
-                        next.delete(eventId);
-                        pushToast('Removed from favourites', 'neutral');
-                      }
-                      setSavedIds(next);
-                      // Broadcast update so favourites page can sync
-                      try { window.dispatchEvent(new CustomEvent('favouritesUpdated', { detail: { eventId, action: willSave ? 'added' : 'removed', allIds: Array.from(next) } })); } catch {}
-                      try {
-                        const res = willSave
-                          ? await fetch('/api/user/favourites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId }) })
-                          : await fetch(`/api/user/favourites?eventId=${eventId}`, { method: 'DELETE' });
-                        if (!res.ok) {
-                          // Revert on failure
-                          const reverted = new Set(savedIds);
-                          setSavedIds(reverted);
-                          pushToast('Failed to update favourites', 'error');
-                        }
-                        // Send taste-activity feedback
-                        try {
-                          await fetch('/api/user/update-taste-activity', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ type: willSave ? 'favourite_added' : 'favourite_removed', eventId })
-                          });
-                        } catch {}
-                      } catch (e) {
-                        const reverted = new Set(savedIds);
-                        setSavedIds(reverted);
-                        pushToast('Network error updating favourites', 'error');
-                      }
-                    }}
-                    style={{
-                      marginTop: 6,
-                      background: isFav ? 'linear-gradient(90deg,#ff006e,#ff4fa3)' : 'rgba(255,255,255,0.08)',
-                      border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
-                      fontSize: 10,
-                      padding: '4px 8px',
-                      borderRadius: 12,
-                      cursor: 'pointer',
-                      transition: 'background .25s'
-                    }}
-                  >{isFav ? 'Saved' : 'Save'}</button>
-                </div>
-              </div>
-
-              {/* Venue info without location (moved to header) */}
-              <div className={styles.compactVenueInfo}>
-                <span 
-                  className={styles.venueName}
-                  title={`Venue: ${event.displayVenue || (typeof event.venue === 'object' ? (event.venue?.name || 'TBD') : (event.venue || 'Venue details TBD'))}`}
-                >
-                  {event.displayVenue || (typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBD') : (event.venue || 'Venue TBD'))}
-                </span>
-              </div>
-
-              {/* Generate "why this matches you" insights with tooltips */}
-              <div className={styles.matchInsights}>
-                {(() => {
-                  const insights = [];
-                  const score = event.personalizedScore || 0;
-                  
-                  // High match insights with explanations
-                  if (score >= 80) {
-                    insights.push({
-                      text: "🎯 Perfect vibe match",
-                      tooltip: "Score 80%+ indicates excellent compatibility with your music taste profile based on genre, venue, artist, timing, and sound analysis"
-                    });
-                  } else if (score >= 60) {
-                    insights.push({
-                      text: "✨ Strong music compatibility", 
-                      tooltip: "Score 60-79% shows good alignment with your preferences, particularly in genre and artist matching"
-                    });
-                  }
-                  
-                  // Artist-based insights
-                  if (event.artists && event.artists.length > 0) {
-                    const artists = event.artists.slice(0, 2).map(a => typeof a === 'object' ? a.name : a);
-                    if (artists.length > 0) {
-                      insights.push({
-                        text: `🎧 Features ${artists.join(', ')}`,
-                        tooltip: `${event.artists.length} artist(s) performing. Artist variety contributes ${Math.round((event.artists.length * 4 + 8) * 100 / score)}% to your match score`
-                      });
-                    }
-                  }
-                  
-                  // Genre insights with tooltips
-                  if (event.genres && event.genres.length > 0) {
-                    const topGenres = event.genres.slice(0, 2);
-                    insights.push({
-                      text: `🎵 ${topGenres.join(' & ')} vibes`,
-                      tooltip: `Genre matching based on ${event.genres.length} genre(s). Genre compatibility contributes to your overall match score`
-                    });
-                  }
-                  
-                  // Urgency insights with tooltips
-                  if (urgencyClass === styles.tonightEvent || urgencyClass === styles.tomorrowEvent) {
-                    insights.push({
-                      text: "⚡ Happening soon",
-                      tooltip: "Events happening within 1-2 days get higher timing scores due to urgency and spontaneity factor"
-                    });
-                  }
-                  
-                  return insights.slice(0, 3).map((insight, idx) => (
-                    <span 
-                      key={idx} 
-                      className={styles.insightTag}
-                      title={typeof insight === 'object' ? insight.tooltip : undefined}
-                    >
-                      {typeof insight === 'object' ? insight.text : insight}
-                    </span>
-                  ));
-                })()}
-              </div>
-
-              {/* Compact action row */}
-              <div className={styles.compactActions}>
-                {event.ticketUrl && !event.isSoldOut && (
-                  <a
-                    href={event.ticketUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.compactTicketButton}
-                  >
-                    Get Tickets
-                  </a>
-                )}
-                {event.isSoldOut && (
-                  <div className={styles.soldOutPill} title="Tickets are sold out">Sold Out</div>
-                )}
-                <div className={styles.compactPrice}>
-                  {formatPrice(event.priceRange)}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {processedEvents.map((ev, idx) => (
+          <EnhancedEventCard key={ev._id || ev.id || idx} event={ev} />
+        ))}
       </div>
 
       {/* PRESERVED: Debug information for successful loads (unchanged) */}
