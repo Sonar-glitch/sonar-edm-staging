@@ -206,7 +206,10 @@ const groupEventsByTime = (events, userLocation) => {
   events.forEach((event) => {
     const eventDate = event.date ? new Date(event.date) : null;
     const daysUntilEvent = eventDate ? Math.ceil((eventDate - now) / (1000 * 60 * 60 * 24)) : null;
-    const score = event.personalizedScore || 0;
+    // UI-side sanity: clamp extreme values and prefer server hardCap if present
+    const raw = Number(event.personalizedScore ?? event.matchScore ?? 0);
+    const cappedByServer = Number.isFinite(event.hardCap) ? Math.min(raw, Number(event.hardCap)) : raw;
+    const score = Math.max(0, Math.min(100, cappedByServer));
     
     // FIXED: Proper International = Different Country, National = Different City
     const eventLocation = typeof event.location === 'object' ? 
@@ -247,8 +250,8 @@ const groupEventsByTime = (events, userLocation) => {
     // Local = Same city (Toronto area)
     const isLocal = !isInternational && !isNational;
 
-    // Categorize events by priority
-    if (score >= 90) {
+    // Categorize events by priority (stricter mustSee; reduce exaggeration)
+    if (score >= 95) {
       groups.mustSee.push(event);
     } else if (isInternational && score >= 70) {
       groups.international.push(event);
@@ -813,6 +816,22 @@ export default function EnhancedEventList({
         {showEdmOnly && (
           <span style={{opacity:0.7}}>Filtered: {edmFiltered.length}/{filteredEvents.length}</span>
         )}
+        <a
+          href="/events/suggest"
+          style={{
+            marginLeft: 'auto',
+            padding: '6px 10px',
+            borderRadius: 8,
+            background: 'linear-gradient(135deg, var(--tiko-gradient-start), var(--tiko-gradient-end))',
+            color: '#fff',
+            textDecoration: 'none',
+            fontWeight: 600,
+            border: '1px solid rgba(255,255,255,0.15)'
+          }}
+          title="Submit a missing event"
+        >
+          Submit Event
+        </a>
       </div>
       <div className={styles.eventsList}>
         {Object.entries(groupedEvents).map(([groupKey, groupEvents]) => {
