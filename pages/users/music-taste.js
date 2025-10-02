@@ -75,13 +75,13 @@ export default function MusicTastePage() {
             {/* Baseline + Weekly Boosts UI */}
             <section className="mt-6">
               <h2 className="text-lg font-medium mb-2">Weekly Boosts</h2>
-              <div className="text-sm text-white/70 mb-3">Baseline reflects your average; boosts apply from last 7 days of listening.</div>
+              <div className="text-sm text-white/70 mb-3">Weighted baseline; boosts reflect your last 7 days of listening.</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(profile.topGenres || []).slice(0, 5).map((g, idx) => (
                   <div key={idx} className="bg-white/5 border border-white/10 rounded-xl p-3">
                     <div className="flex justify-between text-sm">
                       <span className="text-white/80">{g.genre}</span>
-                      <span className="text-white/60">Baseline: {Math.round(g.percentage)}%</span>
+                      <span className="text-white/60">Weight: {Math.round(g.percentage)}%</span>
                     </div>
                     <div className="mt-2 flex items-center gap-2">
                       <span className="text-cyan-300 text-xs">Weekly +</span>
@@ -115,82 +115,5 @@ export default function MusicTastePage() {
         )}
       </main>
     </div>
-  );
-}
-import { useEffect, useState } from 'react';
-import { useSession } from 'next-auth/react';
-import Navigation from '@/components/Navigation';
-import CompactMusicTaste from '@/components/CompactMusicTaste';
-import CompactSeasonalVibes from '@/components/CompactSeasonalVibes';
-import TasteCollectionProgress from '@/components/TasteCollectionProgress';
-
-export default function MusicTaste() {
-  const { data: session, status } = useSession();
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (!session) { setLoading(false); return; }
-    (async () => {
-      try {
-        setLoading(true);
-        const res = await fetch('/api/user/cached-dashboard-data');
-        const data = await res.json();
-        setProfile(data || {});
-      } catch (e) {
-        setError(e.message || 'Failed to load profile');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [session, status]);
-
-  return (
-    <div className="min-h-screen bg-black text-white">
-      <Navigation />
-      <main className="max-w-5xl mx-auto px-4 py-6">
-        <h1 className="text-2xl font-semibold mb-4">Music Taste</h1>
-        {!session && (
-          <div className="bg-white/5 border border-white/10 rounded-xl p-4 text-sm">
-            Please sign in to see your personalized music taste.
-          </div>
-        )}
-        {loading && (
-          <div className="animate-pulse text-white/60">Loading…</div>
-        )}
-        {error && (
-          <div className="text-red-400">{error}</div>
-        )}
-        {profile && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Top 5 and Sound Characteristics are part of CompactMusicTaste */}
-            <div className="col-span-1">
-              <CompactMusicTaste data={profile} />
-            </div>
-            <div className="col-span-1">
-              <CompactSeasonalVibes data={profile?.seasonalProfile || profile?.seasonalPreferences} dataSource={profile?.dataSource || 'aggregate'} />
-              <div className="mt-4">
-                <TasteCollectionProgress />
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
-import dynamic from 'next/dynamic';
-import AppLayout from '../../components/AppLayout';
-
-// Use existing rich Music Taste page if present; otherwise fallback to compact overview
-const MusicTastePage = dynamic(() => import('../../pages/music-taste'), { ssr: false });
-
-export default function UserMusicTaste() {
-  return (
-    <AppLayout>
-      <MusicTastePage />
-    </AppLayout>
   );
 }

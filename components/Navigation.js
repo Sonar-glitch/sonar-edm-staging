@@ -19,9 +19,9 @@ const Navigation = () => {
       <div className="text-fuchsia-500 text-2xl font-bold">TIKO</div>
       
       <nav className="flex items-center space-x-6">
-        <Link href="/dashboard" className={isActive('/dashboard')}>Dashboard</Link>
-        <Link href="/users/music-taste" className={isActive('/users/music-taste')}>Music Taste</Link>
-        <Link href="/events" className={isActive('/events')}>Events</Link>
+  <Link href="/dashboard" className={isActive('/dashboard')}>Dashboard</Link>
+  <Link href="/users/music-taste" className={isActive('/users/music-taste')}>Music Taste</Link>
+  <Link href="/users/events" className={isActive('/users/events')}>Events</Link>
         
         {session ? (
           <div className="ml-4 relative group">
@@ -42,9 +42,7 @@ const Navigation = () => {
                   {session.user?.name?.charAt(0) || "U"}
                 </div>
               )}
-              <span className="truncate max-w-[100px]">
-                {session.user?.name || "User"}
-              </span>
+              <span className="truncate max-w-[140px]">{session.user?.name || session.user?.email || 'User'}</span>
             </div>
             
             {/* Dropdown menu */}

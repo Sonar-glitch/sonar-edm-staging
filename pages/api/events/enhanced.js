@@ -30,6 +30,34 @@ function parseBooleanQueryValue(value, defaultValue = false) {
 // Back-compat alias (code references parseBool)
 const parseBool = parseBooleanQueryValue;
 
+// Utility: adjust score according to scoring mode
+// mode 'v2' removes timing and venue influences from the numeric score
+function applyScoringMode(details, mode = 'v1') {
+  try {
+    if (!details || !Array.isArray(details.breakdown)) return { score: Number(details?.score) || 0, breakdown: details?.breakdown || [] };
+    if (mode !== 'v2') return { score: Number(details.score) || 0, breakdown: details.breakdown };
+
+    const removeLabels = new Set([
+      'timing-0-7d', 'timing-8-30d', 'timing-30d+',
+      'venue-bonus', 'venue-penalty'
+    ]);
+    let adjusted = Number(details.rawScore) || Number(details.score) || 0;
+    const filtered = [];
+    for (const [label, value] of details.breakdown) {
+      if (removeLabels.has(label)) {
+        adjusted -= value; // remove their contribution
+      } else {
+        filtered.push([label, value]);
+      }
+    }
+    // Clamp to same hardCap and floor as original
+    const clamped = Math.max(10, Math.min(details.hardCap || 96, Math.round(adjusted)));
+    return { score: clamped, breakdown: filtered };
+  } catch {
+    return { score: Number(details?.score) || 0, breakdown: details?.breakdown || [] };
+  }
+}
+
 function stripVenueSuffix(value) {
   if (typeof value !== 'string') return '';
   const withoutAt = value.replace(/\s+(?:@|at)\s+[^,]+$/i, '');
@@ -619,6 +647,112 @@ export function computeFallbackScoreDetailed(event, userPrefs = {}) {
   };
 }
 
+// Helpers for similarity-based scoring v2
+function normalizeList(arr) {
+  return Array.from(new Set((Array.isArray(arr) ? arr : [])
+    .map((x) => String(x).trim().toLowerCase())
+    .filter(Boolean)));
+}
+
+function jaccardSimilarity(aList, bList) {
+  const a = new Set(normalizeList(aList));
+  const b = new Set(normalizeList(bList));
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  a.forEach((v) => { if (b.has(v)) inter += 1; });
+  return inter / (a.size + b.size - inter);
+}
+
+function cosineSimilarity(vecA, vecB, keys) {
+  let dot = 0, na = 0, nb = 0;
+  keys.forEach((k) => {
+    const a = Number(vecA?.[k] ?? 0);
+    const b = Number(vecB?.[k] ?? 0);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+    dot += a * b;
+    na += a * a;
+    nb += b * b;
+  });
+  if (na === 0 || nb === 0) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
+  const WEIGHTS = { artist: 45, genre: 30, sound: 25 };
+  const TIERS = { low: 0.33, high: 0.66 };
+
+  const eventArtists = extractArtistNames(event);
+  const eventGenres = deriveNormalizedGenres(event);
+  const eventSound = deriveSoundProfile(event);
+
+  const userTopArtists = normalizeList((userProfile?.topArtists || []).map((a) => a?.name || a));
+  const userPrefArtists = normalizeList((userPrefs?.topArtists || []).map((a) => a?.name || a));
+  const userArtists = Array.from(new Set([...userTopArtists, ...userPrefArtists]));
+  const userTopGenres = normalizeList((userProfile?.topGenres || []).map((g) => g?.label || g?.name || g?.genre || g));
+  const userPrefGenres = normalizeList(userPrefs?.preferredGenres || []);
+  const userGenres = Array.from(new Set([...userTopGenres, ...userPrefGenres]));
+  const userSound = userProfile?.audioProfile || userPrefs?.audioFeatures || null;
+
+  let artistSim = 0;
+  if (eventArtists.length && userArtists.length) {
+    const direct = jaccardSimilarity(eventArtists, userArtists);
+    const similarFactor = 0; // reserved for future similar-artist graph (capped at 0.6)
+    artistSim = Math.max(direct, Math.min(0.6, similarFactor));
+  }
+  const genreSim = (eventGenres.length && userGenres.length) ? jaccardSimilarity(eventGenres, userGenres) : 0;
+  const SOUND_KEYS = ['energy', 'danceability', 'valence', 'acousticness'];
+  const soundSim = (userSound) ? Math.max(0, Math.min(1, cosineSimilarity(eventSound || {}, userSound, SOUND_KEYS))) : 0;
+
+  const dims = [
+    { key: 'artist', sim: artistSim, weight: WEIGHTS.artist },
+    { key: 'genre', sim: genreSim, weight: WEIGHTS.genre },
+    { key: 'sound', sim: soundSim, weight: WEIGHTS.sound },
+  ];
+  const included = dims.filter((d) => d.sim >= TIERS.low);
+  const denom = included.reduce((s, d) => s + d.weight, 0) || 1;
+
+  function tierBoost(sim, weight) {
+    if (sim < TIERS.low) return 0;
+    const high = sim >= TIERS.high;
+    return (high ? 1.0 : 0.6) * weight;
+  }
+
+  const artistPts = tierBoost(artistSim, WEIGHTS.artist);
+  const genrePts = tierBoost(genreSim, WEIGHTS.genre);
+  const soundPts = tierBoost(soundSim, WEIGHTS.sound);
+
+  const highCount = [artistSim, genreSim, soundSim].filter((s) => s >= TIERS.high).length;
+  let synergy = 0;
+  if (highCount >= 2) synergy += 5;
+  if (highCount === 3) synergy += 5; // max +10
+
+  const lineupCount = Array.isArray(event?.artists) ? event.artists.length : extractArtistNames(event).length;
+  let lineupBoost = 0;
+  if (lineupCount >= 3) lineupBoost = 2;
+  if (lineupCount >= 5) lineupBoost = 4;
+
+  const raw = artistPts + genrePts + soundPts;
+  const scaled = Math.round(((raw + synergy + lineupBoost) / denom) * 100);
+  const score = Math.max(10, Math.min(96, scaled));
+
+  const breakdown = [
+    ['v2-artist', Math.round(artistPts)],
+    ['v2-genre', Math.round(genrePts)],
+    ['v2-sound', Math.round(soundPts)],
+    ['v2-synergy', synergy],
+    ['v2-lineup', lineupBoost],
+  ];
+
+  return {
+    score,
+    denominator: denom,
+    artistSim, genreSim, soundSim,
+    includedDims: included.map((d) => d.key),
+    breakdown,
+    weightsUsed: { ...WEIGHTS }
+  };
+}
+
 // Lightweight wrapper for legacy imports. Returns only the numeric score.
 // This maintains compatibility with modules that import { computeFallbackScore } from './enhanced'.
 export function computeFallbackScore(event, userPrefs = {}) {
@@ -678,7 +812,8 @@ export default async function handler(req, res) {
       userId = 'default',
       limit = '100',
   vibeMatch = '0',
-  background = 'false'
+  background = 'false',
+  scoring = 'v1'
     } = req.query;
 
     console.log(`🎵 Enhanced events API called for ${city} with music API enhancement: ${enhance}`);
@@ -821,7 +956,28 @@ export default async function handler(req, res) {
       const existingArtists = Array.isArray(ev?.artists) ? ev.artists : [];
       const artistsForReturn = existingArtists.length > 0 ? existingArtists : derivedArtists;
       const details = computeFallbackScoreDetailed(ev, userPrefs);
-      const fallback = details.score; // override legacy score to enforce new EDM prioritization
+      const mode = String(scoring || 'v1').toLowerCase();
+      let applied = applyScoringMode(details, mode);
+      let v2 = undefined;
+      if (mode === 'v2') {
+        const v2UserProfile = {
+          topArtists: (userPrefs?.topArtists || []).map((a) => (typeof a === 'string' ? { name: a } : a)),
+          topGenres: (userPrefs?.preferredGenres || []).map((g) => ({ label: g })),
+          audioProfile: userPrefs?.audioFeatures || null,
+        };
+        const v2Details = computeSimilarityScoreV2(ev, v2UserProfile, userPrefs);
+        // Prefer v2 score entirely; keep v1 classification/caps for safety
+        applied = { score: v2Details.score, breakdown: [...details.breakdown, ...v2Details.breakdown] };
+        v2 = {
+          score: v2Details.score,
+          denominator: v2Details.denominator,
+          sims: { artist: v2Details.artistSim, genre: v2Details.genreSim, sound: v2Details.soundSim },
+          includedDims: v2Details.includedDims,
+          weightsUsed: v2Details.weightsUsed,
+          breakdownV2: v2Details.breakdown,
+        };
+      }
+      const fallback = applied.score; // override legacy score with selected mode
 
       // Normalize venue
       const resolvedVenue = resolveVenueName(ev);
@@ -846,11 +1002,13 @@ export default async function handler(req, res) {
         soundProfile,
         venueType: vType.type,
         venueTypeConfidence: vType.confidence,
-  classification: details.classification,
-  scoreBreakdown: details.breakdown,
-  hardCap: details.hardCap,
-  _debugRawScore: details.rawScore,
-  _debugBreakdownSum: details.breakdownSum
+        classification: details.classification,
+        scoreBreakdown: applied.breakdown,
+        hardCap: details.hardCap,
+        _debugRawScore: details.rawScore,
+        _debugBreakdownSum: details.breakdownSum,
+        scoringVersion: mode === 'v2' ? 'v2' : 'v1',
+        v2
       };
     });
 
@@ -999,7 +1157,7 @@ export default async function handler(req, res) {
       .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0))
       .slice(0, maxEventsToEnhance);
 
-    for (const event of sortedEvents) {
+  for (const event of sortedEvents) {
       try {
         console.log(`🎵 Enhancing event: "${event.name}"`);
         
@@ -1008,9 +1166,22 @@ export default async function handler(req, res) {
         // Merge enhancement data with original event
         // Recompute classification/caps and clamp enhanced score to safety caps
         const postDetails = computeFallbackScoreDetailed(event, userPreferences || userPrefs || {});
+        const mode = String(scoring || 'v1').toLowerCase();
+        const appliedPost = applyScoringMode(postDetails, mode);
+        const baseEnhanced = Number(enhancement.enhancedScore) || (event.personalizedScore || 0);
+        let adjustedEnhanced = baseEnhanced;
+        if (mode === 'v2') {
+          const v2UserProfile = {
+            topArtists: (userPreferences?.topArtists || userPrefs?.topArtists || []).map((a) => (typeof a === 'string' ? { name: a } : a)),
+            topGenres: (userPreferences?.preferredGenres || userPrefs?.preferredGenres || []).map((g) => ({ label: g })),
+            audioProfile: (userPreferences?.audioFeatures || userPrefs?.audioFeatures) || null,
+          };
+          const v2Details = computeSimilarityScoreV2(event, v2UserProfile, userPreferences || userPrefs || {});
+          adjustedEnhanced = Math.min(baseEnhanced, v2Details.score, appliedPost.score);
+        }
         const cappedEnhanced = Math.min(
-          Number(enhancement.enhancedScore) || (event.personalizedScore || 0),
-          Number(postDetails.hardCap) || (Number(enhancement.enhancedScore) || (event.personalizedScore || 0))
+          adjustedEnhanced,
+          Number(postDetails.hardCap) || adjustedEnhanced
         );
 
         const enhancedEvent = {
@@ -1034,7 +1205,7 @@ export default async function handler(req, res) {
           },
           // Ensure classification and caps reflect latest rules post enhancement
           classification: postDetails.classification,
-          scoreBreakdown: postDetails.breakdown,
+          scoreBreakdown: appliedPost.breakdown,
           hardCap: postDetails.hardCap,
           enhanced: true
         };

@@ -99,6 +99,21 @@ export default function EnhancedEventCard({ event }) {
   
   // Get venue type
   const venueType = getVenueType();
+
+  // Compute timing badges
+  const computeTimingBadge = () => {
+    if (!event?.date) return null;
+    const now = new Date();
+    const d = new Date(event.date);
+    if (isNaN(d)) return null;
+    const isToday = d.toDateString() === now.toDateString();
+    if (isToday) return 'Tonight';
+    const wd = d.getDay(); // 0 Sun .. 6 Sat
+    const withinWeek = d - now <= 7 * 24 * 60 * 60 * 1000 && d >= now;
+    if (withinWeek && (wd === 5 || wd === 6 || wd === 0)) return 'This Weekend';
+    return null;
+  };
+  const timingBadge = computeTimingBadge();
   
   // Get artists
   const artists = formatArtists();
@@ -112,6 +127,8 @@ export default function EnhancedEventCard({ event }) {
   const city = (typeof event.venue === 'object' ? event.venue?.city : event.city) || '';
   // Price label (support priceRange)
   const priceLabel = formatPrice(event.priceRange || event.price);
+  const isSoldOut = !!event.isSoldOut;
+  const isEDM = !!event?.classification?.isEDM;
 
   return (
     <div className={styles.card}>
@@ -121,6 +138,11 @@ export default function EnhancedEventCard({ event }) {
         <p className={styles.venue}>
           {typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBA') : (event.venue || 'Venue TBA')} {venueType && <span className={styles.venueType}>• {venueType}</span>}
         </p>
+        {/* Badges */}
+        <div className={styles.badges}>
+          {isEDM && <span className={styles.badgeEdm}>EDM</span>}
+          {isSoldOut && <span className={styles.badgeSoldOut}>Sold out</span>}
+        </div>
       </div>
       
       {/* Artists section */}
@@ -148,6 +170,12 @@ export default function EnhancedEventCard({ event }) {
           <FaMusic className={styles.icon} />
           <span>{primaryGenre}</span>
         </div>
+        {/* Timing badge-only UX */}
+        {timingBadge && (
+          <div className={styles.priceTag}>
+            <span>{timingBadge}</span>
+          </div>
+        )}
         
         {/* Price tag if available */}
         {priceLabel && (
@@ -175,6 +203,12 @@ export default function EnhancedEventCard({ event }) {
         <div className={styles.matchPercentage}>
           <MatchPercentage percentage={effectiveMatch} />
         </div>
+      </div>
+
+      {/* Footer badges: venue type and event type if available (badges-only) */}
+      <div className={styles.badges}>
+        {venueType && <span className={styles.badge}>{venueType}</span>}
+        {event?.eventType && <span className={styles.badge}>{String(event.eventType)}</span>}
       </div>
     </div>
   );
