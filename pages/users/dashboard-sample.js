@@ -241,16 +241,14 @@ export const LoginPage = ({ onLogin }) => {
 
   return (
     <div className="min-h-screen bg-[#0B0B12] text-white relative overflow-hidden flex items-center justify-center">
-      {/* Background */}
       <div className="absolute inset-0 opacity-40 pointer-events-none" aria-hidden />
-
-      <Card className="relative z-10 w-full max-w-md mx-4 border-[rgba(0,255,255,0.15)]">
+      <Card className="relative z-10 w-full max-w-md mx-4 border-[rgba(0,255,255,0.15)]" style={{backdropFilter:'blur(6px)'}}>
         <CardHeader className="space-y-4 text-center pb-2">
           <div className="space-y-3">
             <div className="w-48 h-48 mx-auto mb-4 relative flex items-center justify-center">
               <Orb />
               <h1 className="absolute text-4xl font-black tracking-tight select-none" style={{
-                background: 'linear-gradient(135deg, #00CFFF 0%, #FF00CC 100%)',
+                background: 'linear-gradient(135deg,#00CFFF 0%,#FF00CC 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent'
               }}>TIKO</h1>
@@ -267,40 +265,64 @@ export const LoginPage = ({ onLogin }) => {
             </div>
           </div>
         </CardHeader>
-
-        <CardContent className="space-y-4 px-4">
-          {/* Spotify primary */}
+        <CardContent className="space-y-5 px-4 pb-6">
+          {/* Primary Spotify */}
           <Button
             variant="outline"
             className="w-full h-12 border-[rgba(29,185,84,0.35)] text-[#1DB954]"
             onClick={() => handleSocialLogin('spotify')}
-            disabled={isLoading}
+            disabled={isLoading && authMethod==='social'}
           >
             <div className="flex items-center gap-3">
               <div className="w-6 h-6 bg-[#1DB954] rounded-full" />
-              <span className="font-medium">
-                {isLoading && authMethod === 'social' ? 'Connecting…' : 'Connect with Spotify'}
-              </span>
+              <span className="font-medium">{isLoading && authMethod==='social' ? 'Connecting…' : 'Connect with Spotify'}</span>
             </div>
           </Button>
-
-          {/* Email (magic link) */}
+          {/* Secondary providers row */}
+          <div className="flex gap-4 w-full">
+            <Button
+              variant="outline"
+              className="flex-1 h-11 border-[rgba(255,255,255,0.15)] text-[rgba(255,255,255,0.85)] hover:opacity-90"
+              onClick={() => handleSocialLogin('soundcloud')}
+              disabled={isLoading && authMethod==='social'}
+            >
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded-sm" style={{background:'#FF5500'}} />
+                <span className="text-sm font-medium">SoundCloud</span>
+              </div>
+            </Button>
+            <Button
+              variant="outline"
+              className="flex-1 h-11 border-[rgba(255,255,255,0.15)] text-[rgba(255,255,255,0.85)] hover:opacity-90"
+              onClick={() => handleSocialLogin('applemusic')}
+              disabled={isLoading && authMethod==='social'}
+            >
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded-sm" style={{background:'#FA233B'}} />
+                <span className="text-sm font-medium">Apple Music</span>
+              </div>
+            </Button>
+          </div>
+          {/* Divider */}
+          <div className="flex items-center gap-3 pt-1">
+            <div className="flex-1 h-px bg-[rgba(255,255,255,0.12)]" />
+            <span className="text-[10px] uppercase tracking-wider text-[rgba(255,255,255,0.4)]">or</span>
+            <div className="flex-1 h-px bg-[rgba(255,255,255,0.12)]" />
+          </div>
+          {/* Email auth */}
           {!magicLinkSent ? (
             <div className="space-y-3">
               <Input
                 type="email"
                 placeholder="youremail@email.com"
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setUserExists(null);
-                }}
+                onChange={(e) => { setEmail(e.target.value); setUserExists(null); }}
               />
               {userExists === true ? (
                 <div className="text-center text-[#00FFFF] text-sm">Logging you in…</div>
               ) : (
-                <Button onClick={handleMagicLogin} disabled={isLoading || !email || isCheckingUser} className="w-full h-11">
-                  {isCheckingUser ? 'Checking…' : isLoading && authMethod === 'magic' ? 'Sending…' : 'Continue with Email'}
+                <Button onClick={handleMagicLogin} disabled={isLoading || !email || isCheckingUser} className="w-full h-11" style={{background:'linear-gradient(135deg,#0F172A,#0F172A)'}}>
+                  {isCheckingUser ? 'Checking…' : isLoading && authMethod==='magic' ? 'Sending…' : 'Continue with Email'}
                 </Button>
               )}
             </div>
@@ -313,6 +335,14 @@ export const LoginPage = ({ onLogin }) => {
               </div>
             </div>
           )}
+          {/* Footer micro-links */}
+          <div className="pt-2 flex flex-col items-center gap-2 text-[10px] tracking-wide font-medium">
+            <div className="flex gap-4 text-[rgba(255,255,255,0.55)]">
+              <span className="hover:text-[#00FFFF] transition-colors cursor-default">⚡ Curated For You</span>
+              <span className="hover:text-[#FF00CC] transition-colors cursor-default">🎧 Your Live Music Hub</span>
+            </div>
+            <div className="text-[rgba(255,255,255,0.35)]">⚡ Join 50K+ Music Explorers</div>
+          </div>
         </CardContent>
       </Card>
     </div>
