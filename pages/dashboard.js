@@ -24,12 +24,13 @@ const DashboardPage = () => {
         // Unauthenticated users: Show Spotify sign-in
         setDashboardStatus({ authenticated: false });
         setLoading(false);
+        try { console.log('[Dashboard] unauthenticated -> rendering snapshot path (version:', window.__TIKO_BUILD, ')'); } catch {}
         return;
       }
 
       try {
         // Check user's dashboard status
-        const response = await fetch('/api/user/dashboard-status');
+  const response = await fetch('/api/user/dashboard-status');
         const data = await response.json();
         setDashboardStatus(data);
         
@@ -40,6 +41,7 @@ const DashboardPage = () => {
         }
         
         setLoading(false);
+        try { console.log('[Dashboard] authenticated -> personalized dashboard (version:', window.__TIKO_BUILD, ')'); } catch {}
       } catch (error) {
         console.error('Dashboard status check failed:', error);
         setDashboardStatus({ authenticated: !!session, error: true });

@@ -72,6 +72,15 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }) {
   if (typeof window !== "undefined" && !window.React) {
     // Assign once; do not overwrite if already present
     window.React = React;
+    // Inject a runtime build identifier (timestamp + short random) for visual + console verification.
+    if (!window.__TIKO_BUILD) {
+      const ts = new Date().toISOString().replace(/[-:T.Z]/g,'').slice(0,12); // yyyymmddhhmm
+      const rand = Math.random().toString(36).slice(2,6);
+      window.__TIKO_BUILD = `${ts}-${rand}`;
+      try {
+        console.log('%cTIKO Build','background:linear-gradient(90deg,#06f,#a0f);color:#fff;padding:2px 8px;border-radius:4px',window.__TIKO_BUILD);
+      } catch {}
+    }
   }
 
   return (
