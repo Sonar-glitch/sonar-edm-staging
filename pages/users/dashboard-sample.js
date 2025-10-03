@@ -189,8 +189,8 @@ function ThemeQueryEffect() {
   return null;
 }
 
-// ---------- Login Page ----------
-const LoginPage = ({ onLogin }) => {
+// ---------- Login Page (exported for unified public view) ----------
+export const LoginPage = ({ onLogin }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [authMethod, setAuthMethod] = useState(null); // 'social' | 'magic'
   const [email, setEmail] = useState('');
@@ -623,6 +623,7 @@ function App() {
   const toggleSection = (section) => setExpandedSections((p) => ({ ...p, [section]: !p[section] }));
   const toggleTheme = () => setIsDarkMode((v) => !v);
 
+  // For unified mode we may want to only show the login hero.
   if (!isLoggedIn) return <LoginPage onLogin={() => setIsLoggedIn(true)} />;
 
   return (

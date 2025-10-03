@@ -19,7 +19,7 @@ const UserProfileButton = dynamic(() => import('./UserProfileButton'), { ssr: fa
 const UserEventSuggestForm = dynamic(() => import('./UserEventSuggestForm'), { ssr: false });
 const KpiFreshnessPanel = dynamic(() => import('./KpiFreshnessPanel'), { ssr: false });
 
-export default function EnhancedPersonalizedDashboard() {
+export default function EnhancedPersonalizedDashboard({ disableInternalAuthGate = false }) {
   const { data: session, status } = useSession();
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -998,7 +998,7 @@ export default function EnhancedPersonalizedDashboard() {
   );
 
   // 🔐 CLEAR AUTHENTICATION GATE - No onboarding for unauthenticated users
-  if (!session) {
+  if (!session && !disableInternalAuthGate) {
     return (
       <div className={styles.container}>
         <div className={styles.authenticationPrompt}>
