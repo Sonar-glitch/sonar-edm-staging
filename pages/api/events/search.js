@@ -19,14 +19,12 @@ export default async function handler(req, res) {
           { name: rx },
           { description: rx },
           { artists: rx },
-          { artistList: rx },
-          { url: rx },
-          { urls: rx }
+          { artistList: rx }
         ] }
       ];
     }
 
-  const docs = await col.find(filter).limit(limit).project({ name: 1, date: 1, venue: 1, source: 1, artists: 1, artistList: 1, url: 1, urls: 1, contributors: 1, normalizedGenres: 1 }).toArray();
+    const docs = await col.find(filter).limit(limit).project({ name: 1, date: 1, venue: 1, source: 1, artists: 1, artistList: 1 }).toArray();
     return res.status(200).json({ count: docs.length, results: docs });
   } catch (err) {
     return res.status(500).json({ error: 'SEARCH_FAILED', message: err?.message || String(err) });

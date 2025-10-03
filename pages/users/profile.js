@@ -166,7 +166,10 @@ export default function ProfilePage() {
       <div className={styles.container}>
         <div className={styles.content}>
           <div className={styles.header}>
-            <h1 className={styles.title}>Your Profile</h1>
+            <div className={styles.headingGroup}>
+              <h1 className={styles.title}>Your Profile</h1>
+              <p className={styles.subtitle}>Tune into your TIKO signature blend.</p>
+            </div>
             <Link href="/users/dashboard" className={styles.backLink}>
               Back to Dashboard
             </Link>

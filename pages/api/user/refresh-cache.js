@@ -4,7 +4,7 @@
 
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
-import { connectToDatabase } from '../../../lib/mongodb';
+import { connectToDatabase } from '@/lib/mongodb';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -36,13 +36,12 @@ export default async function handler(req, res) {
 
     console.log(`✅ Cache cleared for ${userId}. Triggering real taste collection…`);
 
-  // Non-blocking trigger of the real collector to rebuild immediately
+    // Non-blocking trigger of the real collector to rebuild immediately
     try {
       const proto = (req.headers['x-forwarded-proto'] || 'https');
       const host = req.headers['x-forwarded-host'] || req.headers.host;
       const baseUrl = `${proto}://${host}`;
-  // Use trigger endpoint so it can fallback to materialize-sound-cache if real collector fails
-  const triggerUrl = `${baseUrl}/api/user/trigger-taste-collection`;
+      const triggerUrl = `${baseUrl}/api/user/real-taste-collection`;
 
       // Fire-and-forget; forward cookies to preserve auth/session
       // Do not await to keep this endpoint fast
@@ -60,30 +59,12 @@ export default async function handler(req, res) {
         if (!r.ok) {
           const t = await r.text().catch(() => '');
           console.warn('⚠️ real-taste-collection trigger returned non-OK:', r.status, t);
-          // As a fallback, materialize from userProfiles so the dashboard has something real
-          try {
-            const materializeUrl = `${baseUrl}/api/user/materialize-sound-cache`;
-            fetch(materializeUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'cookie': req.headers.cookie || '' },
-              body: JSON.stringify({ reason: 'refresh-cache-fallback' })
-            }).catch(()=>{});
-          } catch {}
         } else {
           console.log('🚀 real-taste-collection trigger accepted');
         }
       })
       .catch(err => {
         console.warn('⚠️ Failed to trigger real-taste-collection:', err.message);
-        // Ensure a minimum cache exists by materializing from userProfiles
-        try {
-          const materializeUrl = `${baseUrl}/api/user/materialize-sound-cache`;
-          fetch(materializeUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'cookie': req.headers.cookie || '' },
-            body: JSON.stringify({ reason: 'refresh-cache-error-fallback' })
-          }).catch(()=>{});
-        } catch {}
       });
     } catch (triggerErr) {
       console.warn('⚠️ Error preparing trigger for real-taste-collection:', triggerErr.message);

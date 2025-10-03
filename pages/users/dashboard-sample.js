@@ -1,0 +1,747 @@
+// Self-contained snapshot page for TIKO-style dashboard/login prototype
+// Route: /users/dashboard-sample
+// Notes:
+// - Uses minimal in-file UI primitives (Card/Badge/Button/Tabs/Input) and icon stubs
+// - Provides a small localStorage-backed useKV hook
+// - Avoids external deps so it compiles in this repo without additional installs
+// - Pure JS (no TypeScript) for compatibility with current project setup
+
+import React, { useState, useEffect, useContext } from 'react';
+
+// ---------- tiny helpers ----------
+const cn = (...xs) => xs.filter(Boolean).join(' ');
+
+// ---------- minimal UI primitives ----------
+const Card = ({ className = '', children }) => (
+  <div className={cn('rounded-2xl border border-gray-200 dark:border-[rgba(255,255,255,0.12)] bg-white dark:bg-[#0B0B12]', className)}>{children}</div>
+);
+const CardHeader = ({ className = '', children }) => (
+  <div className={cn('p-4', className)}>{children}</div>
+);
+const CardContent = ({ className = '', children }) => (
+  <div className={cn('p-4', className)}>{children}</div>
+);
+const CardTitle = ({ className = '', children }) => (
+  <h3 className={cn('text-lg font-semibold', className)}>{children}</h3>
+);
+const Badge = ({ className = '', children }) => (
+  <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md border border-gray-200 dark:border-[rgba(255,255,255,0.12)]', className)}>{children}</span>
+);
+const Button = ({ className = '', variant, size, children, ...props }) => (
+  <button
+    className={cn(
+      'inline-flex items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors',
+      variant === 'outline'
+        ? 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)] text-inherit'
+        : 'bg-[#111827] text-white border-[#111827] hover:opacity-90',
+      className
+    )}
+    {...props}
+  >
+    {children}
+  </button>
+);
+const Label = (props) => <label {...props} />;
+const Input = ({ className = '', ...props }) => (
+  <input className={cn('border rounded-md px-3 py-2 w-full border-gray-300 dark:border-[rgba(255,255,255,0.16)] bg-white dark:bg-[#131322] text-inherit', className)} {...props} />
+);
+
+// ---------- very small Tabs implementation ----------
+const TabsContext = React.createContext(null);
+function Tabs({ defaultValue, children }) {
+  const [value, setValue] = useState(defaultValue);
+  return <TabsContext.Provider value={{ value, setValue }}>{children}</TabsContext.Provider>;
+}
+function TabsList({ className = '', children }) {
+  return <div className={cn('flex w-full gap-2', className)}>{children}</div>;
+}
+function TabsTrigger({ value, className = '', children, ...props }) {
+  const ctx = useContext(TabsContext);
+  const active = ctx?.value === value;
+  return (
+    <button
+      data-state={active ? 'active' : 'inactive'}
+      onClick={() => ctx?.setValue(value)}
+      className={cn(
+        'px-3 py-2 rounded-md border text-sm',
+        active
+          ? 'bg-[rgba(0,255,255,0.12)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]'
+          : 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)]',
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+function TabsContent({ value, className = '', children }) {
+  const ctx = useContext(TabsContext);
+  if (ctx?.value !== value) return null;
+  return <div className={className}>{children}</div>;
+}
+
+// ---------- icon stubs (simple colored squares sized via `size`) ----------
+const makeIcon = (label) => ({ size = 16, className = '' }) => (
+  <span
+    aria-label={label}
+    className={cn('inline-block align-middle', className)}
+    style={{ width: size, height: size, background: 'currentColor', borderRadius: 3 }}
+  />
+);
+const Music = makeIcon('Music');
+const Calendar = makeIcon('Calendar');
+const MapPin = makeIcon('MapPin');
+const TrendingUp = makeIcon('TrendingUp');
+const Volume2 = makeIcon('Volume2');
+const Zap = makeIcon('Zap');
+const Heart = makeIcon('Heart');
+const Clock = makeIcon('Clock');
+const Users = makeIcon('Users');
+const Star = makeIcon('Star');
+const Fire = makeIcon('Fire');
+const Waveform = makeIcon('Waveform');
+const Radio = makeIcon('Radio');
+const Dot = makeIcon('Dot');
+const Activity = makeIcon('Activity');
+const Sliders = makeIcon('Sliders');
+const Plus = makeIcon('Plus');
+const Minus = makeIcon('Minus');
+const ArrowCounterClockwise = makeIcon('ArrowCounterClockwise');
+const CloudArrowDown = makeIcon('CloudArrowDown');
+const CheckCircle = makeIcon('CheckCircle');
+const XCircle = makeIcon('XCircle');
+const SpinnerGap = makeIcon('SpinnerGap');
+const Play = makeIcon('Play');
+const Headphones = makeIcon('Headphones');
+const Timer = makeIcon('Timer');
+const ChartLine = makeIcon('ChartLine');
+const LinkSimple = makeIcon('LinkSimple');
+const MagnifyingGlass = makeIcon('MagnifyingGlass');
+const BookmarkSimple = makeIcon('BookmarkSimple');
+const PaperPlaneTilt = makeIcon('PaperPlaneTilt');
+const Globe = makeIcon('Globe');
+const CaretDown = makeIcon('CaretDown');
+const CaretRight = makeIcon('CaretRight');
+
+// ---------- tiny replacement for @github/spark/hooks useKV ----------
+function useKV(key, initialValue) {
+  const [val, setVal] = useState(() => {
+    if (typeof window === 'undefined') return initialValue;
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw != null ? JSON.parse(raw) : initialValue;
+    } catch {
+      return initialValue;
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(val));
+    } catch {}
+  }, [key, val]);
+  return [val, setVal];
+}
+
+// ---------- Orb placeholder ----------
+const Orb = ({ hoverIntensity = 0.5, rotateOnHover = true, hue = 0, forceHoverState = false }) => (
+  <div
+    className="w-full h-full rounded-full"
+    style={{
+      background:
+        'radial-gradient(circle at 30% 30%, rgba(0, 255, 255, 0.35), transparent 60%), radial-gradient(circle at 70% 70%, rgba(255, 0, 204, 0.35), transparent 60%)',
+      boxShadow: '0 10px 40px rgba(0,0,0,0.35)'
+    }}
+  />
+);
+
+// Respect ?theme=light by toggling data-theme on root for snapshot review
+function ThemeQueryEffect() {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get('theme');
+    const root = document.documentElement;
+    if (t === 'light' || t === 'white') {
+      root.setAttribute('data-theme', 'white');
+    } else {
+      root.removeAttribute('data-theme');
+    }
+  }, []);
+  return null;
+}
+
+// ---------- Login Page ----------
+const LoginPage = ({ onLogin }) => {
+  const [isLoading, setIsLoading] = useState(false);
+  const [authMethod, setAuthMethod] = useState(null); // 'social' | 'magic'
+  const [email, setEmail] = useState('');
+  const [magicLinkSent, setMagicLinkSent] = useState(false);
+  const [userExists, setUserExists] = useState(null);
+  const [isCheckingUser, setIsCheckingUser] = useState(false);
+
+  const handleSocialLogin = async (service) => {
+    setIsLoading(true);
+    setAuthMethod('social');
+    await new Promise((r) => setTimeout(r, 1200));
+    setIsLoading(false);
+    onLogin();
+  };
+
+  const checkUserExists = async (addr) => {
+    setIsCheckingUser(true);
+    await new Promise((r) => setTimeout(r, 600));
+    const cachedUser = typeof window !== 'undefined' ? window.localStorage.getItem(`user-${addr}`) : null;
+    const exists = !!cachedUser;
+    setUserExists(exists);
+    setIsCheckingUser(false);
+    if (exists) setTimeout(() => onLogin(), 400);
+    return exists;
+  };
+
+  const handleMagicLogin = async () => {
+    if (!email) return;
+    const exists = await checkUserExists(email);
+    if (exists) return;
+    setIsLoading(true);
+    setAuthMethod('magic');
+    await new Promise((r) => setTimeout(r, 900));
+    setIsLoading(false);
+    setMagicLinkSent(true);
+    setTimeout(() => {
+      try {
+        window.localStorage.setItem(
+          `user-${email}`,
+          JSON.stringify({ email, createdAt: new Date().toISOString(), isNew: true })
+        );
+      } catch {}
+      onLogin();
+          // apply theme from query if present
+          ThemeQueryEffect();
+    }, 2000);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0B0B12] text-white relative overflow-hidden flex items-center justify-center">
+      {/* Background */}
+      <div className="absolute inset-0 opacity-40 pointer-events-none" aria-hidden />
+
+      <Card className="relative z-10 w-full max-w-md mx-4 border-[rgba(0,255,255,0.15)]">
+        <CardHeader className="space-y-4 text-center pb-2">
+          <div className="space-y-3">
+            <div className="w-48 h-48 mx-auto mb-4 relative flex items-center justify-center">
+              <Orb />
+              <h1 className="absolute text-4xl font-black tracking-tight select-none">TIKO</h1>
+            </div>
+            <div className="space-y-2">
+              <p className="text-[#00FFFF] text-base font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
+              <div className="flex items-center justify-center gap-3 text-xs text-[rgba(255,255,255,0.65)]">
+                <div className="flex items-center gap-1"><Waveform size={12} className="text-[#00FFFF]" /><span>Connect</span></div>
+                <div className="w-6 h-px bg-gradient-to-r from-[#00FFFF] to-[#FF00CC]" />
+                <div className="flex items-center gap-1"><TrendingUp size={12} className="text-[#FF00CC]" /><span>Find</span></div>
+                <div className="w-6 h-px bg-gradient-to-r from-[#FF00CC] to-[#00FFFF]" />
+                <div className="flex items-center gap-1"><Music size={12} className="text-[#00FFFF]" /><span>Experience</span></div>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4 px-4">
+          {/* Spotify primary */}
+          <Button
+            variant="outline"
+            className="w-full h-12 border-[rgba(29,185,84,0.35)] text-[#1DB954]"
+            onClick={() => handleSocialLogin('spotify')}
+            disabled={isLoading}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-6 h-6 bg-[#1DB954] rounded-full" />
+              <span className="font-medium">
+                {isLoading && authMethod === 'social' ? 'Connecting…' : 'Connect with Spotify'}
+              </span>
+            </div>
+          </Button>
+
+          {/* Email (magic link) */}
+          {!magicLinkSent ? (
+            <div className="space-y-3">
+              <Input
+                type="email"
+                placeholder="youremail@email.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setUserExists(null);
+                }}
+              />
+              {userExists === true ? (
+                <div className="text-center text-[#00FFFF] text-sm">Logging you in…</div>
+              ) : (
+                <Button onClick={handleMagicLogin} disabled={isLoading || !email || isCheckingUser} className="w-full h-11">
+                  {isCheckingUser ? 'Checking…' : isLoading && authMethod === 'magic' ? 'Sending…' : 'Continue with Email'}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3 text-center">
+              <div className="w-12 h-12 rounded-full mx-auto" style={{ background: 'rgba(0,255,255,0.25)' }} />
+              <div className="space-y-1">
+                <h4 className="font-semibold text-[#00FFFF]">Confirmation email sent!</h4>
+                <p className="text-sm text-[rgba(255,255,255,0.75)]">Check your email ({email}) and click the link.</p>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// ---------- App (dashboard snapshot) ----------
+function App() {
+  // top-level state
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [currentLocation, setCurrentLocation] = useKV('user-location', 'Toronto, ON');
+  const [isDarkMode, setIsDarkMode] = useKV('theme-mode', true);
+  const [activeFilters, setActiveFilters] = useState(['all']);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedSections, setExpandedSections] = useState({ 'must-see': true, tonight: true, 'coming-soon': false });
+
+  const [expandedProfileSections, setExpandedProfileSections] = useState({
+    'account-settings': false,
+    'venue-preferences': false,
+    'genre-preferences': false,
+    'favorite-artists': false,
+    'sound-profile': false
+  });
+
+  const [userProfile] = useKV('user-profile', {
+    email: 'you@spotify.com',
+    username: 'musiclover2024',
+    fromService: 'Spotify'
+  });
+
+  const [userPreferences, setUserPreferences] = useKV('user-preferences', {
+    venueTypes: [
+      { type: 'Club', selected: true, category: 'venue' },
+      { type: 'Bar', selected: true, category: 'venue' },
+      { type: 'Warehouse', selected: false, category: 'venue' },
+      { type: 'Concert Hall', selected: true, category: 'venue' },
+      { type: 'Outdoor Venue', selected: false, category: 'venue' },
+      { type: 'Rooftop', selected: true, category: 'venue' },
+      { type: 'Underground', selected: false, category: 'venue' },
+      { type: 'Beachside', selected: false, category: 'venue' },
+      { type: 'Arena', selected: false, category: 'venue' },
+      // event types
+      { type: 'Rave', selected: true, category: 'event-type' },
+      { type: 'Concert', selected: true, category: 'event-type' },
+      { type: 'Festival', selected: true, category: 'event-type' },
+      { type: 'DJ Set', selected: true, category: 'event-type' },
+      { type: 'Live Performance', selected: false, category: 'event-type' },
+      { type: 'Open Air', selected: false, category: 'event-type' },
+      { type: 'Pool Party', selected: false, category: 'event-type' },
+      { type: 'Intimate Session', selected: false, category: 'event-type' },
+      { type: 'Silent Disco', selected: false, category: 'event-type' }
+    ],
+    maxDistance: 25,
+    selectedTopArtists: [
+      { name: 'ARTBAT', selected: true, fromService: 'Spotify' },
+      { name: 'Hayden James', selected: false, fromService: 'Spotify' },
+      { name: 'Lane 8', selected: true, fromService: 'Spotify' },
+      { name: 'Boris Brejcha', selected: false, fromService: 'Spotify' },
+      { name: 'Amelie Lens', selected: true },
+      { name: 'Charlotte de Witte', selected: false },
+      { name: 'Maceo Plex', selected: false },
+      { name: 'Tale Of Us', selected: true }
+    ]
+  });
+
+  const [musicProfile, setMusicProfile] = useKV('music-profile', {
+    topGenres: [
+      { name: 'Melodic Techno', percentage: 30 },
+      { name: 'Progressive House', percentage: 25 },
+      { name: 'Organic House', percentage: 20 },
+      { name: 'Melodic House', percentage: 15 },
+      { name: 'Deep House', percentage: 10 }
+    ],
+    soundCharacteristics: [
+      { name: 'Energy', value: 81, description: 'High energetic and intense music', icon: Zap },
+      { name: 'Danceability', value: 82, description: 'How suitable your music is for dancing', icon: Users },
+      { name: 'Positivity', value: 50, description: 'The mood of positivity conveyed by tracks', icon: Heart },
+      { name: 'Acoustic', value: 30, description: 'How acoustic vs electronic your music is', icon: Volume2 }
+    ],
+    seasonalVibes: [
+      { season: 'Spring', genre: 'Progressive House', description: 'Fresh beats & uplifting vibes' },
+      { season: 'Summer', genre: 'Tech House', description: 'High energy, open air sounds', current: true },
+      { season: 'Fall', genre: 'Organic House', description: 'Deep House, Organic House' },
+      { season: 'Winter', genre: 'Deep House', description: 'Deep Techno, Ambient Techno' }
+    ],
+    streamingServices: [
+      { id: 'spotify', name: 'Spotify', connected: true, lastSync: '2 minutes ago', tracksAnalyzed: 1247, icon: '🎵', color: '#1DB954', status: 'connected' },
+      { id: 'applemusic', name: 'Apple Music', connected: false, lastSync: 'Never', tracksAnalyzed: 0, icon: '🍎', color: '#FA233B', status: 'disconnected' },
+      { id: 'soundcloud', name: 'SoundCloud', connected: true, lastSync: '1 hour ago', tracksAnalyzed: 892, icon: '☁️', color: '#FF5500', status: 'connected' }
+    ],
+    listeningStats: {
+      totalMinutes: 12847,
+      topArtists: [
+        { name: 'ARTBAT', playCount: 234, imageUrl: '' },
+        { name: 'Hayden James', playCount: 198, imageUrl: '' },
+        { name: 'Lane 8', playCount: 176, imageUrl: '' },
+        { name: 'Boris Brejcha', playCount: 145, imageUrl: '' }
+      ],
+      recentTracks: [
+        { name: 'For A Feeling', artist: 'ARTBAT', playedAt: '3 minutes ago', imageUrl: '' },
+        { name: 'Something About You', artist: 'Hayden James', playedAt: '12 minutes ago', imageUrl: '' },
+        { name: 'Brightest Lights', artist: 'Lane 8', playedAt: '18 minutes ago', imageUrl: '' }
+      ],
+      discoveryScore: 87
+    }
+  });
+
+  const [events] = useKV('matched-events', [
+    {
+      id: '1',
+      title: 'Polo & Pan - Americas Tour 2025',
+      artist: 'Polo & Pan',
+      date: 'Sep 4',
+      time: '8:00 PM',
+      venue: 'CODA',
+      location: '798 Bathurst Street, Toronto, ON',
+      vibeMatch: 82,
+      genres: ['Future House', 'Progressive House'],
+      price: 'TBA',
+      attendees: 1200,
+      capacity: 1500,
+      vibe: 'high-energy',
+      popularity: 92,
+      isHot: true,
+      category: 'international',
+      features: ['Perfect vibe match', 'Features Polo & Pan, Tycho', 'Dance/Electronic & Witchstep vibes'],
+      daysAway: 1,
+      isSaved: false,
+      eventType: 'Concert',
+      venueType: 'Club'
+    },
+    {
+      id: '2',
+      title: 'Gui Boratto',
+      artist: 'Gui Boratto',
+      date: 'Sep 5',
+      time: '8:00 PM',
+      venue: 'CODA',
+      location: '798 Bathurst Street, Toronto, ON',
+      vibeMatch: 81,
+      genres: ['Melodic Techno', 'Progressive House'],
+      price: '$33.70',
+      attendees: 800,
+      capacity: 1200,
+      vibe: 'underground',
+      popularity: 88,
+      isHot: false,
+      category: 'international',
+      features: ['Perfect vibe match', 'Dance/Electronic vibes'],
+      daysAway: 1,
+      isSaved: false,
+      eventType: 'DJ Set',
+      venueType: 'Club'
+    },
+    {
+      id: '3',
+      title: 'Prism Presents: 8th Annual White Party - a Lady Gaga After Party',
+      artist: 'Various Artists',
+      date: 'Sep 7',
+      time: '8:00 PM',
+      venue: 'The Opera House',
+      location: '11 Polson Street, Toronto, ON',
+      vibeMatch: 74,
+      genres: ['Dance/Electronic', 'Pop'],
+      price: 'TBA',
+      attendees: 2800,
+      capacity: 4500,
+      vibe: 'mainstream',
+      popularity: 96,
+      isHot: true,
+      category: 'national',
+      features: ['Strong music compatibility', 'Dance/Electronic & Witchstep vibes'],
+      daysAway: 1,
+      isSaved: false,
+      eventType: 'Rave',
+      venueType: 'Concert Hall'
+    }
+  ]);
+
+  // theme class toggle
+  useEffect(() => {
+    if (isDarkMode) document.documentElement.classList.add('dark');
+    else document.documentElement.classList.remove('dark');
+  }, [isDarkMode]);
+
+  const toggleFilter = (filter) => {
+    if (filter === 'all') {
+      setActiveFilters(['all']);
+    } else {
+      setActiveFilters((prev) => {
+        const filtered = prev.filter((f) => f !== 'all');
+        if (filtered.includes(filter)) {
+          const next = filtered.filter((f) => f !== filter);
+          return next.length === 0 ? ['all'] : next;
+        }
+        return [...filtered, filter];
+      });
+    }
+  };
+
+  const groupEventsByTime = (arr) => {
+    const tomorrow = arr.filter((e) => e.daysAway === 1);
+    const thisWeekend = arr.filter((e) => e.daysAway > 1 && e.daysAway <= 7);
+    const later = arr.filter((e) => e.daysAway > 7);
+    return { tomorrow, thisWeekend, later };
+  };
+
+  const filteredEvents = (events || []).filter((event) => {
+    const q = searchQuery.toLowerCase();
+    const matches =
+      event.title.toLowerCase().includes(q) ||
+      event.artist.toLowerCase().includes(q) ||
+      event.venue.toLowerCase().includes(q);
+    if (!matches) return false;
+    if (activeFilters.includes('all')) return true;
+    const m = activeFilters.some((f) => {
+      switch (f) {
+        case 'favourites':
+          return event.isSaved;
+        case 'national':
+          return event.category === 'national';
+        case 'international':
+          return event.category === 'international';
+        case 'edm-only':
+          return event.category === 'edm-only';
+        default:
+          return false;
+      }
+    });
+    return m;
+  });
+
+  const { tomorrow, thisWeekend, later } = groupEventsByTime(filteredEvents);
+
+  const calculateVibeMatch = (event, profile) => {
+    let matchScore = 0;
+    const userGenres = (profile.topGenres || []).map((g) => g.name.toLowerCase());
+    const eventGenres = (event.genres || []).map((g) => g.toLowerCase());
+    const genreMatches = eventGenres.filter((eg) => userGenres.some((ug) => ug.includes(eg.split(' ')[0]) || eg.includes(ug.split(' ')[0])));
+    const genreScore = (genreMatches.length / Math.max(eventGenres.length, 1)) * 40;
+    matchScore += genreScore;
+    const soundCharScore = (profile.soundCharacteristics || []).reduce((acc, char) => {
+      if (char.name === 'Energy' && event.vibe === 'high-energy') return acc + 10;
+      if (char.name === 'Danceability' && ['rave', 'dj set'].includes((event.eventType || '').toLowerCase())) return acc + 10;
+      if (char.name === 'Positivity' && event.vibe === 'mainstream') return acc + 5;
+      if (char.name === 'Acoustic' && (event.eventType || '').toLowerCase().includes('live')) return acc + 5;
+      return acc;
+    }, 0);
+    matchScore += soundCharScore;
+    const venueMatch = (userPreferences.venueTypes || []).find((v) => v.type === event.venueType && v.selected);
+    if (venueMatch) matchScore += 20;
+    const eventTypeMatch = (userPreferences.venueTypes || []).find((v) => v.type === event.eventType && v.selected);
+    if (eventTypeMatch) matchScore += 10;
+    return Math.min(Math.round(matchScore), 100);
+  };
+
+  const EventCard = ({ event }) => {
+    const realVibeMatch = calculateVibeMatch(event, musicProfile || { topGenres: [], soundCharacteristics: [] });
+    const platforms = (musicProfile.streamingServices || []).filter((s) => s.connected).map((s) => ({ name: s.name }));
+    const isToday = event.daysAway === 0;
+    return (
+      <Card className="rounded-2xl hover:shadow transition-all">
+        <CardContent className="p-6">
+          <div className="flex items-start justify-between gap-6">
+            <div className="flex-1 space-y-3">
+              <div className="flex items-center gap-2">
+                <h3 className="text-xl font-bold">{event.artist}</h3>
+                {isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}
+              </div>
+              <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div>
+              <div className="flex items-center gap-2">
+                {event.genres.slice(0, 1).map((genre) => (
+                  <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}</Badge>
+                ))}
+                <div className="flex items-center gap-2">
+                  {platforms.map((p, i) => (
+                    <Badge key={i} className="bg-transparent border-0 font-semibold opacity-80">{p.name}</Badge>
+                  ))}
+                </div>
+              </div>
+              <div className="text-lg font-bold text-blue-600">{event.price === 'TBA' ? 'Free' : event.price}</div>
+            </div>
+            <div className="flex flex-col items-center">
+              <div className="relative w-20 h-20">
+                <svg width="80" height="80" className="-rotate-90">
+                  <circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" />
+                  <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch / 100) * 201.06} 201.06`} className="stroke-pink-500 transition-all" strokeLinecap="round" />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="text-xl font-bold">{realVibeMatch}%</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="flex justify-end gap-3 mt-6">
+            <Button variant="outline" className="rounded-full px-6">Interested</Button>
+            <Button className="rounded-full px-6">Tickets</Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  const toggleSection = (section) => setExpandedSections((p) => ({ ...p, [section]: !p[section] }));
+  const toggleTheme = () => setIsDarkMode((v) => !v);
+
+  if (!isLoggedIn) return <LoginPage onLogin={() => setIsLoggedIn(true)} />;
+
+  return (
+    <div className={cn('min-h-screen transition-colors', isDarkMode ? 'dark bg-[#0B0B12] text-white' : 'bg-white text-[#111827]')}>
+      {/* Header */}
+      <div className={cn('border-b sticky top-0 z-20', isDarkMode ? 'border-[rgba(255,255,255,0.12)]' : 'border-gray-200 bg-white/80 backdrop-blur')}> 
+        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-black tracking-tight select-none">TIKO</h1>
+            <p className="text-sm font-semibold tracking-wide" style={{ color: '#00FFFF' }}>Sync Your Sound. Unlock Your Vibe.</p>
+          </div>
+          <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border">
+            <MapPin size={14} className="text-[#00FFFF]" />
+            <span className="font-medium">{currentLocation}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
+        <Tabs defaultValue="events">
+          <TabsList className="grid grid-cols-3 h-12">
+            <TabsTrigger value="events" className="text-sm px-2 py-3">
+              <Music size={18} />
+              <span className="ml-2">Events</span>
+            </TabsTrigger>
+            <TabsTrigger value="music-taste" className="text-sm px-2 py-3">
+              <Headphones size={18} />
+              <span className="ml-2">Music Taste</span>
+            </TabsTrigger>
+            <TabsTrigger value="profile" className="text-sm px-2 py-3">
+              <Users size={18} />
+              <span className="ml-2">Profile</span>
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="events" className="space-y-4 mt-4">
+            {/* Search */}
+            <div className="relative">
+              <Input placeholder="Search events, artists…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-12" />
+              <div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><MagnifyingGlass size={18} /></div>
+            </div>
+
+            {/* Add Event CTA */}
+            <Card className="rounded-2xl">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div className="flex-1">
+                  <span className="font-medium">See something exciting we're missing? </span>
+                  <span className="opacity-75">Share a link and help the community.</span>
+                </div>
+                <Button className="rounded-full px-6">Add an event</Button>
+              </CardContent>
+            </Card>
+
+            {/* Filter tags */}
+            <div className="flex gap-2 overflow-x-auto pb-2">
+              {['favourites', 'my-submissions', 'national', 'international', 'edm-only'].map((f) => (
+                <Button key={f} variant={activeFilters.includes(f) ? undefined : 'outline'} onClick={() => toggleFilter(f)} className="rounded-full px-4">
+                  {f}
+                </Button>
+              ))}
+            </div>
+
+            {/* Events header */}
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold">Events Matching Your Vibe</h2>
+              <Badge className="bg-green-100 text-green-700 border-0">Real Data</Badge>
+            </div>
+
+            {/* Must See */}
+            {tomorrow.length > 0 && (
+              <div className="space-y-4">
+                <div className="rounded-2xl p-4 cursor-pointer" onClick={() => toggleSection('must-see')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xl font-bold">Must See</h3>
+                    <div className="opacity-60">{expandedSections['must-see'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div>
+                  </div>
+                </div>
+                {expandedSections['must-see'] && (
+                  <div className="space-y-6">{tomorrow.map((e) => (<EventCard key={e.id} event={e} />))}</div>
+                )}
+              </div>
+            )}
+
+            {/* Tonight */}
+            {thisWeekend.length > 0 && (
+              <div className="space-y-4">
+                <div className="rounded-2xl p-4 cursor-pointer" onClick={() => toggleSection('tonight')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xl font-bold">Tonight</h3>
+                    <div className="opacity-60">{expandedSections['tonight'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div>
+                  </div>
+                </div>
+                {expandedSections['tonight'] && (
+                  <div className="space-y-6">{thisWeekend.map((e) => (<EventCard key={e.id} event={e} />))}</div>
+                )}
+              </div>
+            )}
+
+            {/* Coming Soon */}
+            {later.length > 0 && (
+              <div className="space-y-4">
+                <div className="rounded-2xl p-4 cursor-pointer" onClick={() => toggleSection('coming-soon')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xl font-bold">Coming Soon</h3>
+                    <div className="opacity-60">{expandedSections['coming-soon'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div>
+                  </div>
+                </div>
+                {expandedSections['coming-soon'] && (
+                  <div className="space-y-6">{later.map((e) => (<EventCard key={e.id} event={e} />))}</div>
+                )}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="music-taste" className="space-y-4 mt-4">
+            <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2>
+            {/* Minimal placeholder content to keep snapshot small */}
+            <Card>
+              <CardContent>
+                <div className="opacity-80">This snapshot focuses on the Events tab. Expand to wire real taste UI.</div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="profile" className="space-y-4 mt-4">
+            <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Profile Settings</h2>
+            <Card>
+              <CardContent className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-6 h-6 rounded-lg" style={{ background: isDarkMode ? 'rgba(0,255,255,0.25)' : '#E5E7EB' }} />
+                  <div>
+                    <div className="font-medium">{isDarkMode ? 'Dark Theme' : 'Light Theme'}</div>
+                    <div className="text-xs opacity-70">Current mode</div>
+                  </div>
+                </div>
+                <Button variant="outline" onClick={toggleTheme} className="text-xs h-8">{isDarkMode ? 'Light' : 'Dark'}</Button>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+        </Tabs>
+      </div>
+    </div>
+  );
+}
+
+export default App;

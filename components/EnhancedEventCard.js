@@ -132,83 +132,92 @@ export default function EnhancedEventCard({ event }) {
 
   return (
     <div className={styles.card}>
-      {/* Event header with name and venue */}
-      <div className={styles.header}>
-        <h3 className={styles.title} title={event.name}>{event.name}</h3>
-        <p className={styles.venue}>
-          {typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBA') : (event.venue || 'Venue TBA')} {venueType && <span className={styles.venueType}>• {venueType}</span>}
-        </p>
-        {/* Badges */}
-        <div className={styles.badges}>
-          {isEDM && <span className={styles.badgeEdm}>EDM</span>}
-          {isSoldOut && <span className={styles.badgeSoldOut}>Sold out</span>}
-        </div>
-      </div>
-      
-      {/* Artists section */}
-      <div className={styles.artistsSection}>
-        <p className={styles.featuring}>Featuring:</p>
-        {artists.map((artist, index) => (
-          <div key={index} className={styles.artist}>
-            <span className={styles.artistName}>{artist.name}</span>
-            <span className={styles.artistMatch}>{artist.matchScore}%</span>
+      <div style={{ display: 'flex', gap: 16, alignItems: 'stretch' }}>
+        {/* Left: info stack */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className={styles.header}>
+            <h3 className={styles.title} title={event.name}>{event.name}</h3>
+            <p className={styles.venue}>
+              {typeof event.venue === 'object' ? (event.venue?.name || 'Venue TBA') : (event.venue || 'Venue TBA')} {venueType && <span className={styles.venueType}>• {venueType}</span>}
+            </p>
           </div>
-        ))}
-        
-        {/* View more artists link if needed */}
-        {event.artists && event.artists.length > 3 && (
-          <button className={styles.viewMore}>
-            +{event.artists.length - 3} more
-          </button>
-        )}
-      </div>
-      
-      {/* Event details */}
-      <div className={styles.details}>
-        {/* Genre tag */}
-        <div className={styles.genreTag}>
-          <FaMusic className={styles.icon} />
-          <span>{primaryGenre}</span>
-        </div>
-        {/* Timing badge-only UX */}
-        {timingBadge && (
-          <div className={styles.priceTag}>
-            <span>{timingBadge}</span>
-          </div>
-        )}
-        
-        {/* Price tag if available */}
-        {priceLabel && (
-          <div className={styles.priceTag}>
-            <span>{priceLabel}</span>
-          </div>
-        )}
-        
-        {/* Date and City row */}
-        <div className={styles.dateTag} title={event.date}>
-          <FaCalendarAlt className={styles.icon} />
-          <span>{formattedDate}</span>
-        </div>
-        {city && (
-          <div className={styles.cityTag}>
-            <FaMapMarkerAlt className={styles.icon} />
-            <span>{city}</span>
-          </div>
-        )}
-      </div>
-      
-      {/* Bottom section with details button and match percentage */}
-      <div className={styles.bottomSection}>
-  <button className={styles.detailsButton}>Details</button>
-        <div className={styles.matchPercentage}>
-          <MatchPercentage percentage={effectiveMatch} />
-        </div>
-      </div>
 
-      {/* Footer badges: venue type and event type if available (badges-only) */}
-      <div className={styles.badges}>
-        {venueType && <span className={styles.badge}>{venueType}</span>}
-        {event?.eventType && <span className={styles.badge}>{String(event.eventType)}</span>}
+          {/* Genre chip */}
+          <div className={styles.details}>
+            <div className={styles.genreTag}>
+              <FaMusic className={styles.icon} />
+              <span>{primaryGenre}</span>
+            </div>
+            {timingBadge && (
+              <div className={styles.priceTag}><span>{timingBadge}</span></div>
+            )}
+            {priceLabel && (
+              <div className={styles.priceTag}><span>{priceLabel}</span></div>
+            )}
+            <div className={styles.dateTag} title={event.date}>
+              <FaCalendarAlt className={styles.icon} />
+              <span>{formattedDate}</span>
+            </div>
+            {city && (
+              <div className={styles.cityTag}>
+                <FaMapMarkerAlt className={styles.icon} />
+                <span>{city}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Similar artists with % match (no platform badges) */}
+          <div className={styles.artistsSection}>
+            <p className={styles.featuring}>Similar artists you like:</p>
+            {artists.map((artist, index) => (
+              <div key={index} className={styles.artist}>
+                <span className={styles.artistName}>{artist.name}</span>
+                <span className={styles.artistMatch}>{artist.matchScore}%</span>
+              </div>
+            ))}
+            {event.artists && event.artists.length > 3 && (
+              <button className={styles.viewMore}>+{event.artists.length - 3} more</button>
+            )}
+          </div>
+
+          {/* Middle-bottom: venue/event type flags (display-only; no score impact) */}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+            {venueType && <span className={styles.badge}>{venueType}</span>}
+            {event?.eventType && <span className={styles.badge}>{String(event.eventType)}</span>}
+          </div>
+
+          {/* Buttons */}
+          <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+            <button
+              className={styles.interestedButton}
+              onClick={async () => {
+                try {
+                  await fetch('/api/user/interested-events', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ eventId: event.id || event._id || event.sourceId, eventData: { name: event.name, date: event.date, venue: event.venue } })
+                  });
+                } catch {}
+              }}
+            >
+              Interested
+            </button>
+            <button
+              className={styles.ticketsButton}
+              onClick={() => {
+                if (event.ticketUrl) window.open(event.ticketUrl, '_blank');
+              }}
+              disabled={!event.ticketUrl}
+            >
+              Tickets
+            </button>
+          </div>
+        </div>
+
+        {/* Right: circular match ring */}
+        <div className={styles.matchPercentage} style={{ alignSelf: 'center' }}>
+          <MatchPercentage percentage={effectiveMatch} size="large" />
+        </div>
       </div>
     </div>
   );

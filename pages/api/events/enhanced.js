@@ -733,7 +733,31 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
 
   const raw = artistPts + genrePts + soundPts;
   const scaled = Math.round(((raw + synergy + lineupBoost) / denom) * 100);
-  const score = Math.max(10, Math.min(96, scaled));
+
+  // Manual genre overrides boost: if user set explicit up/down for a genre, apply a small nudge
+  let overrideBoost = 0;
+  try {
+    const ov = userPrefs && userPrefs.manualGenreOverrides ? userPrefs.manualGenreOverrides : null;
+    if (ov && eventGenres.length) {
+      const toKey = (g) => String(g || '').trim().toLowerCase();
+      // Map event genres to override deltas in [-1, +1] where 0.5 (50) is neutral
+      const deltas = eventGenres
+        .map((g) => {
+          const v = Number(ov[toKey(g)]);
+          if (!Number.isFinite(v)) return 0;
+          // Interpret 0..100 UI value: 50 neutral, >50 positive, <50 negative
+          return Math.max(-1, Math.min(1, (v - 50) / 50));
+        })
+        .filter((d) => d !== 0);
+      if (deltas.length) {
+        // Use the strongest intent among matched genres; scale to max +/-5 pts
+        const strongest = deltas.reduce((m, d) => (Math.abs(d) > Math.abs(m) ? d : m), 0);
+        overrideBoost = Math.round(strongest * 5);
+      }
+    }
+  } catch {}
+
+  const score = Math.max(10, Math.min(96, scaled + overrideBoost));
 
   const breakdown = [
     ['v2-artist', Math.round(artistPts)],
@@ -741,6 +765,7 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
     ['v2-sound', Math.round(soundPts)],
     ['v2-synergy', synergy],
     ['v2-lineup', lineupBoost],
+    ['v2-genre-override', overrideBoost]
   ];
 
   return {
@@ -915,6 +940,16 @@ export default async function handler(req, res) {
         if (Array.isArray(profile?.savedEventIds)) {
           userPrefs.savedEventIds = profile.savedEventIds.map(String);
         }
+        // Manual genre overrides from user_taste_profiles
+        try {
+          const tasteDoc = await db.collection('user_taste_profiles').findOne(
+            { userId: userEmail },
+            { projection: { manualGenreOverrides: 1 } }
+          );
+          if (tasteDoc && tasteDoc.manualGenreOverrides && typeof tasteDoc.manualGenreOverrides === 'object') {
+            userPrefs.manualGenreOverrides = tasteDoc.manualGenreOverrides;
+          }
+        } catch {}
         // Weekly deltas (7d liked tracks) to compute recent genre ups
         try {
           const since = new Date(Date.now() - 24 * 60 * 60 * 1000);

@@ -48,14 +48,14 @@
   --season-chip-bg: rgba(2, 132, 199, 0.08);
   --season-chip-color: #0284C7;
   border-radius: 16px;
-  padding: 20px;
-  min-height: 132px;
+  padding: 18px;
+  min-height: 128px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   background: #FFFFFF;
-  border: 1.5px solid var(--season-accent);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  border: 1.5px solid rgba(2, 132, 199, 0.35);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   transition: transform 0.18s ease, box-shadow 0.18s ease;
   cursor: pointer;
 }
@@ -67,7 +67,7 @@
 
 .currentSeason {
   border-color: var(--season-accent);
-  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
 }
 
 .seasonContent {

@@ -57,5 +57,16 @@ export default function UserDashboard() {
     </AppLayout>
   );
 }
+// Canonicalize: optionally redirect /users/dashboard -> /dashboard for a single dashboard entrypoint
+export async function getServerSideProps(ctx) {
+  // If we want only one canonical dashboard route, redirect this path to /dashboard
+  // Comment out if both routes are desired for now
+  return {
+    redirect: {
+      destination: '/dashboard',
+      permanent: false,
+    }
+  };
+}
 // NOTE: SSR disabled temporarily to bypass server render invariant while diagnosing object-as-child.
 // If needed later, re-enable getServerSideProps once fixed.

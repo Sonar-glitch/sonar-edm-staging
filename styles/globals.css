@@ -4,6 +4,28 @@
 @tailwind utilities;
 
 :root {
+  /* TIKO Design Tokens (source: TIKO Color Mapping & Usage Guide – ACTIVE) */
+  --tiko-page-bg: #0D0C1D;               /* Page Background */
+  --tiko-text-primary: #DADADA;          /* Primary Text */
+  --tiko-text-secondary: #999999;        /* Secondary Text (light) */
+  --tiko-text-secondary-alt: #888888;    /* Secondary Text (alt) */
+  --tiko-interactive: #00CFFF;           /* Interactive Highlights */
+  --tiko-action: #FF00CC;                /* Action Buttons / CTAs */
+  --tiko-score-badge-bg: #FF00CC;        /* Score Badges bubble */
+  --tiko-score-badge-text: #000000;      /* Score Badges text */
+  --tiko-genre-pill-bg: #111827;         /* Genre tags background */
+  --tiko-genre-pill-text: #00FFFF;       /* Genre tags text */
+  --tiko-gradient-start: #00CFFF;        /* Gradient start */
+  --tiko-gradient-end: #FF00CC;          /* Gradient end */
+  --tiko-accent-section-bg: #15151F;     /* Accent Sections background */
+  --tiko-card-border: rgba(0,255,255,0.1); /* Card Border */
+  --tiko-hover-shadow: 0 0 12px #FF00CC88; /* Event Card Hover */
+  --tiko-mustard: #FFD700;               /* Limited-time badges */
+  --tiko-mustard-alt: #E0A100;           /* Limited-time badges (alt) */
+  --glass-bg: rgba(21,21,31,0.8);        /* Glassmorphic Cards */
+  --glass-border: rgba(0,255,255,0.1);   /* Glass Card Borders */
+  --glass-shadow: 0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.1); /* Glass Card Shadows */
+  --glass-hover-translate: -2px;         /* Glass Hover translateY */
   /* Typography */
   --tiko-font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", Arial, sans-serif;
   /* Color palette */
@@ -24,7 +46,7 @@
   --border-light: rgba(255,255,255,0.12);
 
   /* App-wide themable surfaces - default to dark */
-  --app-page-bg: #000000;
+  --app-page-bg: var(--tiko-page-bg);
   --surface-bg: #1a1a1a;
   --surface-border: rgba(255, 255, 255, 0.1);
   --surface-text: #e5e5e5;
@@ -65,8 +87,8 @@ body {
 /* White theme (light) — applied when ThemeContext sets data-theme="white" */
 :root[data-theme='white'] body {
   /* Use mobile dashboard background by default to match shared aesthetic */
-  --app-page-bg: var(--dm-bg);
-  --surface-bg: #ffffff; /* pure white cards */
+  --app-page-bg: #EFEFF2; /* slightly darker than cards */
+  --surface-bg: #FAFAFD; /* slightly lighter cards for contrast */
   --surface-border: transparent; /* no visible borders on white cards */
   --surface-text: var(--dm-text-primary);
   background: var(--app-page-bg);
@@ -161,7 +183,7 @@ body {
 :root[data-theme='white'] .panel,
 :root[data-theme='white'] .card,
 :root[data-theme='white'] .surface {
-  background: #ffffff;
+  background: #FAFAFD;
   border: none;
   color: var(--dm-text-primary);
   box-shadow: 0 10px 24px rgba(17,24,39,0.08), 0 1px 2px rgba(0,0,0,0.05);
@@ -225,7 +247,7 @@ button {
   background: #111;
   cursor: pointer;
   z-index: 0;
-  border-radius: 10px;
+  border-radius: 10px; /* slightly less round globally */
   padding: 10px 20px;
 }
 

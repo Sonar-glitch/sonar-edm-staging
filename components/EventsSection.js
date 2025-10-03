@@ -27,7 +27,7 @@ export default function EventsSection({ location }) {
           city: location.city,
         });
 
-        const fetchPromise = fetch(`/api/events?${queryParams.toString()}`);
+  const fetchPromise = fetch(`/api/events/enhanced?${queryParams.toString()}`);
         const response = await Promise.race([fetchPromise, timeoutPromise]);
 
         if (!response.ok) {
@@ -84,7 +84,7 @@ export default function EventsSection({ location }) {
       {isLoading ? (
         <div className={styles.loading}>Loading events...</div>
       ) : error ? (
-        <div className={styles.error}>{error?.message || error?.toString() || 'An error occurred'}</div>
+        <div className={styles.error}>{error}</div>
       ) : processedEvents.length === 0 ? (
         <div className={styles.noEvents}>No events match your current filters. Try adjusting the filters.</div>
       ) : (

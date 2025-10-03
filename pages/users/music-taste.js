@@ -10,6 +10,9 @@ export default function MusicTastePage() {
   const [dataSource, setDataSource] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [genreOverrides, setGenreOverrides] = useState({});
+  const [vibePrefs, setVibePrefs] = useState({ venue: [], eventType: [], ticketPrice: [], distance: [] });
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -19,7 +22,7 @@ export default function MusicTastePage() {
         // Use enhanced weighted taste profile (Phase 2) so we show weighted values, not averages
         const res = await fetch('/api/user/enhanced-taste-profile');
         if (!res.ok) throw new Error(`Failed to load enhanced taste profile (${res.status})`);
-        const up = await res.json();
+  const up = await res.json();
 
         // Top 5 from weighted genrePreferences -> percentages
         const rawGenres = Array.isArray(up?.genrePreferences) ? up.genrePreferences : [];
@@ -50,6 +53,29 @@ export default function MusicTastePage() {
           spotify: { isReal: !!session, lastFetch: Date.now() },
           soundstat: { isReal: (up?.soundCharacteristics?.trackCount || 0) > 0 }
         });
+
+        // Load manual genre overrides
+        try {
+          const r = await fetch('/api/user/genre-overrides');
+          if (r.ok) {
+            const j = await r.json();
+            setGenreOverrides(j.overrides || {});
+          }
+        } catch {}
+
+        // Load vibe preferences
+        try {
+          const r2 = await fetch('/api/user/vibe-preferences');
+          if (r2.ok) {
+            const j2 = await r2.json();
+            setVibePrefs({
+              venue: j2?.vibe?.venue || [],
+              eventType: j2?.vibe?.eventType || [],
+              ticketPrice: j2?.vibe?.ticketPrice || [],
+              distance: j2?.vibe?.distance || [],
+            });
+          }
+        } catch {}
       } catch (e) {
         setError(e.message);
       } finally {
@@ -58,6 +84,41 @@ export default function MusicTastePage() {
     };
     load();
   }, [status, session?.user?.email]);
+
+  const toKey = (g) => String(g || '').trim().toLowerCase();
+  const setOverride = (genre, value) => {
+    setGenreOverrides((prev) => ({ ...prev, [toKey(genre)]: Math.max(0, Math.min(100, Number(value) || 0)) }));
+  };
+
+  const toggleVibe = (bucket, value) => {
+    setVibePrefs((prev) => {
+      const list = new Set(prev[bucket] || []);
+      if (list.has(value)) list.delete(value); else list.add(value);
+      return { ...prev, [bucket]: Array.from(list) };
+    });
+  };
+
+  const saveAll = async () => {
+    try {
+      setSaving(true);
+      // Save genre overrides
+      await fetch('/api/user/genre-overrides', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ overrides: genreOverrides })
+      });
+      // Save vibe prefs
+      await fetch('/api/user/vibe-preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(vibePrefs)
+      });
+    } catch (e) {
+      console.warn('Save failed', e);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-black text-white">
@@ -84,9 +145,16 @@ export default function MusicTastePage() {
                       <span className="text-white/60">Weight: {Math.round(g.percentage)}%</span>
                     </div>
                     <div className="mt-2 flex items-center gap-2">
-                      <span className="text-cyan-300 text-xs">Weekly +</span>
-                      <input className="w-full" type="range" min="0" max="20" defaultValue={0} />
-                      <span className="text-white/70 text-xs">%</span>
+                      <span className="text-cyan-300 text-xs">Manual</span>
+                      <input
+                        className="w-full"
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={Number(genreOverrides[toKey(g.genre)] ?? 50)}
+                        onChange={(e) => setOverride(g.genre, e.target.value)}
+                      />
+                      <span className="text-white/70 text-xs">{Number(genreOverrides[toKey(g.genre)] ?? 50)}%</span>
                     </div>
                   </div>
                 ))}
@@ -111,6 +179,40 @@ export default function MusicTastePage() {
                 ))}
               </div>
             </section>
+
+            {/* Vibe Preferences with 'Any' semantics */}
+            <section className="mt-6">
+              <h2 className="text-lg font-medium mb-2">Vibe Preferences</h2>
+              <div className="text-sm text-white/70 mb-3">Select any that apply; leaving a group empty means Any.</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white/5 border border-white/10 rounded-xl p-3">
+                  <div className="font-medium mb-2">Venue</div>
+                  {['edm_club','warehouse','theatre','festival'].map((v) => (
+                    <label key={v} className="flex items-center gap-2 text-sm text-white/80">
+                      <input type="checkbox" checked={vibePrefs.venue.includes(v)} onChange={()=>toggleVibe('venue', v)} /> {v}
+                    </label>
+                  ))}
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-xl p-3">
+                  <div className="font-medium mb-2">Event Type</div>
+                  {['club_night','live_set','dj_set','day_party'].map((v) => (
+                    <label key={v} className="flex items-center gap-2 text-sm text-white/80">
+                      <input type="checkbox" checked={vibePrefs.eventType.includes(v)} onChange={()=>toggleVibe('eventType', v)} /> {v}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <div className="mt-6 flex justify-end">
+              <button
+                onClick={saveAll}
+                disabled={saving}
+                className={`px-4 py-2 rounded-md border ${saving ? 'opacity-60' : 'hover:bg-white/10'} border-white/20 text-white`}
+              >
+                {saving ? 'Saving…' : 'Save Preferences'}
+              </button>
+            </div>
           </>
         )}
       </main>

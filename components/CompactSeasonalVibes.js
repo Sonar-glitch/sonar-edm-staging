@@ -15,11 +15,35 @@ export default function CompactSeasonalVibes({ data, dataSource }) {
     try {
       setLoading(true);
       
-      if (data && data.seasonalPreferences) {
-        setSeasonalData(data.seasonalPreferences);
-      } else {
+      // Accept several shapes:
+      // - data.seasonalPreferences: { Spring: { genres: [] }, ... }
+      // - data.seasons: { spring: { score, genres }, ... }
+      // - data.profile/profile.genres map from API
+      const buildFrom = (src) => {
+        if (!src) return null;
+        const canonical = {};
+        const coerce = (g) => Array.isArray(g) ? g : (g ? [String(g)] : []);
+        const takeGenres = (obj) => (obj?.genres && coerce(obj.genres)) || (obj?.topGenres && coerce(obj.topGenres)) || [];
+        const seasons = src.seasonalPreferences || src.seasons || src.profile || src;
+        const entries = Object.entries(seasons);
+        if (!entries.length) return null;
+        entries.forEach(([key, val]) => {
+          const title = key.charAt(0).toUpperCase() + key.slice(1).toLowerCase();
+          const genres = takeGenres(val);
+          canonical[title] = {
+            title,
+            description: genres.length ? `${genres[0]} • ${genres[1] || 'Electronic'}` : 'Seasonal mix of your favorites',
+            subtext: genres.slice(0, 2).join(', '),
+            genres
+          };
+        });
+        return canonical;
+      };
+
+      let built = buildFrom(data?.seasonalAnalysis) || buildFrom(data) || null;
+      if (!built) {
         // Fallback seasonal data
-        setSeasonalData({
+        built = {
           Spring: {
             title: "Spring",
             description: "Fresh beats & uplifting vibes",
@@ -44,18 +68,19 @@ export default function CompactSeasonalVibes({ data, dataSource }) {
             subtext: "Deep Techno, Ambient",
             genres: ["Deep Techno", "Ambient"]
           }
-        });
+        };
       }
+      setSeasonalData(built);
       
       // Determine current season
-      const month = new Date().getMonth();
+  const month = new Date().getMonth();
       if (month >= 2 && month <= 4) setCurrentSeason('Spring');
       else if (month >= 5 && month <= 7) setCurrentSeason('Summer');
       else if (month >= 8 && month <= 10) setCurrentSeason('Fall');
       else setCurrentSeason('Winter');
       
     } catch (err) {
-      console.error('Seasonal data loading error:', err.message || err);
+      console.error('Seasonal data loading error:', err);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -78,7 +103,7 @@ export default function CompactSeasonalVibes({ data, dataSource }) {
       <div className={styles.container}>
         <div className={styles.errorState}>
           <p>Unable to load seasonal data</p>
-          <p>{error?.message || error?.toString() || 'An unknown error occurred'}</p>
+          <p>{error}</p>
         </div>
       </div>
     );

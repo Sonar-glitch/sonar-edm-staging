@@ -2,18 +2,16 @@ import { useState, useEffect, memo } from 'react';
 import styles from '../styles/SoundCharacteristics.module.css';
 
 const DeltaIndicator = memo(({ type, characteristicKey, getDeltaIndicator }) => {
-  if (!getDeltaIndicator || typeof getDeltaIndicator !== 'function') return null;
+  if (!getDeltaIndicator || typeof getDeltaIndicator !== 'function') {
+    return null;
+  }
   const delta = getDeltaIndicator(type, characteristicKey);
   if (!delta) return null;
-  const { arrow, change } = delta;
+  const { arrow, change, color } = delta;
+  // Ensure signed label matches direction (e.g., +3% / -2%)
   const numeric = parseInt(String(change).replace('%',''), 10);
-  const isUp = arrow === '↗️';
-  const signed = isNaN(numeric) ? String(change) : `${isUp ? '+' : '-'}${Math.abs(numeric)}%`;
-  const pillStyle = {
-    background: isUp ? '#DCFCE7' : '#FEE2E2',
-    color: isUp ? '#166534' : '#991B1B'
-  };
-  return <span className={styles.deltaIndicator} style={pillStyle}>{signed}</span>;
+  const signed = isNaN(numeric) ? String(change) : `${arrow === '↗️' ? '+' : '-'}${Math.abs(numeric)}%`;
+  return <span className={styles.deltaIndicator} style={{ color }}>{arrow} {signed}</span>;
 });
 DeltaIndicator.displayName = 'DeltaIndicator';
 
@@ -167,7 +165,12 @@ export default function SoundCharacteristics({ data, dataSource, getDeltaIndicat
             <div className={styles.characteristicBar}>
               <div
                 className={styles.characteristicProgress}
-                style={{ width: `${char.value}%`, background: 'linear-gradient(90deg, #0284C7, #DB2777)' }}
+                style={{
+                  width: `${char.value}%`,
+                  background: key === 'acoustic'
+                    ? 'linear-gradient(90deg, #FFD700, #E0A100)'
+                    : 'linear-gradient(90deg, #00CFFF, #FF00CC)'
+                }}
               />
             </div>
 

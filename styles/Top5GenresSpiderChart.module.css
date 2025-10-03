@@ -18,6 +18,10 @@
 .chartWrapper {
   flex: 1;
   min-width: 0;
+  padding: 12px;
+  background: #F8FAFC;
+  border-radius: 16px;
+  border: 1px solid #E5E7EB;
 }
 
 .legend {

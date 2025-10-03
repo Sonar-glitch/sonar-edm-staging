@@ -7,52 +7,6 @@ import { authOptions } from '../auth/[...nextauth]';
 // NOTE: Avoid path alias here (was '@/lib/mongodb') to prevent prod resolution issues causing 500s
 const { connectToDatabase } = require('../../../lib/mongodb');
 
-// Lightweight estimator: infer audio characteristics from genre names when Essentia baseline is missing
-function estimateAudioFromGenresForCache(genresList) {
-  try {
-    const items = Array.isArray(genresList) ? genresList : [];
-    const names = items
-      .map(g => (typeof g === 'string' ? g : (g.genre || g.name || '')))
-      .map(s => String(s).toLowerCase())
-      .filter(Boolean);
-    if (!names.length) return null;
-    const map = {
-      'melodic techno': { energy: 0.8, danceability: 0.8, valence: 0.3, acousticness: 0.05 },
-      'progressive house': { energy: 0.7, danceability: 0.8, valence: 0.6, acousticness: 0.1 },
-      'organic house': { energy: 0.6, danceability: 0.75, valence: 0.5, acousticness: 0.15 },
-      'deep house': { energy: 0.6, danceability: 0.8, valence: 0.4, acousticness: 0.15 },
-      'tech house': { energy: 0.75, danceability: 0.85, valence: 0.5, acousticness: 0.08 },
-      'techno': { energy: 0.9, danceability: 0.8, valence: 0.25, acousticness: 0.05 },
-      'house': { energy: 0.7, danceability: 0.85, valence: 0.6, acousticness: 0.1 },
-      'trance': { energy: 0.75, danceability: 0.7, valence: 0.55, acousticness: 0.05 },
-      'electronic': { energy: 0.7, danceability: 0.7, valence: 0.5, acousticness: 0.1 }
-    };
-    let agg = { energy: 0, danceability: 0, valence: 0, acousticness: 0 };
-    let n = 0;
-    for (const g of names) {
-      for (const [key, v] of Object.entries(map)) {
-        if (g.includes(key)) {
-          agg.energy += v.energy;
-          agg.danceability += v.danceability;
-          agg.valence += v.valence;
-          agg.acousticness += v.acousticness;
-          n++;
-          break;
-        }
-      }
-    }
-    if (!n) return null;
-    return {
-      energy: +(agg.energy / n).toFixed(3),
-      danceability: +(agg.danceability / n).toFixed(3),
-      valence: +(agg.valence / n).toFixed(3),
-      acousticness: +(agg.acousticness / n).toFixed(3),
-      // provide a minimal tracksAnalyzed hint so UI can show limited/partial instead of demo
-      tracksAnalyzed: 0
-    };
-  } catch { return null; }
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -80,28 +34,20 @@ export default async function handler(req, res) {
     // Small grace window (15m) allows slightly expired data to still serve while refresh is queued
     const now = new Date();
     const graceWindow = new Date(Date.now() - 15 * 60 * 1000);
-    // Broader lookup: support docs without expiresAt using profileBuiltAt freshness
+    // Broader lookup: some documents may have stored email instead of userId or variant keys
     const cached = await db.collection('user_sound_profiles').findOne({
-      $and: [
-        {
-          $or: [
-            { expiresAt: { $gt: graceWindow } },
-            { expiresAt: { $exists: false } },
-            { profileBuiltAt: { $gt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } } // 30d freshness fallback
-          ]
-        },
-        {
-          $or: [
+        $and: [
+          { expiresAt: { $gt: graceWindow } },
+          { $or: [
             { userId },
             { userId: normalizedEmail },
             { email: normalizedEmail },
             { email: session.user.email }
-          ]
-        }
-      ]
-    });
+          ] }
+        ]
+      });
 
-  if (cached) {
+    if (cached) {
       console.log(`⚡ Cache hit for dashboard data: ${userId} (docId=${cached._id})`);
 
       // Derive tracks analyzed robustly (explicit field OR derived from genre metrics)
@@ -158,16 +104,8 @@ export default async function handler(req, res) {
   const topGenresArray = tgArr;
   // Relaxed gating: count presence of signals even if derivedTracks is low
   const hasGenreSignals = topGenresArray.length >= 3 || (topGenresArray.length > 0 && derivedTracks > 0);
-  // Prefer soundCharacteristics, then soundPreferences (Essentia), then soundCharacteristicsSummary
-  const rawSound = (cached.soundCharacteristics && typeof cached.soundCharacteristics === 'object')
-    ? cached.soundCharacteristics
-    : (cached.soundPreferences && typeof cached.soundPreferences === 'object')
-      ? cached.soundPreferences
-      : (cached.soundCharacteristicsSummary && typeof cached.soundCharacteristicsSummary === 'object')
-        ? cached.soundCharacteristicsSummary
-        : null;
-  const soundNumericKeys = rawSound ? Object.keys(rawSound).filter(k => typeof rawSound[k] === 'number') : [];
-  const hasSoundSignals = soundNumericKeys.filter(k => ['energy','danceability','valence','acousticness','acoustic'].includes(k)).length >= 3;
+  const soundNumericKeys = !!cached.soundCharacteristics ? Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number') : [];
+  const hasSoundSignals = soundNumericKeys.length >= 3;
   const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && (hasRealData || hasGenreSignals));
   const soundReal = hasSoundSignals; // do not require hasRealData strictly
   const spotifyReal = hasGenreSignals; // presence of genres indicates real signals
@@ -184,99 +122,18 @@ export default async function handler(req, res) {
         }
       } : {};
 
-      // Decide if Essentia baseline is missing and should be queued
-      let essBuildQueued = false;
-      const essMissing = !cached.soundPreferences;
-      const essQueueReason = essMissing ? 'ESSENTIA_MISSING_BASELINE' : null;
-
-      // Opportunistically queue Essentia build when baseline missing (throttled by last request time)
-      try {
-        if (essMissing && session.accessToken) {
-          const throttleSince = new Date(Date.now() - 6 * 60 * 60 * 1000); // 6h throttle
-          const existingReq = await db.collection('profile_rebuild_requests').findOne({ userId, reason: essQueueReason, requestedAt: { $gte: throttleSince } });
-          if (!existingReq) {
-            await db.collection('profile_rebuild_requests').updateOne(
-              { userId, reason: essQueueReason },
-              { $set: { userId, reason: essQueueReason, requestedAt: new Date() } },
-              { upsert: true }
-            );
-            essBuildQueued = true;
-            (async () => {
-              try {
-                const topTracksResp = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', {
-                  headers: { 'Authorization': `Bearer ${session.accessToken}` }
-                });
-                if (!topTracksResp.ok) return;
-                const topTracksData = await topTracksResp.json();
-                if (!topTracksData.items?.length) return;
-                const fetchMod = await import('node-fetch');
-                const nfetch = fetchMod.default || fetchMod;
-                const ESSENTIA_SERVICE_URL = process.env.ESSENTIA_SERVICE_URL || 'https://tiko-essentia-audio-service-2eff1b2af167.herokuapp.com';
-                const essResp = await nfetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ userId, recentTracks: topTracksData.items, maxTracks: 20 }),
-                  timeout: 120000
-                });
-                if (!essResp.ok) return;
-                const essProfile = await essResp.json();
-                if (!essProfile.success) return;
-                await db.collection('user_sound_profiles').updateOne(
-                  { $or: [ { userId }, { email: normalizedEmail } ] },
-                  {
-                    $set: {
-                      soundPreferences: essProfile.soundPreferences || null,
-                      soundCharacteristicsSummary: essProfile.soundPreferences ? {
-                        energy: essProfile.soundPreferences.energy || 0,
-                        danceability: essProfile.soundPreferences.danceability || 0,
-                        valence: essProfile.soundPreferences.valence || 0,
-                        acousticness: essProfile.soundPreferences.acousticness || 0,
-                        tracksAnalyzed: essProfile.trackCount || 0,
-                        lastFetch: new Date()
-                      } : null,
-                      profileBuiltAt: new Date(),
-                      sourceType: 'essentia_ml_6_month_top_tracks'
-                    }
-                  },
-                  { upsert: true }
-                );
-              } catch {}
-            })();
-          }
-        }
-      } catch {}
-
-      // If Essentia baseline is missing OR raw sound fields are effectively empty, estimate from top genres
-      let estimatedSoundFromGenres = null;
-      try {
-        const tgForEstimate = Array.isArray(tgArr) ? tgArr.slice(0, 10) : [];
-        const rawNumericKeys = rawSound ? Object.keys(rawSound).filter(k => typeof rawSound[k] === 'number') : [];
-        const rawHasSignals = rawNumericKeys.filter(k => ['energy','danceability','valence','acousticness','acoustic'].includes(k)).length >= 3;
-        const rawAllZeros = rawHasSignals && rawNumericKeys.every(k => (rawSound[k] || 0) === 0);
-        if (!cached.soundPreferences || !rawHasSignals || rawAllZeros) {
-          estimatedSoundFromGenres = estimateAudioFromGenresForCache(tgForEstimate);
-        }
-      } catch {}
-
-  const dataSourcesAggregate = {
+      const dataSourcesAggregate = {
         spotify: {
           ...baseSource,
             isReal: spotifyReal,
             error: spotifyReal ? null : 'NO_SPOTIFY_GENRES',
-            demoReason: spotifyReal ? null : demoReason,
-            errorDetails: spotifyReal ? null : 'No top genres detected from Spotify cache.'
+            demoReason: spotifyReal ? null : demoReason
         },
         soundstat: {
           ...baseSource,
-            isReal: soundReal || !!estimatedSoundFromGenres,
-            error: (soundReal || estimatedSoundFromGenres) ? null : 'NO_SOUND_CHARACTERISTICS',
-            demoReason: (soundReal || estimatedSoundFromGenres) ? null : demoReason,
-            usedSource: rawSound
-              ? (cached.soundCharacteristics ? 'soundCharacteristics'
-                : (cached.soundPreferences ? 'soundPreferences'
-                  : (cached.soundCharacteristicsSummary ? 'soundCharacteristicsSummary' : 'none')))
-              : (estimatedSoundFromGenres ? 'estimated_from_genres' : 'none'),
-            errorDetails: (soundReal || estimatedSoundFromGenres) ? null : (essMissing ? `Essentia baseline missing (user_sound_profiles.soundPreferences not found). Queued background build: ${essBuildQueued}` : 'Sound fields not present in cache.')
+            isReal: soundReal,
+            error: soundReal ? null : 'NO_SOUND_CHARACTERISTICS',
+            demoReason: soundReal ? null : demoReason
         },
         events: {
           isReal: true,
@@ -288,8 +145,7 @@ export default async function handler(req, res) {
           ...baseSource,
             isReal: seasonalReal,
             error: seasonalReal ? null : 'NO_SEASONAL_PROFILE',
-            demoReason: seasonalReal ? null : demoReason,
-            errorDetails: seasonalReal ? null : 'No seasonalProfile found in cache.'
+            demoReason: seasonalReal ? null : demoReason
         },
         ...weeklyDeltasSource
       };
@@ -315,93 +171,13 @@ export default async function handler(req, res) {
         placeholdersUsed.topTracks = topTracks.length > 0;
       }
 
-      // Normalize a concrete soundCharacteristics payload for the dashboard
-      // Prefer rawSound only when it carries meaningful non-zero signals; otherwise use genre-based estimate
-      let normalizedSound = null;
-      const rawNumericKeys2 = rawSound ? Object.keys(rawSound).filter(k => typeof rawSound[k] === 'number') : [];
-      const rawHasSignals2 = rawNumericKeys2.filter(k => ['energy','danceability','valence','acousticness','acoustic'].includes(k)).length >= 3;
-      const rawAllZeros2 = rawHasSignals2 && rawNumericKeys2.every(k => (rawSound[k] || 0) === 0);
-      if (rawSound && rawHasSignals2 && !rawAllZeros2) {
-        normalizedSound = {
-          energy: typeof rawSound.energy === 'number' ? rawSound.energy : (typeof rawSound.energy === 'string' ? +rawSound.energy : 0),
-          danceability: typeof rawSound.danceability === 'number' ? rawSound.danceability : 0,
-          valence: typeof rawSound.valence === 'number' ? rawSound.valence : 0,
-          acousticness: typeof rawSound.acousticness === 'number' ? rawSound.acousticness : (typeof rawSound.acoustic === 'number' ? rawSound.acoustic : 0),
-          confidence: effectiveConfidence,
-          lastFetch: rawSound.lastFetch || cached.profileBuiltAt || cached.createdAt
-        };
-      } else if (estimatedSoundFromGenres) {
-        normalizedSound = {
-          energy: estimatedSoundFromGenres.energy,
-          danceability: estimatedSoundFromGenres.danceability,
-          valence: estimatedSoundFromGenres.valence,
-          acousticness: estimatedSoundFromGenres.acousticness,
-          confidence: effectiveConfidence,
-          lastFetch: cached.profileBuiltAt || cached.createdAt
-        };
-      }
-
-      // Compute genre percentages for UI (Top 5)
-  const tg = Array.isArray(cached.topGenres) ? cached.topGenres : [];
-      // Prefer explicit counts when available; otherwise derive weights from pct/weight/score and normalize
-      let total = 0;
-      const topSubset = tg.slice(0, 5);
-      let fallbackOnlyCount = 0;
-      const enriched = topSubset.map(g => {
-        const count = typeof g.count === 'number' && g.count > 0 ? g.count : undefined;
-        let weight = count;
-        if (weight == null) {
-          if (typeof g.pct === 'number') weight = g.pct > 1 ? g.pct : g.pct * 100;
-          else if (typeof g.weight === 'number') weight = g.weight > 1 ? g.weight : g.weight * 100;
-          else if (typeof g.score === 'number') weight = g.score;
-          else { weight = 1; fallbackOnlyCount++; }
-        }
-        total += weight;
-        return { genre: g.genre || g.name || 'Genre', count: count ?? 0, weight };
-      });
-      // If all five entries used uniform fallback, try to derive a better distribution from userProfiles.tasteProfile.genres
-      let topGenresWithPct;
-      if (enriched.length === 5 && fallbackOnlyCount === enriched.length) {
-        try {
-          const userProf = await db.collection('userProfiles').findOne({
-            $or: [ { email: normalizedEmail }, { userId }, { userId: normalizedEmail } ]
-          }, { projection: { 'tasteProfile.genres': 1 } });
-          const tf = userProf?.tasteProfile?.genres || [];
-          const tfTop = tf.slice(0, 5).map(x => ({
-            genre: x.genre || x.name || 'Genre',
-            weight: (typeof x.weight === 'number') ? (x.weight > 1 ? x.weight : x.weight * 100) : (typeof x.pct === 'number' ? (x.pct > 1 ? x.pct : x.pct * 100) : 1)
-          }));
-          const tfTotal = tfTop.reduce((a,b)=> a + (b.weight || 0), 0) || tfTop.length || 1;
-          topGenresWithPct = tfTop.map(x => ({ genre: x.genre, count: 0, pct: Math.round((x.weight / tfTotal) * 100) }));
-        } catch {
-          // fallback to uniform calculation below
-        }
-      }
-      if (!topGenresWithPct) {
-        const denom = total > 0 ? total : enriched.length || 1;
-        topGenresWithPct = enriched.map(g => ({
-          genre: g.genre,
-          count: g.count,
-          pct: Math.round((g.weight / denom) * 100)
-        }));
-      }
-
-      // If we have meaningful signals but derivedTracks is 0, bump it so client heuristics don't force demo
-      try {
-        const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
-        const meaningfulGenres = Array.isArray(topGenresWithPct) && topGenresWithPct.filter(g => (g.pct || 0) > 0).length >= 3;
-        if ((!derivedTracks || derivedTracks === 0) && (estimatedSoundFromGenres || meaningfulGenres)) {
-          derivedTracks = meaningfulGenres ? Math.max(MIN_REAL_TRACKS, topGenresWithPct.length * 2) : MIN_REAL_TRACKS;
-        }
-      } catch {}
-
       const dashboardData = {
         demoMode: aggregatedDemo,
         realDataReason,
         dataSources: dataSourcesAggregate,
 
         genreProfile: {
-          topGenres: topGenresWithPct,
+          topGenres: cached.topGenres || [],
           confidence: effectiveConfidence,
           dataSource: 'cached_spotify_data',
           lastFetch: cached.createdAt,
@@ -409,18 +185,14 @@ export default async function handler(req, res) {
           pending: !hasRealData
         },
 
-        soundCharacteristics: normalizedSound ? { ...normalizedSound, tracksAnalyzed: (normalizedSound?.tracksAnalyzed || derivedTracks || 0) } : {
+        soundCharacteristics: cached.soundCharacteristics || {
           energy: 0.6,
           danceability: 0.6,
           valence: 0.6,
-          confidence: effectiveConfidence,
-          tracksAnalyzed: derivedTracks || 0
+          confidence: effectiveConfidence
         },
 
-  artistProfile,
-  // New: derived preference features
-  weightedArtists: Array.isArray(cached.weightedArtists) ? cached.weightedArtists : [],
-  similarArtistVector: Array.isArray(cached.similarArtistVector) ? cached.similarArtistVector : [],
+        artistProfile,
         topTracks,
 
         seasonalAnalysis: cached.seasonalProfile ? {
@@ -454,7 +226,7 @@ export default async function handler(req, res) {
 
         soundCharacteristicsSummary: cached.soundCharacteristicsSummary || null,
 
-          performance: {
+        performance: {
           cacheAge: Math.floor((new Date() - cached.createdAt) / 1000 / 60),
           loadTime: 'fast',
           dataSource: 'cache',
@@ -476,10 +248,7 @@ export default async function handler(req, res) {
           seasonalReal: dataSourcesAggregate.seasonal.isReal,
           placeholdersUsed,
           MIN_REAL_TRACKS,
-          realDataReason,
-          soundFieldUsed: dataSourcesAggregate.soundstat.usedSource,
-          essMissing,
-          essBuildQueued
+          realDataReason
         };
       }
   return res.status(200).json(dashboardData);
@@ -608,153 +377,28 @@ export default async function handler(req, res) {
           { $set: { userId, requestedAt: new Date(), reason: 'CACHE_MISS_FALLBACK' } },
           { upsert: true }
         );
-
-        // Fire-and-forget background build using Spotify + Essentia if access token available
-        if (session.accessToken) {
-          (async () => {
-            try {
-              console.log('🛠️ Starting background Essentia profile build due to cache miss...');
-              const topTracksResp = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', {
-                headers: { 'Authorization': `Bearer ${session.accessToken}` }
-              });
-              if (!topTracksResp.ok) {
-                console.warn('⚠️ Background build: Spotify top tracks fetch failed:', topTracksResp.status);
-                return;
-              }
-              const topTracksData = await topTracksResp.json();
-              if (!topTracksData.items || !topTracksData.items.length) {
-                console.warn('⚠️ Background build: No top tracks found');
-                return;
-              }
-
-              const fetchMod = await import('node-fetch');
-              const nfetch = fetchMod.default || fetchMod;
-              const ESSENTIA_SERVICE_URL = process.env.ESSENTIA_SERVICE_URL || 'https://tiko-essentia-audio-service-2eff1b2af167.herokuapp.com';
-              const essResp = await nfetch(`${ESSENTIA_SERVICE_URL}/api/user-profile`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId, recentTracks: topTracksData.items, maxTracks: 20 }),
-                timeout: 120000
-              });
-              if (!essResp.ok) {
-                console.warn('⚠️ Background build: Essentia service call failed:', essResp.status);
-                return;
-              }
-              const essProfile = await essResp.json();
-              if (!essProfile.success) {
-                console.warn('⚠️ Background build: Essentia returned unsuccessful result');
-                return;
-              }
-
-              // Derive genres quickly (frequency of artist genres on top tracks if present)
-              let topGenresArray = [];
-              try {
-                const genreCounts = {};
-                topTracksData.items.forEach(t => {
-                  t.artists?.forEach(a => {
-                    if (Array.isArray(a.genres)) {
-                      a.genres.forEach(g => { if (g) genreCounts[g] = (genreCounts[g] || 0) + 1; });
-                    }
-                  });
-                });
-                topGenresArray = Object.entries(genreCounts)
-                  .sort((a,b)=>b[1]-a[1])
-                  .slice(0,25)
-                  .map(([genre,count]) => ({ genre, count }));
-              } catch {}
-
-              await db.collection('user_sound_profiles').replaceOne(
-                { $or: [ { userId }, { userId: normalizedEmail } ] },
-                {
-                  ...essProfile,
-                  userId,
-                  email: normalizedEmail,
-                  profileBuiltAt: new Date(),
-                  sourceType: 'essentia_ml_6_month_top_tracks',
-                  tracksAnalyzed: essProfile.trackCount || 0,
-                  trackCount: essProfile.trackCount || 0,
-                  topGenres: topGenresArray,
-                  soundCharacteristicsSummary: {
-                    energy: essProfile.soundPreferences?.energy || 0,
-                    danceability: essProfile.soundPreferences?.danceability || 0,
-                    valence: essProfile.soundPreferences?.valence || 0,
-                    acousticness: essProfile.soundPreferences?.acousticness || 0,
-                    tracksAnalyzed: essProfile.trackCount || 0,
-                    lastFetch: new Date()
-                  }
-                },
-                { upsert: true }
-              );
-              console.log('✅ Background Essentia profile persisted for', userId);
-            } catch (bgErr) {
-              console.warn('⚠️ Background profile build failed:', bgErr?.message || bgErr);
-            }
-          })();
-        }
       }
     } catch (queueErr) {
       console.warn('⚠️ Failed to queue profile rebuild request:', queueErr.message);
     }
-    // Derive a better immediate fallback from userProfiles.tasteProfile
-    const tfGenresRaw = Array.isArray(userProfile?.tasteProfile?.genres)
-      ? userProfile.tasteProfile.genres
-      : (Array.isArray(userProfile?.topGenres) ? userProfile.topGenres : (Array.isArray(userProfile?.genres) ? userProfile.genres : []));
-    // Normalize to { genre, weight }
-  const tfEnriched = (tfGenresRaw || []).slice(0, 10).map(g => {
-      const name = (g?.genre || g?.name || '').toString();
-      let weight = 1;
-      if (typeof g?.count === 'number') weight = g.count;
-      else if (typeof g?.weight === 'number') weight = g.weight > 1 ? g.weight : g.weight * 100;
-      else if (typeof g?.pct === 'number') weight = g.pct > 1 ? g.pct : g.pct * 100;
-      else if (typeof g?.score === 'number') weight = g.score;
-      return { genre: name, weight };
-    }).filter(x => !!x.genre);
-  // Normalize over the Top 5 subset so the chart sums to ~100%
-  const tfTop5 = tfEnriched.slice(0, 5);
-  const tfTop5Total = tfTop5.reduce((a,b)=> a + (b.weight || 0), 0) || tfTop5.length || 1;
-  const tfTopGenresWithPct = tfTop5.map(x => ({ genre: x.genre, count: 0, pct: Math.round(((x.weight || 1) / tfTop5Total) * 100) }));
-    // Estimate sound from genres if no audio present
-    const tfAudioRaw = userProfile?.tasteProfile?.audioProfile || userProfile?.audioFeatures || userProfile?.soundCharacteristics || null;
-    const tfEstimated = (!tfAudioRaw || Object.keys(tfAudioRaw).length < 1) ? estimateAudioFromGenresForCache(tfEnriched) : null;
-    const tfConfidence = userProfile?.tasteProfile?.confidence?.score ? (userProfile.tasteProfile.confidence.score / 100) : 0.5;
-    const tfTracks = (
-      userProfile?.spotifyData?.topTracksCount ||
-      userProfile?.tracksAnalyzed ||
-      userProfile?.trackCount ||
-      (tfTop5.length > 0 ? Math.max(2, tfTop5.length * 2) : 0)
-    );
-
     const fallback = {
       dataSources: {
-        spotify: { isReal: Array.isArray(tfTopGenresWithPct) && tfTopGenresWithPct.length > 0, error: (tfTopGenresWithPct.length > 0 ? null : 'CACHE_MISS'), lastFetch: null, source: 'user_profile' },
-        soundstat: { isReal: !!(tfAudioRaw && Object.keys(tfAudioRaw).length >= 1) || !!tfEstimated, error: (tfAudioRaw || tfEstimated) ? null : 'CACHE_MISS', lastFetch: null, source: (tfAudioRaw ? 'user_profile' : (tfEstimated ? 'estimated_from_genres' : 'none')) },
-        events: { isReal: true, error: null, lastFetch: new Date().toISOString(), source: 'live_api' },
-        seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null, source: 'user_profile' }
+        spotify: { isReal: false, error: 'CACHE_MISS', lastFetch: null },
+        soundstat: { isReal: false, error: 'CACHE_MISS', lastFetch: null },
+        events: { isReal: true, error: null, lastFetch: new Date().toISOString() },
+        seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null }
       },
       genreProfile: {
-  topGenres: tfTopGenresWithPct,
-        confidence: tfConfidence,
-  dataSource: 'user_profile_fallback',
-  tracksAnalyzed: tfTracks
+        topGenres: userProfile.topGenres || userProfile.genres || [],
+        confidence: 0.5,
+        dataSource: 'user_profile_fallback'
       },
-      soundCharacteristics: tfAudioRaw ? {
-        energy: typeof tfAudioRaw.energy === 'number' ? tfAudioRaw.energy : 0.6,
-        danceability: typeof tfAudioRaw.danceability === 'number' ? tfAudioRaw.danceability : 0.6,
-        valence: typeof tfAudioRaw.valence === 'number' ? tfAudioRaw.valence : 0.6,
-        acousticness: typeof tfAudioRaw.acousticness === 'number' ? tfAudioRaw.acousticness : 0,
-        confidence: tfConfidence
-      } : (tfEstimated ? {
-        energy: tfEstimated.energy,
-        danceability: tfEstimated.danceability,
-        valence: tfEstimated.valence,
-        acousticness: tfEstimated.acousticness,
-        confidence: tfConfidence
-      } : {
+      soundCharacteristics: userProfile.audioFeatures || userProfile.soundCharacteristics || {
         energy: 0.6,
         danceability: 0.6,
         valence: 0.6,
         confidence: 0.3
-      }),
+      },
       performance: {
         cacheAge: null,
         loadTime: 'fast_fallback',

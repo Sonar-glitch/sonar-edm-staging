@@ -29,7 +29,8 @@ export default async function handler(req, res) {
       theme: body.theme || 'dark',
       maxPrice: Number(body.maxPrice) || 100,
       preferredGenres: Array.isArray(body.preferredGenres) ? body.preferredGenres : [],
-      preferredVenues: Array.isArray(body.preferredVenues) ? body.preferredVenues : []
+      preferredVenues: Array.isArray(body.preferredVenues) ? body.preferredVenues : [],
+      preferredArtists: Array.isArray(body.preferredArtists) ? body.preferredArtists : []
     };
 
     const updateDoc = {

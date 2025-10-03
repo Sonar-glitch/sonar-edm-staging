@@ -1,33 +1,35 @@
 /* EnhancedEventCard.module.css */
 .card {
-  background-color: rgba(26, 26, 46, 0.8);
-  border-radius: 12px;
+  background-color: var(--glass-bg, rgba(26, 26, 46, 0.8));
+  border-radius: 10px; /* slightly less round to save space */
   padding: 20px;
   margin-bottom: 20px;
-  color: white;
+  color: var(--tiko-text-primary, #DADADA);
   transition: transform 0.2s, box-shadow 0.2s;
   position: relative;
   overflow: hidden;
+  border: 1px solid var(--glass-border, rgba(0,255,255,0.1));
 }
 
 .card:hover {
   transform: translateY(-5px);
-  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--glass-shadow, 0 10px 20px rgba(0, 0, 0, 0.3)), var(--tiko-hover-shadow, 0 0 12px #FF00CC88);
 }
 
 .header {
   margin-bottom: 12px;
+  position: relative;
 }
 
 .title {
   font-size: 1.15rem;
   font-weight: bold;
   margin: 0 0 5px 0;
-  color: white;
+  color: var(--tiko-text-primary, #DADADA);
   line-height: 1.2;
   display: -webkit-box;
-  line-clamp: 2;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -49,6 +51,28 @@
   margin-left: 5px;
 }
 
+.badges {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  gap: 0.4rem;
+}
+.badgeEdm {
+  background: linear-gradient(90deg, #06b6d4, #a21caf);
+  color: white;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 9999px;
+}
+.badgeSoldOut {
+  background: #ef4444;
+  color: white;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 9999px;
+}
+
 .artistsSection {
   margin-bottom: 12px;
 }
@@ -67,70 +91,24 @@
 
 .artistName {
   font-size: 0.9rem;
-  color: white;
-}
-
-.artistNameHeadliner {
-  font-size: 0.95rem;
-  color: #ffffff;
-  font-weight: 700;
-}
-
-.headlinerBadge {
-  margin-left: 8px;
-  font-size: 0.65rem;
-  color: #000;
-  background: linear-gradient(90deg, #FFD700 0%, #FFB800 100%);
-  border-radius: 999px;
-  padding: 2px 6px;
+  color: var(--tiko-text-primary, #DADADA);
 }
 
 .artistMatch {
   font-size: 0.85rem;
-  color: #00c6ff;
+  color: var(--tiko-interactive, #00CFFF);
   font-weight: bold;
 }
 
-.viewMore, .expandButton {
+.viewMore {
   background: none;
   border: none;
-  color: #00c6ff;
+  color: var(--tiko-interactive, #00CFFF);
   font-size: 0.85rem;
   cursor: pointer;
   padding: 0;
   margin-top: 5px;
   text-align: left;
-}
-
-.expandButton:hover {
-  text-decoration: underline;
-}
-
-.similarSection {
-  margin-top: 10px;
-}
-
-.sectionLabel {
-  font-size: 0.85rem;
-  color: #b8b8b8;
-  margin: 8px 0 5px 0;
-}
-
-.similarItem {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.similarName {
-  font-size: 0.9rem;
-  color: #dcdcdc;
-}
-
-.similarMatch {
-  font-size: 0.85rem;
-  color: #00c6ff;
-  font-weight: 700;
 }
 
 .details {
@@ -141,8 +119,8 @@
 }
 
 .genreTag, .priceTag, .dateTag {
-  background: linear-gradient(90deg, rgba(0, 198, 255, 0.2) 0%, rgba(255, 0, 234, 0.2) 100%);
-  border-radius: 20px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tiko-interactive) 20%, transparent) 0%, color-mix(in srgb, var(--tiko-action) 20%, transparent) 100%);
+  border-radius: 12px;
   padding: 5px 12px;
   font-size: 0.8rem;
   display: flex;
@@ -151,8 +129,8 @@
 }
 
 .cityTag {
-  background: linear-gradient(90deg, rgba(0, 198, 255, 0.12) 0%, rgba(255, 0, 234, 0.12) 100%);
-  border-radius: 20px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tiko-interactive) 12%, transparent) 0%, color-mix(in srgb, var(--tiko-action) 12%, transparent) 100%);
+  border-radius: 12px;
   padding: 5px 12px;
   font-size: 0.8rem;
   display: flex;
@@ -172,9 +150,10 @@
 
 .detailsButton {
   background: rgba(0,0,0,0.2);
-  border: 1px solid rgba(0, 198, 255, 0.6);
-  color: white;
-  border-radius: 20px;
+  /* Fallback for older Chrome: approximate color */
+  border: 1px solid rgba(0, 207, 255, 0.6);
+  color: var(--tiko-text-primary, #DADADA);
+  border-radius: 10px;
   padding: 5px 15px;
   font-size: 0.85rem;
   cursor: pointer;
@@ -182,7 +161,7 @@
 }
 
 .detailsButton:hover {
-  background: linear-gradient(90deg, rgba(0, 198, 255, 0.25) 0%, rgba(255, 0, 234, 0.25) 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tiko-interactive) 25%, transparent) 0%, color-mix(in srgb, var(--tiko-action) 25%, transparent) 100%);
 }
 
 .matchPercentage {
@@ -190,3 +169,30 @@
   align-items: center;
   justify-content: center;
 }
+
+/* New: CTA buttons */
+.interestedButton {
+  background: rgba(0, 255, 255, 0.12);
+  border: 1px solid rgba(0, 255, 255, 0.35);
+  color: #00FFFF;
+  border-radius: 10px;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.interestedButton:hover { background: rgba(0, 255, 255, 0.2); }
+
+.ticketsButton {
+  background: linear-gradient(135deg, var(--tiko-gradient-start, #00CFFF), var(--tiko-gradient-end, #FF00CC));
+  border: none;
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 6px 14px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.ticketsButton:hover { transform: scale(1.03); }
+.ticketsButton:disabled { opacity: 0.6; cursor: not-allowed; }

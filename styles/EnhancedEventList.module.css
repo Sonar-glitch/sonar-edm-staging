@@ -14,17 +14,16 @@
   align-items: center;
   margin-bottom: 1rem;
   padding: 0.8rem;
-  background: transparent; /* remove inner boundary */
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  border-radius: 0;
-  border: none;
+  background: var(--glass-bg, rgba(21, 21, 31, 0.6));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 8px;
+  border: 1px solid var(--glass-border, rgba(0, 255, 255, 0.1)); /* TIKO card border */
 }
 
 .eventsHeader span {
-  color: var(--surface-text); /* theme-aware */
+  color: var(--tiko-text-primary, #DADADA); /* TIKO primary text */
   font-weight: 500;
-  font-family: var(--tiko-font-family);
   text-shadow: 0 0 10px rgba(218, 218, 218, 0.3);
 }
 
@@ -38,7 +37,7 @@
 
 /* EVENT GROUPING STYLES - ENHANCED */
 .eventGroup {
-  margin-bottom: 0.9rem; /* even tighter gap between bundles */
+  margin-bottom: 2rem;
 }
 
 .groupHeader {
@@ -46,21 +45,20 @@
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.5rem;
-  margin-bottom: 0.75rem; /* tighter spacing under group header */
-  background: transparent; /* remove inner background boundary */
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  margin-bottom: 1.5rem; /* INCREASED: More space to prevent touching events */
+  background: var(--glass-bg, rgba(21, 21, 31, 0.8));
+  backdrop-filter: blur(10px);
   border-radius: 12px;
-  border-left: 4px solid #FF00CC;
+  border-left: 4px solid var(--tiko-action, #FF00CC);
   cursor: pointer;
   transition: all 0.3s ease;
-  box-shadow: none;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
 
 .groupHeader:hover {
-  background: transparent;
+  background: rgba(21, 21, 31, 0.9);
   transform: translateY(-1px);
-  box-shadow: none;
+  box-shadow: 0 6px 25px rgba(255, 0, 204, 0.2);
 }
 
 .groupHeaderLeft {
@@ -80,16 +78,15 @@
 }
 
 .groupTitle {
-  color: var(--surface-text);
+  color: var(--tiko-text-primary, #DADADA);
   font-size: 1.1rem;
   font-weight: 600;
-  font-family: var(--tiko-font-family);
   margin: 0;
   text-shadow: 0 0 10px rgba(218, 218, 218, 0.3);
 }
 
 .collapseIcon {
-  color: var(--surface-text);
+  color: var(--tiko-text-primary, #DADADA);
   font-size: 1rem;
   transition: transform 0.3s ease;
   font-weight: bold;
@@ -98,13 +95,13 @@
 .groupEvents {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem; /* tighter card-to-card spacing */
-  padding-left: 0.5rem; /* slightly reduced indent */
+  gap: 1rem;
+  padding-left: 1rem;
 }
 
 /* Urgency-based group styling */
 .critical .groupHeader {
-  border-left-color: #FF00CC;
+  border-left-color: var(--tiko-action, #FF00CC);
   box-shadow: 0 0 15px rgba(255, 0, 204, 0.3);
 }
 
@@ -119,8 +116,19 @@
 }
 
 .normal .groupHeader {
-  border-left-color: #00CFFF;
+  border-left-color: var(--tiko-interactive, #00CFFF);
   box-shadow: 0 0 15px rgba(0, 207, 255, 0.3);
+}
+
+/* Data Source Labels (from guide) */
+.badgeRealData {
+  background: linear-gradient(135deg, var(--tiko-gradient-start, #00CFFF), var(--tiko-gradient-end, #FF00CC));
+  color: #000;
+}
+.badgeFallback {
+  background: rgba(255,215,0,.2);
+  color: #FFD700;
+  border: 1px solid rgba(255,215,0,.3);
 }
 
 .low .groupHeader {
@@ -139,33 +147,11 @@
   gap: 1rem;
 }
 
-/* Artist links row under each event card */
-.artistLinksRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 2px;
-}
-.artistLinkItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
-  color: #DADADA;
-  font-size: 11px;
-}
-.artistName { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.linkIcons { display: inline-flex; gap: 6px; }
-.iconLink { text-decoration: none; font-size: 12px; filter: saturate(1.2); }
-
 /* ENHANCED GLASSMORPHIC EVENT CARDS */
 .eventCard {
   background: rgba(21, 21, 31, 0.8); /* TIKO accent section background with transparency */
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border: 1px solid rgba(0, 255, 255, 0.1); /* TIKO card border */
   border-radius: 12px;
   padding: 1rem;
@@ -194,8 +180,8 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.8rem;
-  padding-bottom: 0; /* remove inner separator */
-  border-bottom: none; /* remove inner boundary */
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(0, 255, 255, 0.1); /* TIKO card border */
 }
 
 .eventHeader h4 {
@@ -205,8 +191,8 @@
   font-weight: 600;
   text-shadow: 0 0 10px rgba(218, 218, 218, 0.3);
   display: -webkit-box;
-  -webkit-line-clamp: 1;
   line-clamp: 1;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -235,7 +221,7 @@
   display: flex;
   align-items: baseline;
   justify-content: center;
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-weight: 700;
   z-index: 2;
   /* Glow effect will be added inline via JavaScript */
@@ -265,9 +251,9 @@
   min-width: 180px; /* SMALLER: Reduced from 200px */
   max-width: 220px;
   padding: 0.6rem; /* SMALLER: Reduced from 0.75rem */
-  background: var(--surface-bg);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(21, 21, 31, 0.98);
   backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border: 1px solid rgba(0, 255, 255, 0.3);
   border-radius: 10px; /* SMALLER: Reduced from 12px */
   box-shadow: 
@@ -275,7 +261,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 0 20px rgba(255, 0, 204, 0.2);
   color: #DADADA;
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.75rem; /* SMALLER: Reduced from 0.8rem */
   animation: circularTooltipFadeIn 0.2s ease-out;
 }
@@ -383,9 +369,9 @@
   z-index: 1000;
   min-width: 200px;
   padding: 0.75rem;
-  background: var(--surface-bg);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(21, 21, 31, 0.98);
   backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border: 1px solid rgba(0, 255, 255, 0.3);
   border-radius: 12px;
   box-shadow: 
@@ -393,7 +379,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 0 20px rgba(255, 0, 204, 0.2);
   color: #DADADA;
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.8rem;
   animation: tooltipFadeIn 0.2s ease-out;
 }
@@ -533,8 +519,8 @@
 
 .genreTag {
   background: rgba(17, 24, 39, 0.8); /* TIKO genre tag background with transparency */
-  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: #00FFFF; /* TIKO genre tag text */
   padding: 0.2rem 0.6rem;
   border-radius: 12px;
@@ -560,8 +546,8 @@
   padding: 3rem;
   text-align: center;
   background: rgba(21, 21, 31, 0.6);
-  -webkit-backdrop-filter: blur(15px);
   backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
   border-radius: 12px;
   border: 1px solid rgba(0, 255, 255, 0.1);
   height: 100%;
@@ -601,8 +587,8 @@
   text-align: center;
   padding: 2rem;
   background: rgba(255, 0, 204, 0.1); /* TIKO action button with low opacity */
-  -webkit-backdrop-filter: blur(15px);
   backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
   border: 1px solid rgba(255, 0, 204, 0.3);
   border-radius: 12px;
   height: 100%;
@@ -637,8 +623,8 @@
   cursor: pointer;
   margin-top: 1rem;
   transition: all 0.3s ease;
-  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 0 20px rgba(0, 207, 255, 0.3);
 }
 
@@ -652,8 +638,8 @@
   text-align: center;
   padding: 3rem;
   background: rgba(21, 21, 31, 0.6);
-  -webkit-backdrop-filter: blur(15px);
   backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
   border-radius: 12px;
   border: 1px solid rgba(0, 255, 255, 0.1);
   height: 100%;
@@ -676,8 +662,8 @@
 /* GLASSMORPHIC SUGGESTIONS */
 .suggestions {
   background: rgba(21, 21, 31, 0.8);
-  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-radius: 8px;
   border: 1px solid rgba(0, 255, 255, 0.1);
   padding: 1rem;
@@ -703,8 +689,8 @@
 
 .debugInfo details {
   background: rgba(21, 21, 31, 0.8);
-  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-radius: 8px;
   border: 1px solid rgba(0, 255, 255, 0.1);
   padding: 0.8rem;
@@ -733,8 +719,8 @@
   margin-top: 1rem;
   padding: 0.8rem;
   background: rgba(21, 21, 31, 0.6);
-  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-radius: 8px;
   border: 1px solid rgba(0, 255, 255, 0.1);
 }
@@ -888,7 +874,6 @@
   border-radius: 12px;
   font-size: 0.75rem;
   border: 1px solid rgba(0, 255, 255, 0.3);
-  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 
@@ -905,7 +890,6 @@
   border-radius: 8px;
   padding: 0.75rem;
   margin: 0.75rem 0;
-  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 
@@ -1032,15 +1016,15 @@
 
 .compactEventCard {
   background: rgba(21, 21, 31, 0.8);
-  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border: 1px solid rgba(0, 255, 255, 0.1);
   border-radius: 8px;
   padding: 0.75rem;
   cursor: pointer;
   transition: all 0.3s ease;
   margin-bottom: 0.5rem;
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 .compactEventCard:hover {
@@ -1079,7 +1063,7 @@
 }
 
 .eventTitleText {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.9rem;
   font-weight: 600;
   color: #DADADA;
@@ -1090,7 +1074,7 @@
 
 /* NEW: Location badge */
 .locationBadge {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.7rem;
   color: #00CFFF;
   background: rgba(0, 207, 255, 0.1);
@@ -1101,7 +1085,7 @@
 }
 
 .eventDateCompact {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.9rem; /* BIGGER: Increased from 0.8rem */
   color: #00CFFF;
   font-weight: 600; /* BOLDER: Increased from 500 */
@@ -1109,7 +1093,7 @@
 
 /* NEW: Event time styling */
 .eventTimeCompact {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.9rem; /* BIGGER: Increased from 0.8rem to match date */
   color: #FF00CC;
   font-weight: 600;
@@ -1127,7 +1111,7 @@
 }
 
 .scorePercentage {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.8rem;
   font-weight: 700;
   padding: 0.25rem 0.5rem;
@@ -1141,7 +1125,7 @@
   display: flex;
   align-items: center;
   margin-bottom: 0.5rem;
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.75rem;
   color: #B3B3B3;
 }
@@ -1169,7 +1153,7 @@
 }
 
 .insightTag {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.7rem;
   padding: 0.15rem 0.4rem;
   background: rgba(0, 207, 255, 0.1);
@@ -1187,7 +1171,7 @@
 }
 
 .compactTicketButton {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   background: linear-gradient(90deg, #FF00CC, #00CFFF);
   color: #000;
   padding: 0.4rem 0.8rem;
@@ -1204,7 +1188,7 @@
 }
 
 .compactPrice {
-  font-family: var(--tiko-font-family);
+  font-family: 'Poppins', sans-serif;
   font-size: 0.75rem;
   color: #B3B3B3;
   font-weight: 500;

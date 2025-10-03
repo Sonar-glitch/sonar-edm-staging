@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip } from 'recharts';
+import { Radar, RadarChart, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts';
 import styles from '../styles/Top5GenresSpiderChart.module.css';
 
 export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndicator }) {
@@ -22,42 +22,30 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
             .filter(it => it.name && Number.isFinite(it.value));
         }
         const arr = Array.isArray(src) ? src : [];
-        // Pre-calc totals for top-5 subset only
-        const top5 = arr.slice(0, 5);
-        const totalCount = top5.reduce((sum, g) => sum + (typeof g.count === 'number' ? g.count : 0), 0);
-        const totalWeight = top5.reduce((sum, g) => {
-          if (typeof g.pct === 'number') return sum + (g.pct > 1 ? g.pct : g.pct * 100);
-          if (typeof g.weight === 'number') return sum + (g.weight > 1 ? g.weight : g.weight * 100);
-          if (typeof g.score === 'number') return sum + g.score;
-          if (typeof g.count === 'number') return sum + g.count; // handled above but keeps fallback robust
-          return sum + 1;
-        }, 0);
-        const safeDenom = (totalCount > 0 ? totalCount : (totalWeight > 0 ? totalWeight : top5.length || 1));
-        return top5.map(g => {
+        // Pre-calc total for count->share fallback
+        const totalCount = arr.reduce((sum, g) => sum + (typeof g.count === 'number' ? g.count : 0), 0) || 1;
+        return arr.map(g => {
           const name = g.name || g.genre || g.id || 'Genre';
-          let pctVal;
-          if (typeof g.percentage === 'number') pctVal = g.percentage;
-          else if (typeof g.pct === 'number') pctVal = (g.pct > 1 ? g.pct : g.pct * 100);
-          else if (typeof g.weight === 'number') {
-            const wt = g.weight > 1 ? g.weight : g.weight * 100;
-            pctVal = (wt / safeDenom) * 100;
-          }
-          else if (typeof g.score === 'number') pctVal = (g.score / safeDenom) * 100;
-          else if (typeof g.count === 'number' && totalCount > 0) pctVal = (g.count / totalCount) * 100;
-          else pctVal = (1 / (top5.length || 1)) * 100; // uniform fallback
-          const val = Math.max(0, Math.min(100, Math.round(pctVal)));
+          let val = undefined;
+          if (typeof g.percentage === 'number') val = g.percentage;
+          else if (typeof g.pct === 'number') val = g.pct;
+          else if (typeof g.score === 'number') val = g.score;
+          else if (typeof g.weight === 'number') val = g.weight * 100;
+          else if (typeof g.count === 'number') val = (g.count / totalCount) * 100;
+          // Clamp & coerce
+          val = Math.max(0, Math.min(100, Math.round((val ?? 0) * (val > 1 ? 1 : 1))));
           return { name, value: val };
         });
       };
 
       let genreData;
       if (data && data.topGenres && data.topGenres.length > 0) {
-        genreData = normalizeList(data.topGenres);
+        genreData = normalizeList(data.topGenres).slice(0, 5);
       } else if (Array.isArray(data)) {
-        genreData = normalizeList(data);
+        genreData = normalizeList(data).slice(0, 5);
       } else if (data && typeof data === 'object') {
         // Some payloads use { [genre]: pct }
-        genreData = normalizeList(data);
+        genreData = normalizeList(data).slice(0, 5);
       }
 
       if (!genreData || genreData.length === 0) {
@@ -125,6 +113,39 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
     );
   };
 
+
+  // Custom label component for genre names with always-visible delta
+  const CustomLabel = ({ payload, x, y, textAnchor }) => {
+    if (!payload || !payload.value) {
+      return null;
+    }
+  const deltaInfo = genreDeltas[payload.value];
+    return (
+      <g>
+        <text
+          x={x}
+          y={y}
+          textAnchor={textAnchor}
+          fontSize={12}
+          fill="#DADADA"
+          fontWeight="500"
+        >
+          {payload.value}
+          {deltaInfo && (
+              <tspan
+                dx={8}
+                fontSize={11}
+                fill={deltaInfo.color}
+                fontWeight="600"
+              >
+                {deltaInfo.arrow} {deltaInfo.change}
+              </tspan>
+          )}
+        </text>
+      </g>
+    );
+  };
+
   if (loading) {
     return (
       <div className={styles.container}>
@@ -157,69 +178,37 @@ export default function Top5GenresSpiderChart({ data, dataSource, getDeltaIndica
     );
   }
 
-  const legendItems = Array.isArray(chartData) ? chartData : [];
-
   return (
     <div className={styles.container}>
-      <div className={styles.chartRow}>
-        <div className={styles.chartWrapper}>
-          <ResponsiveContainer width="100%" height={260}>
-            <RadarChart
-              data={chartData}
-              margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
-            >
-              <PolarGrid
-                radialLines={false}
-                stroke="rgba(15, 23, 42, 0.08)"
-              />
-              <PolarAngleAxis
-                dataKey="genre"
-                tick={false}
-              />
-              <PolarRadiusAxis
-                domain={[0, 100]}
-                tickCount={5}
-                axisLine={false}
-                tick={false}
-              />
-              <Radar
-                name="Genre Preference"
-                dataKey="value"
-                stroke="#FF00CC"
-                fill="rgba(255, 0, 204, 0.16)"
-                strokeWidth={2}
-                dot={{
-                  fill: '#FF00CC',
-                  strokeWidth: 2,
-                  stroke: '#FFFFFF',
-                  r: 4
-                }}
-              />
-              <Tooltip content={<CustomTooltip />} />
-            </RadarChart>
-          </ResponsiveContainer>
-        </div>
-
-        <ul className={styles.legend}>
-          {legendItems.map((item, index) => {
-            const deltaInfo = genreDeltas[item.genre];
-            return (
-              <li key={item.genre} className={styles.legendItem}>
-                <span
-                  className={styles.bullet}
-                  style={{ background: index % 2 === 0 ? '#0284C7' : '#DB2777' }}
-                />
-                <span className={styles.legendLabel}>{item.genre}</span>
-                <span className={styles.legendValue}>{Math.round(item.value)}%</span>
-                {deltaInfo && (
-                  <span className={styles.legendDelta} style={{ color: deltaInfo.color }}>
-                    {deltaInfo.arrow} {deltaInfo.change}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      <div className={styles.chartContainer}>
+        <ResponsiveContainer width="100%" height={300}>
+          <RadarChart
+            data={chartData}
+            margin={{ top: 80, right: 60, bottom: 60, left: 60 }}  // Increased top margin for delta above labels
+          >
+            <PolarGrid
+              stroke="rgba(0, 255, 255, 0.2)"
+            />
+            <PolarAngleAxis
+              dataKey="genre"
+              tick={<CustomLabel />}
+            />
+            <Radar
+              name="Genre Preference"
+              dataKey="value"
+              stroke="#FF00CC"
+              fill="rgba(255, 0, 204, 0.2)"
+              strokeWidth={2}
+              dot={{
+                fill: '#FF00CC',
+                strokeWidth: 2,
+                stroke: '#DADADA',
+                r: 4
+              }}
+            />
+            <Tooltip content={<CustomTooltip />} />
+          </RadarChart>
+        </ResponsiveContainer>
       </div>
     </div>
   );
