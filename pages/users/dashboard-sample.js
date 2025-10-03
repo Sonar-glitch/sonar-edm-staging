@@ -162,17 +162,7 @@ function useKV(key, initialValue) {
   return [val, setVal];
 }
 
-// ---------- Orb placeholder ----------
-const Orb = ({ hoverIntensity = 0.5, rotateOnHover = true, hue = 0, forceHoverState = false }) => (
-  <div
-    className="w-full h-full rounded-full"
-    style={{
-      background:
-        'radial-gradient(circle at 30% 30%, rgba(0, 255, 255, 0.35), transparent 60%), radial-gradient(circle at 70% 70%, rgba(255, 0, 204, 0.35), transparent 60%)',
-      boxShadow: '0 10px 40px rgba(0,0,0,0.35)'
-    }}
-  />
-);
+// (Legacy Orb placeholder removed – real shader Orb imported from components/Orb)
 
 // Respect ?theme=light by toggling data-theme on root for snapshot review
 function ThemeQueryEffect() {
