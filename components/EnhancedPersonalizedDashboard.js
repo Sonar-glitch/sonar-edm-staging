@@ -17,6 +17,7 @@ const TasteCollectionProgress = dynamic(() => import('./TasteCollectionProgress'
 const ConfidenceIndicator = dynamic(() => import('./ConfidenceIndicator'), { ssr: false });
 const UserProfileButton = dynamic(() => import('./UserProfileButton'), { ssr: false });
 const UserEventSuggestForm = dynamic(() => import('./UserEventSuggestForm'), { ssr: false });
+const KpiFreshnessPanel = dynamic(() => import('./KpiFreshnessPanel'), { ssr: false });
 
 export default function EnhancedPersonalizedDashboard() {
   const { data: session, status } = useSession();
@@ -29,6 +30,7 @@ export default function EnhancedPersonalizedDashboard() {
   const [eventsLoadingStatus, setEventsLoadingStatus] = useState('pending');
   const [isDemoMode, setIsDemoMode] = useState(false); // Track if using demo data
   const [showAddEvent, setShowAddEvent] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // ENHANCED: Data source tracking with weekly deltas
   const [dataSources, setDataSources] = useState({
@@ -80,6 +82,8 @@ export default function EnhancedPersonalizedDashboard() {
       console.log('🔐 User is authenticated:', session.user.email);
   try { if (typeof window !== 'undefined') { window.tikoUserEmail = session.user.email; } } catch {}
       checkTasteCollectionStatus();
+      // Basic admin detection (reuse admin status endpoint if exists)
+      fetch('/api/admin/status').then(r=>r.json()).then(d=> setIsAdmin(!!d?.isAdmin)).catch(()=>setIsAdmin(false));
     } else {
       console.log('🔐 User is NOT authenticated - showing sign-in prompt');
       // For unauthenticated users, don't load any data - just show sign-in
@@ -1288,37 +1292,55 @@ export default function EnhancedPersonalizedDashboard() {
                   <button
                     type="button"
                     onClick={() => setShowAddEvent(v => !v)}
-                    className="btn btn-sm"
+                    className="btn btn-xs"
                     style={{
                       background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)',
-                      border: 'none', color: '#fff', padding: '6px 10px', borderRadius: 6,
-                      cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700
+                      border: 'none', color: '#fff', padding: '4px 8px', borderRadius: 16,
+                      cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, lineHeight: 1
                     }}
                     aria-expanded={showAddEvent}
                     aria-controls="add-event-panel"
                   >
-                    {showAddEvent ? 'Close' : '+ Event'}
+                    {showAddEvent ? 'Close' : 'Add event'}
                   </button>
                 </div>
               </div>
               <div className={styles.cardContent}>
-                {/* Collapsible Add Event panel integrated with admin approvals */}
+                {/* Filters first: location controls and search */}
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+                  <button type="button" onClick={requestBrowserLocation} style={{ background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>📍 {userLocation ? 'Refresh Location' : 'Use My Location'}</button>
+                  {userLocation && <span style={{ fontSize: '0.75rem', color: '#aaa' }}>{userLocation.city || 'Location set'}</span>}
+                </div>
+                <EnhancedLocationSearch 
+                  selectedLocation={selectedLocation || userLocation}
+                  onLocationSelect={(locationData) => {
+                    setSelectedLocation(locationData);
+                    setUserLocation(locationData);
+                    setEventFilters(prev => ({
+                      ...prev,
+                      location: locationData
+                    }));
+                  }}
+                />
+
+                {/* Compact Add Event banner below search */}
                 {showAddEvent && (
                   <div id="add-event-panel" style={{
-                    marginBottom: 16,
+                    marginTop: 12,
+                    marginBottom: 12,
                     border: '1px solid rgba(0,255,255,0.12)',
-                    borderRadius: 12,
+                    borderRadius: 10,
                     overflow: 'hidden',
                     background: 'rgba(21,21,31,0.65)'
                   }}>
-                    <div style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ padding: 10, borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span>🆕</span>
                         <strong style={{ color: '#E6E6E6' }}>New Event</strong>
                       </div>
-                      <div style={{ fontSize: 12, color: '#9CA3AF' }}>Goes to Admin for approval</div>
+                      <div style={{ fontSize: 11, color: '#9CA3AF' }}>Goes to Admin for approval</div>
                     </div>
-                    <div style={{ padding: 12 }}>
+                    <div style={{ padding: 10 }}>
                       <UserEventSuggestForm
                         defaultCity={(eventFilters?.location?.city || userLocation?.city) || ''}
                         onSuccess={() => {
@@ -1329,7 +1351,9 @@ export default function EnhancedPersonalizedDashboard() {
                     </div>
                   </div>
                 )}
-                <div style={{ marginBottom: '1rem' }}>
+
+                {/* Vibe Match slider below filters and add-event banner */}
+                <div style={{ margin: '0 0 1rem 0' }}>
                   <label style={{ 
                     display: 'block', 
                     marginBottom: '0.5rem', 
@@ -1365,22 +1389,22 @@ export default function EnhancedPersonalizedDashboard() {
                     />
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-                  <button type="button" onClick={requestBrowserLocation} style={{ background: 'linear-gradient(135deg,#00CFFF 0%, #FF00CC 100%)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>📍 {userLocation ? 'Refresh Location' : 'Use My Location'}</button>
-                  {userLocation && <span style={{ fontSize: '0.75rem', color: '#aaa' }}>{userLocation.city || 'Location set'}</span>}
+
+                {/* KPI Freshness panel */}
+                <div style={{ marginBottom: '1rem' }}>
+                  <KpiFreshnessPanel
+                    dataSources={dataSources}
+                    tracksBySource={{
+                      spotify: dataSources.spotify?.tracksAnalyzed || 0,
+                      soundcloud: dataSources.soundstat?.tracksAnalyzed || 0,
+                      appleMusic: 0,
+                      total: (dataSources.spotify?.tracksAnalyzed || 0) + (dataSources.soundstat?.tracksAnalyzed || 0)
+                    }}
+                    isAdmin={isAdmin}
+                    onAdminClick={() => { window.location.href = '/admin/pipeline'; }}
+                  />
                 </div>
-                <EnhancedLocationSearch 
-                  selectedLocation={selectedLocation || userLocation}
-                  onLocationSelect={(locationData) => {
-                    setSelectedLocation(locationData);
-                    setUserLocation(locationData);
-                    setEventFilters(prev => ({
-                      ...prev,
-                      location: locationData
-                    }));
-                  }}
-                />
-                
+
                 {/* 🎵 NEW: Show events loading or actual events */}
                 {eventsLoadingStatus === 'loading' ? (
                   <EventsLoadingIndicator />

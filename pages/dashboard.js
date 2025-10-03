@@ -66,6 +66,21 @@ const DashboardPage = () => {
     );
   }
 
+  // Small wrapper to force dark mode class on <html> to match the requested black theme
+  const DarkWrapper = ({ children }) => {
+    useEffect(() => {
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.add('dark');
+      }
+      return () => {
+        if (typeof document !== 'undefined') {
+          document.documentElement.classList.remove('dark');
+        }
+      };
+    }, []);
+    return children;
+  };
+
   // Unauthenticated users: show the full snapshot UI (retains all elements) instead of a sign-in hero
   if (!dashboardStatus?.authenticated) {
     return (
@@ -74,7 +89,9 @@ const DashboardPage = () => {
           <title>TIKO - Events Matching Your Vibe</title>
           <meta name="description" content="Explore the full TIKO UI snapshot without signing in" />
         </Head>
-        <TikoSnapshot />
+        <DarkWrapper>
+          <TikoSnapshot />
+        </DarkWrapper>
       </>
     );
   }

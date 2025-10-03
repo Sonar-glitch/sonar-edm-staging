@@ -10,6 +10,16 @@ const AppLayout = ({ children }) => {
   const router = useRouter();
   const { pathname } = router;
 
+  // Respect ?theme=light like the snapshot for quick QA across authenticated pages
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get('theme');
+    const root = document.documentElement;
+    if (t === 'light' || t === 'white') root.setAttribute('data-theme', 'white');
+    else root.removeAttribute('data-theme');
+  }, []);
+
   return (
     <div className={styles.pageContainer}>
       <Head>
@@ -21,7 +31,10 @@ const AppLayout = ({ children }) => {
       <header className={styles.mainHeader}>
         <div className={styles.headerContent}>
           <div className={styles.logoSection}>
-            <h1 className={styles.mainLogo}>TIKO</h1>
+            <div style={{display:'inline-flex', alignItems:'center', gap:8}}>
+              <span aria-hidden style={{width:22,height:22,borderRadius:10,boxShadow:'0 6px 22px rgba(0,0,0,0.35), inset 0 0 18px rgba(0,255,255,0.25)', background:'radial-gradient(100% 100% at 30% 30%, rgba(0,255,255,0.95) 0%, rgba(139,92,246,0.8) 55%, rgba(255,0,204,0.85) 100%)'}} />
+              <h1 className={styles.mainLogo} style={{margin:0}}>TIKO</h1>
+            </div>
             <p className={styles.platformSubtitle}>Your personalized EDM event discovery platform</p>
           </div>
         </div>
@@ -30,13 +43,13 @@ const AppLayout = ({ children }) => {
           <div className={styles.headerSpacer} aria-hidden="true" />
           <nav className={styles.tabNavigation} aria-label="Primary">
             <Link href="/users/dashboard" legacyBehavior>
-              <a className={`${styles.tabButton} ${pathname === '/users/dashboard' ? styles.activeTabButton : ''}`}>Dashboard</a>
+              <a className={`${styles.tabButton} ${pathname === '/users/dashboard' ? styles.activeTabButton : ''}`}>Events</a>
             </Link>
             <Link href="/music-taste" legacyBehavior>
               <a className={`${styles.tabButton} ${pathname === '/music-taste' ? styles.activeTabButton : ''}`}>Music Taste</a>
             </Link>
-            <Link href="/my-events" legacyBehavior>
-              <a className={`${styles.tabButton} ${pathname === '/my-events' ? styles.activeTabButton : ''}`}>Favourites</a>
+            <Link href="/users/profile" legacyBehavior>
+              <a className={`${styles.tabButton} ${pathname === '/users/profile' ? styles.activeTabButton : ''}`}>Profile</a>
             </Link>
           </nav>
           <div className={styles.profileSection}>

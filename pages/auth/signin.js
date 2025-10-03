@@ -7,17 +7,23 @@ export default function SignIn({ providers = {}, csrfToken, spotifyEnvOk, expect
   const { error } = router.query || {};
 
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center px-6">
+    <div className="min-h-screen bg-[#0B0B12] text-white flex items-center justify-center px-6 relative overflow-hidden">
       <Head>
         <title>TIKO • Sign in</title>
       </Head>
-      <div className="w-full max-w-md">
+      {/* Background orbs */}
+      <div className="absolute inset-0 opacity-40 pointer-events-none" aria-hidden />
+      <div className="w-full max-w-md relative z-10">
         {/* Brand */}
         <div className="flex flex-col items-center mb-8">
-          <div className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-cyan-400 to-fuchsia-500 bg-clip-text text-transparent">
-            TIKO
-          </div>
-          <p className="mt-2 text-sm text-white/70">Your personal EDM radar</p>
+          <div className="w-40 h-40 mb-4 rounded-full" style={{
+            background: 'radial-gradient(circle at 30% 30%, rgba(0, 255, 255, 0.35), transparent 60%), radial-gradient(circle at 70% 70%, rgba(255, 0, 204, 0.35), transparent 60%)',
+            boxShadow: '0 10px 40px rgba(0,0,0,0.35)'
+          }} />
+          <div className="text-3xl font-extrabold tracking-tight" style={{
+            background: 'linear-gradient(135deg, #00CFFF 0%, #FF00CC 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent'
+          }}>TIKO</div>
+          <p className="mt-2 text-sm text-[#00FFFF] font-semibold">Sync Your Sound. Unlock Your Vibe.</p>
         </div>
 
         {/* Card */}
@@ -40,30 +46,34 @@ export default function SignIn({ providers = {}, csrfToken, spotifyEnvOk, expect
             </div>
           )}
 
-          {Object.values(providers).length === 0 && (
-            <p className="text-sm text-white/70">No providers configured. Please try again later.</p>
-          )}
+          {/* Providers */}
+          <div className="space-y-3">
+            {Object.values(providers).map((provider) => (
+              <button
+                key={provider.name}
+                onClick={() => signIn(provider.id, { callbackUrl: '/users/dashboard' })}
+                className={`w-full py-3 rounded-xl transition shadow-lg bg-gradient-to-r from-cyan-500 to-fuchsia-500 hover:from-cyan-400 hover:to-fuchsia-400 ${
+                  provider.name === 'Spotify' && !spotifyEnvOk ? 'opacity-50 cursor-not-allowed' : ''
+                }`}
+                disabled={provider.name === 'Spotify' && !spotifyEnvOk}
+                aria-disabled={provider.name === 'Spotify' && !spotifyEnvOk}
+                title={provider.name === 'Spotify' && !spotifyEnvOk ? 'Spotify OAuth not configured' : undefined}
+              >
+                Continue with {provider.name}
+              </button>
+            ))}
 
-          {Object.values(providers).map((provider) => (
-            <button
-              key={provider.name}
-              onClick={() => signIn(provider.id, { callbackUrl: '/users/dashboard' })}
-              className={`w-full py-3 rounded-xl transition shadow-lg bg-gradient-to-r from-cyan-500 to-fuchsia-500 hover:from-cyan-400 hover:to-fuchsia-400 ${
-                provider.name === 'Spotify' && !spotifyEnvOk ? 'opacity-50 cursor-not-allowed' : ''
-              }`}
-              disabled={provider.name === 'Spotify' && !spotifyEnvOk}
-              aria-disabled={provider.name === 'Spotify' && !spotifyEnvOk}
-              title={provider.name === 'Spotify' && !spotifyEnvOk ? 'Spotify OAuth not configured' : undefined}
-            >
-              Continue with {provider.name}
-            </button>
-          ))}
+            {/* Placeholder extra options */}
+            <button className="w-full py-3 rounded-xl border border-white/15 bg-transparent hover:bg-white/5 transition">Continue with Apple Music (placeholder)</button>
+            <button className="w-full py-3 rounded-xl border border-white/15 bg-transparent hover:bg-white/5 transition">Continue with SoundCloud (placeholder)</button>
+            <button className="w-full py-3 rounded-xl border border-white/15 bg-transparent hover:bg-white/5 transition">Send Magic Link (placeholder)</button>
+          </div>
 
           {/* CSRF for credentials providers if needed */}
           {csrfToken && <input type="hidden" name="csrfToken" defaultValue={csrfToken} />}
         </div>
 
-        <p className="mt-4 text-center text-xs text-white/50">
+        <p className="mt-4 text-center text-xs text-white/50 relative z-10">
           By continuing you agree to the Terms and acknowledge the Privacy Policy.
         </p>
       </div>

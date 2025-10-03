@@ -14,21 +14,52 @@
   align-items: center;
 }
 
+.holoMiniLogo {
+  width: 24px;
+  height: 24px;
+  border-radius: 10px;
+  margin-right: 8px;
+  box-shadow: 0 6px 22px rgba(0,0,0,0.35), inset 0 0 18px rgba(0,255,255,0.25);
+  background: radial-gradient(100% 100% at 30% 30%, rgba(0,255,255,0.95) 0%, rgba(139,92,246,0.8) 55%, rgba(255,0,204,0.85) 100%);
+}
+
 .logoText {
   font-size: 1.75rem;
   font-weight: 800;
   letter-spacing: 1px;
-  background: linear-gradient(90deg, #ff00ff, #00ffff);
+  background: linear-gradient(135deg, #00CFFF 0%, #8B5CF6 55%, #FF00CC 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  text-fill-color: transparent;
-  filter: drop-shadow(0 0 6px rgba(255, 0, 255, 0.5));
+  filter: drop-shadow(0 0 6px rgba(255, 0, 204, 0.35));
 }
 
 .nav {
   display: flex;
   align-items: center;
+}
+
+.locationPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 999px;
+  margin-right: 0.75rem;
+  background-color: rgba(17, 24, 39, 0.5);
+}
+.locationDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #00FFFF;
+  box-shadow: 0 0 10px rgba(0,255,255,0.6);
+}
+.locationText {
+  color: rgba(255,255,255,0.9);
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .navLinks {

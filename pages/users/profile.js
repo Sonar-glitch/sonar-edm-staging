@@ -9,12 +9,21 @@ import GenreRadarChart from '@/components/GenreRadarChart';
 import styles from '@/styles/Profile.module.css';
 
 export default function ProfilePage() {
-  const { data: session, status } = useSession();
+  const { data: session, status, update: updateSession } = useSession();
   const router = useRouter();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [services, setServices] = useState({ spotify: { connected: false }, appleMusic: { connected: false }, soundcloud: { connected: false } });
+  const [tracksBySource, setTracksBySource] = useState({ spotify: 0, soundcloud: 0, appleMusic: 0, total: 0 });
+  const [preferences, setPreferences] = useState(null);
+  const [completion, setCompletion] = useState(0);
+  const [showQuickEdit, setShowQuickEdit] = useState(false);
+  const [editForm, setEditForm] = useState({ name: '', email: '', image: '' });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [saveOk, setSaveOk] = useState(false);
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -29,6 +38,22 @@ export default function ProfilePage() {
       fetchUserProfile();
       // Restore admin controls visibility on profile
       fetch('/api/admin/status').then(r=>r.json()).then(d=> setIsAdmin(!!d?.isAdmin)).catch(()=>setIsAdmin(false));
+      // Fetch connected services
+      fetch('/api/user/services-status').then(r=>r.json()).then(d=> {
+        if (d?.services) setServices(d.services);
+      }).catch(()=>{});
+      // Fetch taste + tracks analyzed aggregates
+      fetch('/api/user/cached-dashboard-data').then(r=>r.json()).then(d=>{
+        try {
+          const sp = d?.dataSources?.spotify?.tracksAnalyzed || 0;
+          const sc = d?.dataSources?.soundstat?.tracksAnalyzed || 0;
+          const am = d?.dataSources?.seasonal?.tracksAnalyzed ? 0 : 0; // Apple not wired yet
+          const total = Math.max(0, sp) + Math.max(0, sc) + Math.max(0, am);
+          setTracksBySource({ spotify: sp, soundcloud: sc, appleMusic: am, total });
+        } catch {}
+      }).catch(()=>{});
+      // Fetch preferences
+      fetch('/api/user/preferences').then(r=>r.json()).then(d=> setPreferences(d || {})).catch(()=>{});
     }
   }, [status]);
 
@@ -156,6 +181,29 @@ export default function ProfilePage() {
   const upcomingEvents = profile?.events?.upcoming || [];
   const pastEvents = profile?.events?.past || [];
 
+  // Prepare quick edit defaults and completion score
+  useEffect(() => {
+    setEditForm({
+      name: userData.name || '',
+      email: userData.email || '',
+      image: userData.image || ''
+    });
+  }, [userData?.name, userData?.email, userData?.image]);
+
+  useEffect(() => {
+    // Heuristic completion score: services, preferences, events, profile basics
+    let score = 0;
+    const hasTracks = (tracksBySource.total || 0) >= 10;
+    const hasPrefs = Array.isArray(preferences?.venueTypes) && preferences.venueTypes.some(v=>v.selected);
+    const hasInterested = (profile?.events?.saved?.length || 0) > 0;
+    const hasBasics = !!(userData?.name && userData?.email);
+    if (hasTracks) score += 40;
+    if (hasPrefs) score += 20;
+    if (hasInterested) score += 20;
+    if (hasBasics) score += 20;
+    setCompletion(Math.min(100, score));
+  }, [tracksBySource, preferences, profile?.events?.saved, userData]);
+
   return (
     <AppLayout>
       <Head>
@@ -201,8 +249,19 @@ export default function ProfilePage() {
                   </div>
                 )}
                 <div className={styles.userInfo}>
-                  <h2 className={styles.userName}>{userData.name}</h2>
+                  <h2 className={styles.userName}>{userData.name} <span style={{fontSize:'0.9rem', color:'#64748B'}}>(@musiclover2024)</span></h2>
                   <p className={styles.userEmail}>{userData.email}</p>
+                  <div style={{display:'flex', alignItems:'center', gap:8, margin:'6px 0'}}>
+                    <span style={{width:8,height:8,borderRadius:999,background: services.spotify?.connected ? '#1DB954' : '#9CA3AF', display:'inline-block'}} />
+                    <span style={{fontSize:'0.85rem', color:'#475569'}}>{services.spotify?.connected ? 'Connected via Spotify' : 'Spotify not connected'}</span>
+                  </div>
+                  <div style={{display:'flex', alignItems:'center', gap:10}}>
+                    <div style={{flex:1, height:8, background:'#E5E7EB', borderRadius:999, overflow:'hidden'}}>
+                      <div style={{width:`${completion}%`, height:'100%', background:'linear-gradient(90deg,#00CFFF,#FF00CC)'}} />
+                    </div>
+                    <span style={{fontSize:'0.85rem', color:'#0F172A', fontWeight:700}}>{completion}%</span>
+                    <button onClick={()=>setShowQuickEdit(v=>!v)} className={styles.settingsLink} style={{padding:'6px 12px'}}>Edit</button>
+                  </div>
                   <p className={styles.userLocation}>
                     <span className={styles.locationLabel}>Location</span>
                     <svg className={styles.locationIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -212,6 +271,61 @@ export default function ProfilePage() {
                   </p>
                 </div>
               </div>
+              {showQuickEdit && (
+                <div style={{marginTop:12, padding:12, border:'1px solid #E5E7EB', borderRadius:12, background:'#F8FAFC'}}>
+                  <div style={{display:'grid', gap:10}}>
+                    <label style={{display:'grid', gap:6}}>Name<input className="input input-bordered" value={editForm.name} onChange={e=>setEditForm({...editForm, name:e.target.value})} /></label>
+                    <label style={{display:'grid', gap:6}}>Email<input className="input input-bordered" value={editForm.email} onChange={e=>setEditForm({...editForm, email:e.target.value})} /></label>
+                    <label style={{display:'grid', gap:6}}>Profile image URL<input className="input input-bordered" value={editForm.image} onChange={e=>setEditForm({...editForm, image:e.target.value})} /></label>
+                    <label style={{display:'grid', gap:6}}>Password<input type="password" className="input input-bordered" placeholder="Set new password (placeholder)" /></label>
+                    {saveError && <div style={{color:'#B91C1C', fontSize:'0.9rem'}}>{saveError}</div>}
+                    {saveOk && <div style={{color:'#065F46', fontSize:'0.9rem'}}>Saved!</div>}
+                    <div style={{display:'flex', gap:10, justifyContent:'flex-end'}}>
+                      <button className={styles.settingsLink} onClick={()=>setShowQuickEdit(false)}>Close</button>
+                      <button
+                        className={styles.viewMoreLink}
+                        disabled={saving}
+                        onClick={async()=>{
+                          try {
+                            setSaving(true); setSaveError(null); setSaveOk(false);
+                            const resp = await fetch('/api/user/update-profile', {
+                              method: 'POST',
+                              headers: { 'Content-Type':'application/json' },
+                              body: JSON.stringify({ name: editForm.name, email: editForm.email, image: editForm.image })
+                            });
+                            if (!resp.ok) {
+                              const err = await resp.json().catch(()=>({ error: 'Failed to save' }));
+                              throw new Error(err.message || err.error || 'Failed to save');
+                            }
+                            const data = await resp.json();
+                            // Update local UI state
+                            const updated = data?.profile || {};
+                            setProfile(prev => ({
+                              ...prev,
+                              user: {
+                                ...prev?.user,
+                                name: updated.displayName || editForm.name || prev?.user?.name,
+                                email: session?.user?.email || prev?.user?.email, // canonical login email
+                                image: updated.imageUrl || editForm.image || prev?.user?.image,
+                                location: prev?.user?.location
+                              }
+                            }));
+                            // Attempt to refresh NextAuth session so header/avatar reflect changes
+                            try { if (typeof updateSession === 'function') { await updateSession(); } } catch(e) { /* ignore */ }
+                            setSaveOk(true);
+                            // Hide after a short delay
+                            setTimeout(()=>{ setShowQuickEdit(false); setSaveOk(false); }, 900);
+                          } catch (e) {
+                            setSaveError(e?.message || 'Save failed');
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                      >{saving ? 'Saving…' : 'Save'}</button>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className={styles.userDetails}>
                 <div className={styles.userStat}>
                   <span className={styles.statValue}>{statsData.eventCount}</span>
@@ -253,6 +367,99 @@ export default function ProfilePage() {
                 <Link href="/users/music-taste" className={styles.viewMoreLink}>
                   View Detailed Analysis
                 </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* Connected Services */}
+          <div className={styles.eventSection}>
+            <h2 className={styles.sectionTitle}>Connected Services</h2>
+            <div className={styles.eventGrid}>
+              <div className={styles.eventCard}>
+                <h3 className={styles.eventTitle}>Spotify</h3>
+                <p className={styles.eventVenue}>{services.spotify?.connected ? 'Connected' : 'Not connected'}</p>
+                <p className={styles.eventLocation}><span>Tracks</span>: {tracksBySource.spotify}</p>
+              </div>
+              <div className={styles.eventCard}>
+                <h3 className={styles.eventTitle}>Apple Music</h3>
+                <p className={styles.eventVenue}>{services.appleMusic?.connected ? 'Connected' : 'Not connected'}</p>
+                <button className={styles.settingsLink}>Connect</button>
+              </div>
+              <div className={styles.eventCard}>
+                <h3 className={styles.eventTitle}>SoundCloud</h3>
+                <p className={styles.eventVenue}>{services.soundcloud?.connected ? 'Connected' : 'Not connected'}</p>
+                <p className={styles.eventLocation}><span>Tracks</span>: {tracksBySource.soundcloud}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* App Settings */}
+          <div className={styles.eventSection}>
+            <h2 className={styles.sectionTitle}>App Settings</h2>
+            <div className={styles.eventCard}>
+              <div style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                <div>
+                  <div style={{fontWeight:600}}>Dark Theme</div>
+                  <div style={{fontSize:'0.9rem', color:'#475569'}}>Current mode</div>
+                </div>
+                <button
+                  className={styles.settingsLink}
+                  onClick={() => {
+                    const root = document.documentElement;
+                    const light = root.getAttribute('data-theme') === 'white';
+                    if (light) root.removeAttribute('data-theme'); else root.setAttribute('data-theme','white');
+                    fetch('/api/user/update-theme', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ theme: light ? 'dark' : 'light' }) }).catch(()=>{});
+                  }}
+                >
+                  Light
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Admin Controls (admins only) */}
+          {isAdmin && (
+            <div className={styles.eventSection}>
+              <h2 className={styles.sectionTitle}>Admin Controls</h2>
+              <div className={styles.eventCard}>
+                <div style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                  <div>
+                    <div style={{fontWeight:600}}>Manage settings</div>
+                    <div style={{fontSize:'0.9rem', color:'#475569'}}>Link to ingestion health and source status</div>
+                  </div>
+                  <Link href="/admin/pipeline" className={styles.settingsLink}>Manage</Link>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Account Actions */}
+          <div className={styles.eventSection}>
+            <h2 className={styles.sectionTitle}>Account Actions</h2>
+            <div className={styles.eventGrid}>
+              <div className={styles.eventCard}>
+                <div style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                  <div>
+                    <div style={{fontWeight:600}}>Sign Out</div>
+                    <div style={{fontSize:'0.9rem', color:'#475569'}}>End session</div>
+                  </div>
+                  <Link href="/auth/signout" className={styles.settingsLink}>Logout</Link>
+                </div>
+              </div>
+              <div className={styles.eventCard}>
+                <div style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+                  <div>
+                    <div style={{fontWeight:600, color:'#9D174D'}}>Delete Account</div>
+                    <div style={{fontSize:'0.9rem', color:'#9CA3AF'}}>Permanently remove</div>
+                  </div>
+                  <button
+                    className={styles.viewMoreLink}
+                    style={{background:'linear-gradient(135deg,#991B1B,#DC2626)'}}
+                    onClick={async()=>{ try { await fetch('/api/user/delete-account',{method:'DELETE'}); router.push('/auth/signin'); } catch(e){} }}
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
             </div>
           </div>

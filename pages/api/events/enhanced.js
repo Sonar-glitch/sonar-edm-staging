@@ -1271,6 +1271,21 @@ export default async function handler(req, res) {
 
     let allEvents = [...enhancedEvents, ...remainingEvents];
 
+    // Post-processing suppression: remove clearly non-music events
+    try {
+      const before = allEvents.length;
+      allEvents = allEvents.filter(ev => {
+        const cls = ev.classification || {};
+        const clearlyNonMusic = cls.hasNonMusic && !cls.hasMusicHint && !cls.knownMusicProvider && (!Array.isArray(cls.genres) || cls.genres.length === 0) && (!Array.isArray(ev.artists) || ev.artists.length === 0);
+        if (clearlyNonMusic) return false;
+        return true;
+      });
+      const removed = before - allEvents.length;
+      if (removed > 0) console.log(`🚫 Suppressed ${removed} clearly non-music events`);
+    } catch (suppressErr) {
+      console.warn('Non-music suppression failed', suppressErr.message);
+    }
+
     // QA-only: optionally inject a couple of EDMTrain sample events if none exist
     const qaEdmtrainSamples = String(req.query.qaEdmtrainSamples || 'false').toLowerCase() === 'true';
     const hasEdmtrain = allEvents.some(e => String(e.source || e.provider || '').toLowerCase().includes('edmtrain'));

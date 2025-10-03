@@ -4,6 +4,26 @@ import Image from 'next/image';
 import { useSession, signOut } from 'next-auth/react';
 import styles from '@/styles/Header.module.css';
 
+function LocationPill() {
+  const [city, setCity] = React.useState('Toronto, ON');
+  React.useEffect(() => {
+    try {
+      const raw = typeof window !== 'undefined' && window.localStorage.getItem('userLocation');
+      if (raw) {
+        const obj = JSON.parse(raw);
+        const parts = [obj?.city, obj?.region || 'ON'].filter(Boolean).join(', ');
+        setCity(parts || 'Toronto, ON');
+      }
+    } catch {}
+  }, []);
+  return (
+    <div className={styles.locationPill}>
+      <span className={styles.locationDot} aria-hidden />
+      <span className={styles.locationText}>{city}</span>
+    </div>
+  );
+}
+
 export default function Header() {
   const { data: session } = useSession();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -33,15 +53,19 @@ export default function Header() {
   return (
     <header className={styles.header}>
       <Link href="/dashboard" legacyBehavior className={styles.logo}>
-          <span className={styles.logoText}>TIKO</span>
+          <>
+            <span className={styles.holoMiniLogo} aria-hidden />
+            <span className={styles.logoText}>TIKO</span>
+          </>
         </Link>
       
       <nav className={styles.nav}>
         <div className={styles.navLinks}>
-          <Link href="/dashboard" legacyBehavior className={styles.navLink}>Dashboard</Link>
-          <Link href="/users/music-taste" legacyBehavior className={styles.navLink}>Music Taste</Link>
-          <Link href="/events" legacyBehavior className={styles.navLink}>Events</Link>
+          <Link href="/users/dashboard" legacyBehavior className={styles.navLink}>Events</Link>
+          <Link href="/music-taste" legacyBehavior className={styles.navLink}>Music Taste</Link>
+          <Link href="/users/profile" legacyBehavior className={styles.navLink}>Profile</Link>
         </div>
+        <LocationPill />
         
         {session ? (
           <div className={styles.userMenu}>

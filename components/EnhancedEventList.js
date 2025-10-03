@@ -186,17 +186,17 @@ const formatPrice = (priceRange) => {
   return 'Price TBA';
 };
 
-// Helper function to group events by time categories
+// Helper function to group events into ONLY the three user-facing buckets:
+// 1. mustSee (score >= 95)
+// 2. thisWeekend (events occurring within the next 7 days inclusive)
+// 3. upcoming (everything else future-dated)
+// All previous fine-grained categories (tonight, tomorrow, national, international, nextWeekend) are collapsed.
 const groupEventsByTime = (events, userLocation) => {
   const now = new Date();
   const groups = {
     mustSee: [],
-    tonight: [],
-    tomorrow: [],
     thisWeekend: [],
-    nextWeekend: [],
-    national: [],
-    international: []
+    upcoming: []
   };
 
   // Get user's country (default to Canada for Toronto)
@@ -253,18 +253,14 @@ const groupEventsByTime = (events, userLocation) => {
     // Categorize events by priority (stricter mustSee; reduce exaggeration)
     if (score >= 95) {
       groups.mustSee.push(event);
-    } else if (isInternational && score >= 70) {
-      groups.international.push(event);
-    } else if (isNational && score >= 65) {
-      groups.national.push(event);
-    } else if (daysUntilEvent === 0) {
-      groups.tonight.push(event);
-    } else if (daysUntilEvent === 1) {
-      groups.tomorrow.push(event);
-    } else if (daysUntilEvent >= 2 && daysUntilEvent <= 7) {
-      groups.thisWeekend.push(event);
-    } else if (daysUntilEvent > 7 && daysUntilEvent <= 14) {
-      groups.nextWeekend.push(event);
+      return;
+    }
+    if (daysUntilEvent !== null) {
+      if (daysUntilEvent <= 7 && daysUntilEvent >= 0) {
+        groups.thisWeekend.push(event);
+      } else if (daysUntilEvent > 7) {
+        groups.upcoming.push(event);
+      }
     }
   });
 
@@ -755,12 +751,8 @@ export default function EnhancedEventList({
   
   const groupTitles = {
     mustSee: 'Must See',
-    tonight: 'Tonight',
-    tomorrow: 'Tomorrow', 
     thisWeekend: 'This Weekend',
-    nextWeekend: 'Next Weekend',
-    national: 'National',
-    international: 'International'
+    upcoming: 'Upcoming'
   };
 
   // Toggle group collapse state
@@ -847,13 +839,7 @@ export default function EnhancedEventList({
               >
                 <div className={styles.groupHeaderLeft}>
                   <span className={styles.groupIcon}>
-                    {groupKey === 'mustSee' ? '🎯' : 
-                     groupKey === 'tonight' ? '🌙' : 
-                     groupKey === 'tomorrow' ? '🌅' : 
-                     groupKey === 'thisWeekend' ? '🎉' : 
-                     groupKey === 'nextWeekend' ? '📅' : 
-                     groupKey === 'national' ? '🍁' :
-                     groupKey === 'international' ? '🌍' : '🎵'}
+                    {groupKey === 'mustSee' ? '🎯' : groupKey === 'thisWeekend' ? '🎉' : '📅'}
                   </span>
                   <h3 className={styles.groupTitle}>
                     {groupTitles[groupKey]} ({groupEvents.length})
@@ -868,7 +854,14 @@ export default function EnhancedEventList({
               
               {!isCollapsed && (
                 <div className={styles.groupEvents}>
-                  {groupEvents.map((event, index) => {
+                  {([...groupEvents]
+                    .sort((a, b) => {
+                      const sa = Number(a?.personalizedScore ?? a?.matchScore ?? 0);
+                      const sb = Number(b?.personalizedScore ?? b?.matchScore ?? 0);
+                      return sb - sa;
+                    })
+                    .slice(0, 10)
+                  ).map((event, index) => {
           // Format date and time for better display
           const eventDate = event.date ? new Date(event.date) : null;
           const now = new Date();

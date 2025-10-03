@@ -13,7 +13,7 @@ const cn = (...xs) => xs.filter(Boolean).join(' ');
 
 // ---------- minimal UI primitives ----------
 const Card = ({ className = '', children }) => (
-  <div className={cn('rounded-2xl border border-gray-200 dark:border-[rgba(255,255,255,0.12)] bg-white dark:bg-[#0B0B12]', className)}>{children}</div>
+  <div className={cn('rounded-2xl border border-gray-200 dark:border-[rgba(255,255,255,0.12)] bg-white dark:bg-[#0B0B12] dark:text-white', className)}>{children}</div>
 );
 const CardHeader = ({ className = '', children }) => (
   <div className={cn('p-4', className)}>{children}</div>
@@ -124,6 +124,23 @@ const Globe = makeIcon('Globe');
 const CaretDown = makeIcon('CaretDown');
 const CaretRight = makeIcon('CaretRight');
 
+// ---------- holo mini logo ----------
+const HoloMiniLogo = ({ size = 24, className = '' }) => (
+  <div
+    className={cn('rounded-xl shadow-md flex items-center justify-center select-none', className)}
+    style={{
+      width: size,
+      height: size,
+      background:
+        'radial-gradient(100% 100% at 30% 30%, rgba(0,255,255,0.95) 0%, rgba(139,92,246,0.8) 55%, rgba(255,0,204,0.85) 100%)',
+      boxShadow: '0 6px 22px rgba(0,0,0,0.35), inset 0 0 18px rgba(0,255,255,0.25)'
+    }}
+    aria-hidden
+  >
+    <span style={{ fontSize: size * 0.5, color: '#0B0B12', fontWeight: 800, lineHeight: 1 }}>♪</span>
+  </div>
+);
+
 // ---------- tiny replacement for @github/spark/hooks useKV ----------
 function useKV(key, initialValue) {
   const [val, setVal] = useState(() => {
@@ -232,7 +249,11 @@ const LoginPage = ({ onLogin }) => {
           <div className="space-y-3">
             <div className="w-48 h-48 mx-auto mb-4 relative flex items-center justify-center">
               <Orb />
-              <h1 className="absolute text-4xl font-black tracking-tight select-none">TIKO</h1>
+              <h1 className="absolute text-4xl font-black tracking-tight select-none" style={{
+                background: 'linear-gradient(135deg, #00CFFF 0%, #FF00CC 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent'
+              }}>TIKO</h1>
             </div>
             <div className="space-y-2">
               <p className="text-[#00FFFF] text-base font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
@@ -476,6 +497,10 @@ function App() {
     if (isDarkMode) document.documentElement.classList.add('dark');
     else document.documentElement.classList.remove('dark');
   }, [isDarkMode]);
+  // Force dark theme when unauthenticated to match TIKO spec (no accidental white card)
+  useEffect(() => {
+    if (!isLoggedIn) setIsDarkMode(true);
+  }, [isLoggedIn, setIsDarkMode]);
 
   const toggleFilter = (filter) => {
     if (filter === 'all') {
@@ -602,12 +627,17 @@ function App() {
 
   return (
     <div className={cn('min-h-screen transition-colors', isDarkMode ? 'dark bg-[#0B0B12] text-white' : 'bg-white text-[#111827]')}>
-      {/* Header */}
-      <div className={cn('border-b sticky top-0 z-20', isDarkMode ? 'border-[rgba(255,255,255,0.12)]' : 'border-gray-200 bg-white/80 backdrop-blur')}> 
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-black tracking-tight select-none">TIKO</h1>
-            <p className="text-sm font-semibold tracking-wide" style={{ color: '#00FFFF' }}>Sync Your Sound. Unlock Your Vibe.</p>
+      {/* Header with holo mini logo and gradient brand */}
+      <div className={cn('border-b sticky top-0 z-20', isDarkMode ? 'border-[rgba(255,255,255,0.12)] bg-[#0B0B12]/80 backdrop-blur' : 'border-gray-200 bg-white/80 backdrop-blur')}> 
+        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <HoloMiniLogo />
+            <h1 className="text-xl font-black tracking-tight select-none" style={{
+              background: 'linear-gradient(135deg, #00CFFF 0%, #8B5CF6 55%, #FF00CC 100%)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent'
+            }}>TIKO</h1>
+            <p className="ml-2 text-sm font-semibold tracking-wide" style={{ color: '#00FFFF' }}>Sync Your Sound. Unlock Your Vibe.</p>
           </div>
           <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border">
             <MapPin size={14} className="text-[#00FFFF]" />
@@ -640,14 +670,14 @@ function App() {
               <div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><MagnifyingGlass size={18} /></div>
             </div>
 
-            {/* Add Event CTA */}
+            {/* Add Event CTA (compact) */}
             <Card className="rounded-2xl">
-              <CardContent className="p-4 flex items-center justify-between">
-                <div className="flex-1">
-                  <span className="font-medium">See something exciting we're missing? </span>
-                  <span className="opacity-75">Share a link and help the community.</span>
+              <CardContent className="py-2 px-3 flex items-center justify-between min-h-0">
+                <div className="flex-1 text-sm">
+                  <span className="font-medium">Missing an event? </span>
+                  <span className="opacity-75">Share the link.</span>
                 </div>
-                <Button className="rounded-full px-6">Add an event</Button>
+                <Button className="rounded-full px-4 py-1 text-sm h-8">Add event</Button>
               </CardContent>
             </Card>
 
