@@ -7,6 +7,7 @@
 // - Pure JS (no TypeScript) for compatibility with current project setup
 
 import React, { useState, useEffect, useContext } from 'react';
+import Orb from '../../components/Orb';
 
 // ---------- tiny helpers ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -240,111 +241,98 @@ export const LoginPage = ({ onLogin }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B12] text-white relative overflow-hidden flex items-center justify-center">
-      <div className="absolute inset-0 opacity-40 pointer-events-none" aria-hidden />
-      <Card className="relative z-10 w-full max-w-md mx-4 border-[rgba(0,255,255,0.15)]" style={{backdropFilter:'blur(6px)'}}>
-        <CardHeader className="space-y-4 text-center pb-2">
-          <div className="space-y-3">
-            <div className="w-48 h-48 mx-auto mb-4 relative flex items-center justify-center">
-              <Orb />
-              <h1 className="absolute text-4xl font-black tracking-tight select-none" style={{
-                background: 'linear-gradient(135deg,#00CFFF 0%,#FF00CC 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent'
-              }}>TIKO</h1>
-            </div>
-            <div className="space-y-2">
-              <p className="text-[#00FFFF] text-base font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
-              <div className="flex items-center justify-center gap-3 text-xs text-[rgba(255,255,255,0.65)]">
-                <div className="flex items-center gap-1"><Waveform size={12} className="text-[#00FFFF]" /><span>Connect</span></div>
-                <div className="w-6 h-px bg-gradient-to-r from-[#00FFFF] to-[#FF00CC]" />
-                <div className="flex items-center gap-1"><TrendingUp size={12} className="text-[#FF00CC]" /><span>Find</span></div>
-                <div className="w-6 h-px bg-gradient-to-r from-[#FF00CC] to-[#00FFFF]" />
-                <div className="flex items-center gap-1"><Music size={12} className="text-[#00FFFF]" /><span>Experience</span></div>
+    <div className="min-h-screen text-white relative overflow-hidden flex items-center justify-center aurora-bg">
+      {/* Aurora background layers from design system */}
+      <div className="aurora-layer aurora-layer-1" />
+      <div className="aurora-layer aurora-layer-2" />
+      <div className="aurora-layer aurora-layer-3" />
+      <div className="aurora-layer aurora-layer-4" />
+      <div className="relative z-10 w-full max-w-xl mx-4">
+        {/* Gradient border wrapper */}
+        <div className="p-[2px] rounded-2xl" style={{background:'linear-gradient(140deg,rgba(0,255,255,0.55),rgba(255,0,204,0.45) 55%,rgba(0,255,255,0.35))', boxShadow:'0 0 32px -8px rgba(255,0,204,0.35), 0 0 24px -6px rgba(0,255,255,0.35)'}}>
+          <div className="rounded-[18px] bg-[#0B0F17] relative overflow-hidden" style={{boxShadow:'inset 0 0 24px rgba(0,255,255,0.07), inset 0 0 32px rgba(255,0,204,0.05)'}}>
+            <div className="pt-10 px-10 pb-10 flex flex-col items-center" data-login-surface>
+              {/* Orb shader (authentic design system) */}
+              <div className="relative w-56 h-56 mb-6 orb-container">
+                <Orb hue={20} hoverIntensity={0.3} rotateOnHover />
+                <h1 className="absolute inset-0 flex items-center justify-center text-5xl font-black tracking-tight select-none tiko-gradient-text">TIKO</h1>
+              </div>
+              <div className="text-center space-y-4 w-full">
+                <div className="space-y-3">
+                  <p className="text-[#00E8FF] text-xl font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
+                  <div className="flex items-center justify-center gap-6 text-xs font-medium">
+                    <div className="flex items-center gap-1 text-[rgba(255,255,255,0.65)]"><Waveform size={13} className="text-[#00FFFF]" /><span>Connect</span></div>
+                    <div className="w-14 h-px bg-gradient-to-r from-[#00FFFF] to-[#FF00CC] opacity-60" />
+                    <div className="flex items-center gap-1 text-[rgba(255,255,255,0.65)]"><TrendingUp size={13} className="text-[#FF00CC]" /><span>Find</span></div>
+                    <div className="w-14 h-px bg-gradient-to-r from-[#FF00CC] to-[#00FFFF] opacity-60" />
+                    <div className="flex items-center gap-1 text-[rgba(255,255,255,0.65)]"><Music size={13} className="text-[#00FFFF]" /><span>Experience</span></div>
+                  </div>
+                  <p className="text-sm text-[rgba(255,255,255,0.75)] font-medium tracking-wide mt-3">Unlock events that feel like they were made for you.</p>
+                </div>
+                {/* Spotify Button */}
+                <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('spotify')} className="group relative w-full h-14 mt-4 rounded-lg font-medium tracking-wide text-[15px] flex items-center justify-center overflow-hidden" style={{background:'linear-gradient(145deg,rgba(0,255,170,0.08),rgba(0,255,255,0.05))', border:'1px solid rgba(0,255,170,0.25)'}}>
+                  <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity" style={{background:'linear-gradient(145deg,rgba(0,255,170,0.18),rgba(0,255,255,0.12))'}} />
+                  <div className="relative flex items-center gap-3">
+                    <div className="w-7 h-7 rounded-full" style={{background:'#1DB954', boxShadow:'0 0 0 4px rgba(29,185,84,0.15)'}} />
+                    <span className="text-[#1DB954]">{isLoading && authMethod==='social' ? 'Connecting…' : 'Connect with Spotify'}</span>
+                  </div>
+                </button>
+                {/* Secondary Providers */}
+                <div className="flex gap-4 w-full mt-4">
+                  <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('soundcloud')} className="flex-1 h-12 rounded-md text-sm font-medium flex items-center justify-center gap-2 border transition-colors" style={{background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.15)'}}>
+                    <div className="w-5 h-5 rounded-sm" style={{background:'#FF5500'}} />
+                    <span className="text-[rgba(255,255,255,0.85)]">SoundCloud</span>
+                  </button>
+                  <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('applemusic')} className="flex-1 h-12 rounded-md text-sm font-medium flex items-center justify-center gap-2 border transition-colors" style={{background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.15)'}}>
+                    <div className="w-5 h-5 rounded-sm" style={{background:'#FA233B'}} />
+                    <span className="text-[rgba(255,255,255,0.85)]">Apple Music</span>
+                  </button>
+                </div>
+                {/* Divider */}
+                <div className="flex items-center gap-4 my-6">
+                  <div className="flex-1 h-px bg-[rgba(255,255,255,0.12)]" />
+                  <span className="px-4 py-1 rounded-sm text-[11px] tracking-widest font-semibold" style={{background:'#101620', color:'rgba(255,255,255,0.65)', letterSpacing:'0.15em'}}>or</span>
+                  <div className="flex-1 h-px bg-[rgba(255,255,255,0.12)]" />
+                </div>
+                {/* Email section */}
+                {!magicLinkSent ? (
+                  <div className="space-y-4 w-full">
+                    <div className="relative">
+                      <input type="email" value={email} onChange={(e)=>{setEmail(e.target.value); setUserExists(null);}} placeholder="youremail@email.com" className="w-full h-12 rounded-md px-4 text-sm bg-[#0F141D] border border-[rgba(255,255,255,0.15)] focus:outline-none focus:border-[rgba(0,255,255,0.55)] placeholder:text-[rgba(255,255,255,0.35)]" />
+                    </div>
+                    {userExists === true ? (
+                      <div className="text-center text-[#00FFFF] text-sm">Logging you in…</div>
+                    ) : (
+                      <button onClick={handleMagicLogin} disabled={isLoading || !email || isCheckingUser} className="group relative w-full h-12 rounded-md font-medium text-sm flex items-center justify-center overflow-hidden disabled:opacity-60" style={{background: email? 'linear-gradient(125deg,#01202A,#01131A)' : 'linear-gradient(120deg,rgba(0,255,255,0.05),rgba(255,0,204,0.05))', border:'1px solid rgba(0,255,255,0.25)'}}>
+                        <div className="absolute inset-0 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity" style={{background:'linear-gradient(125deg,rgba(0,255,255,0.18),rgba(255,0,204,0.15))'}} />
+                        <div className="relative flex items-center gap-2">
+                          <span style={{color: email? '#00E8FF':'rgba(255,255,255,0.55)'}}>{isCheckingUser ? 'Checking…' : isLoading && authMethod==='magic' ? 'Sending…' : 'Continue with Email'}</span>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-4 text-center">
+                    <div className="w-14 h-14 rounded-full mx-auto" style={{background:'linear-gradient(145deg,rgba(0,255,255,0.35),rgba(255,0,204,0.35))'}} />
+                    <div className="space-y-1">
+                      <h4 className="font-semibold text-[#00FFFF]">Confirmation email sent!</h4>
+                      <p className="text-sm text-[rgba(255,255,255,0.75)]">Check your email ({email}) and click the link.</p>
+                    </div>
+                  </div>
+                )}
+                {/* Footer micro-links */}
+                <div className="pt-10 flex flex-col items-center gap-3 w-full text-[11px] font-medium tracking-wide">
+                  <div className="flex gap-8 flex-wrap items-center justify-center text-[rgba(255,255,255,0.65)]">
+                    <span className="hover:text-[#00FFFF] transition-colors cursor-default">⚡ Curated For You</span>
+                    <span className="hover:text-[#FF00CC] transition-colors cursor-default">🎧 Your Live Music Hub</span>
+                  </div>
+                  <div className="text-[rgba(255,255,255,0.45)] flex items-center gap-2">⚡ <span>Join 50K+ Music Explorers</span></div>
+                </div>
               </div>
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-5 px-4 pb-6">
-          {/* Primary Spotify */}
-          <Button
-            variant="outline"
-            className="w-full h-12 border-[rgba(29,185,84,0.35)] text-[#1DB954]"
-            onClick={() => handleSocialLogin('spotify')}
-            disabled={isLoading && authMethod==='social'}
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-6 h-6 bg-[#1DB954] rounded-full" />
-              <span className="font-medium">{isLoading && authMethod==='social' ? 'Connecting…' : 'Connect with Spotify'}</span>
-            </div>
-          </Button>
-          {/* Secondary providers row */}
-          <div className="flex gap-4 w-full">
-            <Button
-              variant="outline"
-              className="flex-1 h-11 border-[rgba(255,255,255,0.15)] text-[rgba(255,255,255,0.85)] hover:opacity-90"
-              onClick={() => handleSocialLogin('soundcloud')}
-              disabled={isLoading && authMethod==='social'}
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-5 rounded-sm" style={{background:'#FF5500'}} />
-                <span className="text-sm font-medium">SoundCloud</span>
-              </div>
-            </Button>
-            <Button
-              variant="outline"
-              className="flex-1 h-11 border-[rgba(255,255,255,0.15)] text-[rgba(255,255,255,0.85)] hover:opacity-90"
-              onClick={() => handleSocialLogin('applemusic')}
-              disabled={isLoading && authMethod==='social'}
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-5 rounded-sm" style={{background:'#FA233B'}} />
-                <span className="text-sm font-medium">Apple Music</span>
-              </div>
-            </Button>
-          </div>
-          {/* Divider */}
-          <div className="flex items-center gap-3 pt-1">
-            <div className="flex-1 h-px bg-[rgba(255,255,255,0.12)]" />
-            <span className="text-[10px] uppercase tracking-wider text-[rgba(255,255,255,0.4)]">or</span>
-            <div className="flex-1 h-px bg-[rgba(255,255,255,0.12)]" />
-          </div>
-          {/* Email auth */}
-          {!magicLinkSent ? (
-            <div className="space-y-3">
-              <Input
-                type="email"
-                placeholder="youremail@email.com"
-                value={email}
-                onChange={(e) => { setEmail(e.target.value); setUserExists(null); }}
-              />
-              {userExists === true ? (
-                <div className="text-center text-[#00FFFF] text-sm">Logging you in…</div>
-              ) : (
-                <Button onClick={handleMagicLogin} disabled={isLoading || !email || isCheckingUser} className="w-full h-11" style={{background:'linear-gradient(135deg,#0F172A,#0F172A)'}}>
-                  {isCheckingUser ? 'Checking…' : isLoading && authMethod==='magic' ? 'Sending…' : 'Continue with Email'}
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3 text-center">
-              <div className="w-12 h-12 rounded-full mx-auto" style={{ background: 'rgba(0,255,255,0.25)' }} />
-              <div className="space-y-1">
-                <h4 className="font-semibold text-[#00FFFF]">Confirmation email sent!</h4>
-                <p className="text-sm text-[rgba(255,255,255,0.75)]">Check your email ({email}) and click the link.</p>
-              </div>
-            </div>
-          )}
-          {/* Footer micro-links */}
-          <div className="pt-2 flex flex-col items-center gap-2 text-[10px] tracking-wide font-medium">
-            <div className="flex gap-4 text-[rgba(255,255,255,0.55)]">
-              <span className="hover:text-[#00FFFF] transition-colors cursor-default">⚡ Curated For You</span>
-              <span className="hover:text-[#FF00CC] transition-colors cursor-default">🎧 Your Live Music Hub</span>
-            </div>
-            <div className="text-[rgba(255,255,255,0.35)]">⚡ Join 50K+ Music Explorers</div>
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 };

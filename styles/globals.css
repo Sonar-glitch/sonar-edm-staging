@@ -462,3 +462,51 @@ button {
   --text-dim: #c7d2fe;
   --border-light: rgba(255,255,255,0.25);
 }
+
+/* ---------------------------------------------
+   Design System Import (Option B) – Core Layer
+   Source: mobile-ui-redesign-fresh/src/index.css
+   Date: 2025-10-03
+   Included: Aurora background, orb + floating keyframes, gradient border, brand glow & glass helpers.
+   NOTE: Root token variables already defined above; we only import utility classes & animations here
+   to avoid overriding existing :root declarations unexpectedly.
+---------------------------------------------- */
+
+/* Gradient border utility */
+.gradient-border { 
+  background: linear-gradient(var(--card, #15151F), var(--card, #15151F)) padding-box,
+              linear-gradient(135deg, var(--tiko-cyan, #00CFFF), var(--tiko-pink, #FF00CC)) border-box; 
+  border: 2px solid transparent; 
+}
+
+/* Floating subtle translate animation */
+@keyframes floating { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.floating { animation: floating 6s ease-in-out infinite; }
+
+/* Text glow + gradient utilities */
+.text-glow { text-shadow: 0 0 10px currentColor, 0 0 20px currentColor; }
+.tiko-gradient-text { background: linear-gradient(135deg, var(--tiko-cyan,#00CFFF), var(--tiko-pink,#FF00CC)); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+
+/* Aurora layered animated background */
+.aurora-bg { background: radial-gradient(ellipse at center, rgba(13,12,29,0.85) 0%, rgba(13,12,29,1) 70%); }
+.aurora-layer { position:absolute; inset:0; opacity:0.7; mix-blend-mode:screen; filter:blur(40px); }
+.aurora-layer-1 { background: radial-gradient(ellipse 80% 50% at 20% 40%, var(--tiko-cyan) 0%, transparent 50%), radial-gradient(ellipse 60% 30% at 80% 60%, var(--tiko-pink) 0%, transparent 50%); animation: aurora-drift-1 20s ease-in-out infinite; }
+.aurora-layer-2 { background: radial-gradient(ellipse 60% 40% at 40% 80%, var(--tiko-pink) 0%, transparent 50%), radial-gradient(ellipse 50% 20% at 60% 20%, var(--tiko-cyan) 0%, transparent 50%); animation: aurora-drift-2 25s ease-in-out infinite reverse; }
+.aurora-layer-3 { background: radial-gradient(ellipse 70% 30% at 10% 70%, var(--tiko-mustard) 0%, transparent 50%), radial-gradient(ellipse 40% 25% at 90% 30%, var(--tiko-cyan) 0%, transparent 50%); animation: aurora-drift-3 30s ease-in-out infinite; opacity:.4; }
+.aurora-layer-4 { background: radial-gradient(ellipse 50% 40% at 70% 10%, var(--tiko-pink) 0%, transparent 50%), radial-gradient(ellipse 30% 20% at 30% 90%, var(--tiko-mustard) 0%, transparent 50%); animation: aurora-drift-4 35s ease-in-out infinite reverse; opacity:.3; }
+
+@keyframes aurora-drift-1 { 0%,100% { transform:translate(0,0) rotate(0) scale(1);} 25% {transform:translate(100px,-50px) rotate(1deg) scale(1.1);} 50% {transform:translate(-50px,100px) rotate(-0.5deg) scale(.9);} 75% {transform:translate(-100px,-100px) rotate(.5deg) scale(1.05);} }
+@keyframes aurora-drift-2 { 0%,100% { transform:translate(0,0) rotate(0) scale(1);} 33% {transform:translate(-80px,80px) rotate(-1deg) scale(1.2);} 66% {transform:translate(120px,-60px) rotate(.8deg) scale(.8);} }
+@keyframes aurora-drift-3 { 0%,100% { transform:translate(0,0) rotate(0) scale(1);} 40% {transform:translate(60px,120px) rotate(1.2deg) scale(1.3);} 80% {transform:translate(-90px,-80px) rotate(-.8deg) scale(.7);} }
+@keyframes aurora-drift-4 { 0%,100% { transform:translate(0,0) rotate(0) scale(1);} 20% {transform:translate(-60px,-40px) rotate(-.5deg) scale(1.1);} 50% {transform:translate(80px,60px) rotate(1deg) scale(.9);} 80% {transform:translate(-40px,80px) rotate(-1.2deg) scale(1.2);} }
+
+/* Orb container (shader canvas appended inside) */
+.orb-container { position:relative; width:100%; height:100%; overflow:hidden; border-radius:50%; }
+
+/* Platform brand glows (kept minimal for now) */
+.spotify-glow { box-shadow:0 0 20px var(--spotify-green, #1DB954),0 0 40px var(--spotify-green,#1DB954); }
+.soundcloud-glow { box-shadow:0 0 20px var(--soundcloud-orange,#FF5500),0 0 40px var(--soundcloud-orange,#FF5500); }
+.apple-glow { box-shadow:0 0 20px var(--apple-red,#FA233B),0 0 40px var(--apple-red,#FA233B); }
+
+/* Glass card utility (login hero surface) */
+.glass-card { background: var(--tiko-glass-bg, rgba(21,21,31,0.8)); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border:1px solid var(--tiko-glass-border, rgba(0,255,255,0.1)); box-shadow: var(--tiko-glass-shadow, 0 8px 32px rgba(0,0,0,0.3)); }
