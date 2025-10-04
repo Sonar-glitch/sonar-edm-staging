@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
+import { useTheme } from '../../contexts/ThemeContext';
 
 const cn = (...xs) => xs.filter(Boolean).join(' ');
 
@@ -54,25 +55,107 @@ export default function Dashboard() {
   const router = useRouter();
   useEffect(()=>{ if (status==='unauthenticated') router.replace('/login'); }, [status, router]);
 
+  // Theme integration
+  const { theme } = useTheme();
+
   const [currentLocation] = useKV('user-location', 'Toronto, ON');
   const [activeFilters, setActiveFilters] = useState(['all']);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedSections, setExpandedSections] = useState({ 'must-see': true, tonight: true, 'coming-soon': false });
   const [musicProfile] = useKV('music-profile', { topGenres: [], soundCharacteristics: [], streamingServices: [] });
   const [userPreferences] = useKV('user-preferences', { venueTypes: [] });
-  const [events] = useKV('matched-events', []);
 
-  useEffect(()=>{ document.documentElement.classList.add('dark'); }, []);
+  // Real events pulled from API bridge instead of local storage placeholder
+  const [events, setEvents] = useState([]);
+  const [loadingEvents, setLoadingEvents] = useState(false);
+  const [eventsError, setEventsError] = useState(null);
+
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    let cancelled = false;
+    async function load() {
+      try {
+        setLoadingEvents(true); setEventsError(null);
+        const res = await fetch('/api/events/recommendations?limit=50');
+        if (!res.ok) throw new Error(`events fetch ${res.status}`);
+        const data = await res.json();
+        const now = Date.now();
+        const parsed = (data.events||[]).map(e => {
+          const dateISO = e.date || new Date(now).toISOString();
+          const d = new Date(dateISO);
+            // derive basic date/time strings
+          const dateStr = d.toLocaleDateString(undefined,{ month:'short', day:'numeric'});
+          const timeStr = d.toLocaleTimeString(undefined,{ hour:'2-digit', minute:'2-digit'});
+          const daysAway = Math.floor((d.getTime() - now)/(1000*60*60*24));
+          return {
+            id: e.id,
+            artist: e.name || e.title || 'Unknown Artist',
+            date: dateStr,
+            time: timeStr,
+            venue: e.venue,
+            genres: [e.primaryGenre || 'Electronic'],
+            price: typeof e.price === 'number' ? `$${e.price}` : (e.price || 'TBA'),
+            vibe: e.vibe || 'high-energy',
+            eventType: e.eventType || 'dj set',
+            venueType: e.venueType || 'club',
+            matchScore: e.matchScore,
+            daysAway
+          };
+        });
+        if (!cancelled) setEvents(parsed);
+      } catch (err) {
+        if (!cancelled) setEventsError(err.message);
+      } finally { if (!cancelled) setLoadingEvents(false); }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [status]);
 
   const toggleFilter = (filter) => { if (filter === 'all') setActiveFilters(['all']); else { setActiveFilters(prev => { const filtered = prev.filter(f=>f!=='all'); if (filtered.includes(filter)) { const next = filtered.filter(f=>f!==filter); return next.length===0? ['all'] : next; } return [...filtered, filter]; }); } };
   const groupEventsByTime = (arr) => ({ tomorrow: arr.filter(e=>e.daysAway===1), thisWeekend: arr.filter(e=>e.daysAway>1 && e.daysAway<=7), later: arr.filter(e=>e.daysAway>7) });
-  const filteredEvents = (events||[]).filter(event => { const q = searchQuery.toLowerCase(); const matches = (event.title||'').toLowerCase().includes(q) || (event.artist||'').toLowerCase().includes(q) || (event.venue||'').toLowerCase().includes(q); if (!matches) return false; if (activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return event.isSaved; case 'national': return event.category==='national'; case 'international': return event.category==='international'; case 'edm-only': return event.category==='edm-only'; default: return false; } }); });
+  const filteredEvents = (events||[]).filter(event => { const q = searchQuery.toLowerCase(); const matches = (event.artist||'').toLowerCase().includes(q) || (event.venue||'').toLowerCase().includes(q); if (!matches) return false; if (activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return event.isSaved; case 'national': return event.category==='national'; case 'international': return event.category==='international'; case 'edm-only': return (event.genres||[]).includes('Electronic'); default: return false; } }); });
   const { tomorrow, thisWeekend, later } = groupEventsByTime(filteredEvents);
   const calculateVibeMatch = (event, profile) => { let matchScore = 0; const userGenres = (profile.topGenres||[]).map(g=>g.name.toLowerCase()); const eventGenres = (event.genres||[]).map(g=>g.toLowerCase()); const genreMatches = eventGenres.filter(eg => userGenres.some(ug => ug.includes(eg.split(' ')[0]) || eg.includes(ug.split(' ')[0]))); const genreScore = (genreMatches.length/Math.max(eventGenres.length,1))*40; matchScore += genreScore; const soundCharScore = (profile.soundCharacteristics||[]).reduce((acc,char)=>{ if (char.name==='Energy' && event.vibe==='high-energy') return acc+10; if (char.name==='Danceability' && ['rave','dj set'].includes((event.eventType||'').toLowerCase())) return acc+10; if (char.name==='Positivity' && event.vibe==='mainstream') return acc+5; if (char.name==='Acoustic' && (event.eventType||'').toLowerCase().includes('live')) return acc+5; return acc; },0); matchScore += soundCharScore; const venueMatch = (userPreferences.venueTypes||[]).find(v=> v.type===event.venueType && v.selected); if (venueMatch) matchScore+=20; const eventTypeMatch = (userPreferences.venueTypes||[]).find(v=> v.type===event.eventType && v.selected); if (eventTypeMatch) matchScore+=10; return Math.min(Math.round(matchScore),100); };
-  const EventCard = ({ event }) => { const realVibeMatch = calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }); const platforms = (musicProfile.streamingServices||[]).filter(s=>s.connected).map(s=>({ name: s.name })); const isToday = event.daysAway===0; return <Card className="rounded-2xl hover:shadow transition-all"><CardContent className="p-6"><div className="flex items-start justify-between gap-6"><div className="flex-1 space-y-3"><div className="flex items-center gap-2"><h3 className="text-xl font-bold">{event.artist}</h3>{isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}</div><div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div><div className="flex items-center gap-2">{(event.genres||[]).slice(0,1).map(genre => <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}</Badge>)}<div className="flex items-center gap-2">{platforms.map((p,i)=><Badge key={i} className="bg-transparent border-0 font-semibold opacity-80">{p.name}</Badge>)}</div></div><div className="text-lg font-bold text-blue-600">{event.price==='TBA' ? 'Free' : event.price}</div></div><div className="flex flex-col items-center"><div className="relative w-20 h-20"><svg width="80" height="80" className="-rotate-90"><circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" /><circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className="stroke-pink-500 transition-all" strokeLinecap="round" /></svg><div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{realVibeMatch}%</div></div></div></div></div><div className="flex justify-end gap-3 mt-6"><Button variant="outline" className="rounded-full px-6">Interested</Button><Button className="rounded-full px-6">Tickets</Button></div></CardContent></Card>; };
+  const EventCard = ({ event }) => { const realVibeMatch = event.matchScore || calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }); const platforms = (musicProfile.streamingServices||[]).filter(s=>s.connected).map(s=>({ name: s.name })); const isToday = event.daysAway===0; return <Card className="rounded-2xl hover:shadow transition-all"><CardContent className="p-6"><div className="flex items-start justify-between gap-6"><div className="flex-1 space-y-3"><div className="flex items-center gap-2"><h3 className="text-xl font-bold">{event.artist}</h3>{isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}</div><div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div><div className="flex items-center gap-2">{(event.genres||[]).slice(0,1).map(genre => <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}</Badge>)}<div className="flex items-center gap-2">{platforms.map((p,i)=><Badge key={i} className="bg-transparent border-0 font-semibold opacity-80">{p.name}</Badge>)}</div></div><div className="text-lg font-bold text-blue-600">{event.price==='TBA' ? 'Free' : event.price}</div></div><div className="flex flex-col items-center"><div className="relative w-20 h-20"><svg width="80" height="80" className="-rotate-90"><circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" /><circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className="stroke-pink-500 transition-all" strokeLinecap="round" /></svg><div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{realVibeMatch}%</div></div></div></div></div><div className="flex justify-end gap-3 mt-6"><Button variant="outline" className="rounded-full px-6">Interested</Button><Button className="rounded-full px-6">Tickets</Button></div></CardContent></Card>; };
   const toggleSection = (section) => setExpandedSections(p => ({ ...p, [section]: !p[section] }));
   if (status !== 'authenticated') return null;
-  return <div className={cn('min-h-screen transition-colors dark bg-[#0B0B12] text-white')}><div className={cn('border-b sticky top-0 z-20 border-[rgba(255,255,255,0.12)] bg-[#0B0B12]/80 backdrop-blur')}><div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between"><div className="flex items-center gap-3"><HoloMiniLogo /><h1 className="text-xl font-black tracking-tight select-none" style={{ background: 'linear-gradient(135deg, #00CFFF 0%, #8B5CF6 55%, #FF00CC 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>TIKO</h1><p className="ml-2 text-sm font-semibold tracking-wide" style={{ color: '#00FFFF' }}>Sync Your Sound. Unlock Your Vibe.</p></div><div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border"><MapPin size={14} className="text-[#00FFFF]" /><span className="font-medium">{currentLocation}</span></div></div></div><div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4"><Tabs defaultValue="events"><TabsList className="grid grid-cols-3 h-12"><TabsTrigger value="events" className="text-sm px-2 py-3"><Music size={18} /><span className="ml-2">Events</span></TabsTrigger><TabsTrigger value="music-taste" className="text-sm px-2 py-3"><Headphones size={18} /><span className="ml-2">Music Taste</span></TabsTrigger><TabsTrigger value="profile" className="text-sm px-2 py-3"><Users size={18} /><span className="ml-2">Profile</span></TabsTrigger></TabsList><TabsContent value="events" className="space-y-4 mt-4"><div className="relative"><Input placeholder="Search events, artists…" value={searchQuery} onChange={(e)=>setSearchQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><Music size={18} /></div></div><Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">Missing an event? </span><span className="opacity-75">Share the link.</span></div><Button className="rounded-full px-4 py-1 text-sm h-8">Add event</Button></CardContent></Card><div className="flex gap-2 overflow-x-auto pb-2">{['favourites','my-submissions','national','international','edm-only'].map(f => <Button key={f} variant={activeFilters.includes(f)? undefined : 'outline'} onClick={()=>toggleFilter(f)} className="rounded-full px-4">{f}</Button>)}</div><div className="flex items-center justify-between"><h2 className="text-2xl font-bold">Events Matching Your Vibe</h2><Badge className="bg-green-100 text-green-700 border-0">Real Data</Badge></div>{tomorrow.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('must-see')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Must See</h3><div className="opacity-60">{expandedSections['must-see'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['must-see'] && <div className="space-y-6">{tomorrow.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}{thisWeekend.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('tonight')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Tonight</h3><div className="opacity-60">{expandedSections['tonight'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['tonight'] && <div className="space-y-6">{thisWeekend.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}{later.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('coming-soon')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Coming Soon</h3><div className="opacity-60">{expandedSections['coming-soon'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['coming-soon'] && <div className="space-y-6">{later.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}</TabsContent><TabsContent value="music-taste" className="space-y-4 mt-4"><h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2><Card><CardContent><div className="opacity-80">Snapshot placeholder. Extend later.</div></CardContent></Card></TabsContent><TabsContent value="profile" className="space-y-4 mt-4"><h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Profile Settings</h2><Card><CardContent className="flex items-center justify-between">Theme coming soon</CardContent></Card></TabsContent></Tabs></div></div>;
+  const rootBg = theme === 'white' ? 'bg-[#EFEFF2] text-[#111]' : 'bg-[#0B0B12] text-white';
+  return <div className={cn('min-h-screen transition-colors', rootBg)}>
+    <div className={cn('border-b sticky top-0 z-20 border-[rgba(255,255,255,0.12)]', theme==='white' ? 'bg-[#EFEFF2]/90' : 'bg-[#0B0B12]/80', 'backdrop-blur')}> 
+      <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3"><HoloMiniLogo />
+          <h1 className="text-xl font-black tracking-tight select-none" style={{ background: 'linear-gradient(135deg, #00CFFF 0%, #8B5CF6 55%, #FF00CC 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>TIKO</h1>
+          <p className="ml-2 text-sm font-semibold tracking-wide" style={{ color: '#00FFFF' }}>Sync Your Sound. Unlock Your Vibe.</p>
+        </div>
+        <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border"><MapPin size={14} className="text-[#00FFFF]" /><span className="font-medium">{currentLocation}</span></div>
+      </div>
+    </div>
+    <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
+      <Tabs defaultValue="events">
+        <TabsList className="grid grid-cols-3 h-12">
+          <TabsTrigger value="events" className="text-sm px-2 py-3"><Music size={18} /><span className="ml-2">Events</span></TabsTrigger>
+          <TabsTrigger value="music-taste" className="text-sm px-2 py-3"><Headphones size={18} /><span className="ml-2">Music Taste</span></TabsTrigger>
+          <TabsTrigger value="profile" className="text-sm px-2 py-3"><Users size={18} /><span className="ml-2">Profile</span></TabsTrigger>
+        </TabsList>
+        <TabsContent value="events" className="space-y-4 mt-4">
+          <div className="relative"><Input placeholder="Search events, artists…" value={searchQuery} onChange={(e)=>setSearchQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><Music size={18} /></div></div>
+          <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">Missing an event? </span><span className="opacity-75">Share the link.</span></div><Button className="rounded-full px-4 py-1 text-sm h-8">Add event</Button></CardContent></Card>
+          <div className="flex gap-2 overflow-x-auto pb-2">{['favourites','my-submissions','national','international','edm-only'].map(f => <Button key={f} variant={activeFilters.includes(f)? undefined : 'outline'} onClick={()=>toggleFilter(f)} className="rounded-full px-4">{f}</Button>)}</div>
+          <div className="flex items-center justify-between">
+            <h2 className="text-2xl font-bold">Events Matching Your Vibe</h2>
+            <Badge className="bg-green-100 text-green-700 border-0">{loadingEvents ? 'Loading' : 'Real Data'}</Badge>
+          </div>
+          {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
+          {!loadingEvents && filteredEvents.length===0 && !eventsError && <div className="text-sm opacity-70 pl-1">No events matched. Try broadening your search.</div>}
+          {tomorrow.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('must-see')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Must See</h3><div className="opacity-60">{expandedSections['must-see'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['must-see'] && <div className="space-y-6">{tomorrow.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
+          {thisWeekend.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('tonight')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Tonight / This Week</h3><div className="opacity-60">{expandedSections['tonight'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['tonight'] && <div className="space-y-6">{thisWeekend.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
+          {later.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('coming-soon')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Coming Soon</h3><div className="opacity-60">{expandedSections['coming-soon'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['coming-soon'] && <div className="space-y-6">{later.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
+        </TabsContent>
+        <TabsContent value="music-taste" className="space-y-4 mt-4"><h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2><Card><CardContent><div className="opacity-80">Snapshot placeholder. Extend later.</div></CardContent></Card></TabsContent>
+        <TabsContent value="profile" className="space-y-4 mt-4"><h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Profile Settings</h2><Card><CardContent className="flex items-center justify-between">Theme coming soon</CardContent></Card></TabsContent>
+      </Tabs>
+    </div>
+  </div>;
 }
 // Canonicalize: optionally redirect /users/dashboard -> /dashboard for a single dashboard entrypoint
 // NOTE: Removed redirect here to avoid an infinite loop with /pages/dashboard.js.
