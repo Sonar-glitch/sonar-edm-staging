@@ -16,6 +16,11 @@ function ThemeQueryEffect() {
   return null;
 }
 
+export async function getServerSideProps() {
+  return { redirect: { destination: '/', permanent: false } };
+}
+export default function CanonicalLoginRedirect(){ return null; }
+
 export default function LoginPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
