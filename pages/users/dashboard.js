@@ -5,8 +5,9 @@ import { useTheme } from '../../contexts/ThemeContext';
 
 const cn = (...xs) => xs.filter(Boolean).join(' ');
 
+// Theme-aware card surface using CSS variables from globals.css
 const Card = ({ className = '', children }) => (
-  <div className={cn('rounded-2xl border border-gray-200 dark:border-[rgba(255,255,255,0.12)] bg-white dark:bg-[#0B0B12] dark:text-white', className)}>{children}</div>
+  <div className={cn('rounded-2xl card-surface tiko-surface', className)}>{children}</div>
 );
 const CardContent = ({ className = '', children }) => (
   <div className={cn('p-4', className)}>{children}</div>
@@ -173,34 +174,38 @@ function MusicTastePanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null);
   useEffect(()=>{ let dead=false; (async()=>{ try{
     setLoading(true); setError(null);
-    // Try primary taste endpoint then fallback
     const endpoints=['/api/spotify/user-taste','/api/user/taste-profile'];
     for (const ep of endpoints){
-      try { const r=await fetch(ep); if(!r.ok) continue; const data=await r.json(); if(!dead){ setTaste(data); break; } } catch {}
+      try { const r=await fetch(ep); if(!r.ok) continue; const data=await r.json(); if(dead) return; setTaste(data); break; } catch(e){ /* continue */ }
     }
   }catch(e){ if(!dead) setError(e.message);} finally{ if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const asArray = (val) => { if (Array.isArray(val)) return val; if (val && typeof val==='object') return Object.values(val); return []; };
+  const topGenres = asArray(taste?.topGenres || taste?.genres).slice(0,12);
+  const topArtists = asArray(taste?.topArtists || taste?.artists).slice(0,10);
+  const characteristics = asArray(taste?.soundCharacteristics || taste?.characteristics).slice(0,8);
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2>
     {loading && <Card><CardContent>Loading taste profile…</CardContent></Card>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
-    {!loading && !error && taste && (
-      <>
-        <Card><CardContent>
-          <h3 className="font-semibold mb-2">Top Genres</h3>
-          <div className="flex flex-wrap gap-2">{(taste.topGenres||taste.genres||[]).slice(0,12).map(g=> <Badge key={g.name||g} className="bg-[rgba(0,255,255,0.1)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{g.name||g}</Badge>)}</div>
-        </CardContent></Card>
-        <Card><CardContent>
-          <h3 className="font-semibold mb-2">Top Artists</h3>
-          <ol className="list-decimal ml-5 space-y-1 text-sm opacity-90">{(taste.topArtists||taste.artists||[]).slice(0,10).map(a=> <li key={a.id||a.name||a}>{a.name||a}</li>)}</ol>
-        </CardContent></Card>
-        <Card><CardContent>
-          <h3 className="font-semibold mb-2">Characteristics</h3>
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            {(taste.soundCharacteristics||taste.characteristics||[]).slice(0,8).map(c=> <div key={c.name||c} className="flex justify-between bg-black/10 dark:bg-white/5 rounded-md px-2 py-1"><span>{c.name||c}</span><span className="font-semibold">{(c.value!=null? Math.round(c.value*100):'')}{c.value!=null?'%':''}</span></div>)}
-          </div>
-        </CardContent></Card>
-      </>
-    )}
+    {!loading && !error && taste && <>
+      <Card><CardContent>
+        <h3 className="font-semibold mb-2">Top Genres</h3>
+        {topGenres.length===0 && <div className="text-xs opacity-70">No genres available.</div>}
+        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const label=g?.name||g; return <Badge key={label} className="bg-[rgba(0,255,255,0.1)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{label}</Badge>; })}</div>
+      </CardContent></Card>
+      <Card><CardContent>
+        <h3 className="font-semibold mb-2">Top Artists</h3>
+        {topArtists.length===0 && <div className="text-xs opacity-70">No artists available.</div>}
+        <ol className="list-decimal ml-5 space-y-1 text-sm opacity-90">{topArtists.map(a=>{ const label=a?.name||a?.artist||a; return <li key={a?.id||label}>{label}</li>; })}</ol>
+      </CardContent></Card>
+      <Card><CardContent>
+        <h3 className="font-semibold mb-2">Characteristics</h3>
+        {characteristics.length===0 && <div className="text-xs opacity-70">No characteristic metrics.</div>}
+        <div className="grid grid-cols-2 gap-2 text-sm">
+          {characteristics.map(c=>{ const name=c?.name||c?.metric||c; const rawVal=c?.value ?? c?.score; const pct=(typeof rawVal==='number' && rawVal<=1)? Math.round(rawVal*100): (typeof rawVal==='number'? rawVal: null); return <div key={name} className="flex justify-between bg-black/10 dark:bg-white/5 rounded-md px-2 py-1"><span>{name}</span><span className="font-semibold">{pct!=null? pct+'%':''}</span></div>; })}
+        </div>
+      </CardContent></Card>
+    </>}
     {!loading && !error && !taste && <Card><CardContent>No taste data yet. Connect Spotify or run collection.</CardContent></Card>}
   </div>;
 }

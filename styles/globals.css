@@ -85,6 +85,22 @@ body {
   color: var(--text-light);
 }
 
+/* Theme-aware generic surface used across refactored dashboard components */
+.card-surface, .tiko-surface {
+  background: var(--surface-bg, #1a1a1a);
+  color: var(--surface-text, #e5e5e5);
+  border: 1px solid var(--surface-border, rgba(255,255,255,0.08));
+  box-shadow: 0 2px 4px rgba(0,0,0,0.35), 0 0 0 1px rgba(255,255,255,0.04) inset;
+  transition: background .25s ease, color .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+
+:root[data-theme='white'] .card-surface, :root[data-theme='white'] .tiko-surface {
+  background: #FFFFFF;
+  color: var(--dm-text-primary, #111111);
+  border: none;
+  box-shadow: 0 8px 22px rgba(17,24,39,0.08), 0 2px 4px rgba(0,0,0,0.04);
+}
+
 /* White theme (light) — applied when ThemeContext sets data-theme="white" */
 :root[data-theme='white'] body {
   /* Use mobile dashboard background by default to match shared aesthetic */
