@@ -60,12 +60,22 @@ function TabsList({ className = '', children }) {
 function TabsTrigger({ value, className = '', children, ...props }) {
   const ctx = useContext(TabsContext);
   const active = ctx?.value === value;
+  import { signIn, useSession } from 'next-auth/react';
+  import { useRouter } from 'next/router';
   return (
     <button
       data-state={active ? 'active' : 'inactive'}
       onClick={() => ctx?.setValue(value)}
       className={cn(
         'px-3 py-2 rounded-md border text-sm',
+    const { data: session, status } = useSession();
+    const router = useRouter();
+    // If already authed, route away (prevents bounce back)
+    useEffect(() => {
+      if (status === 'authenticated' && session?.user) {
+        router.replace('/users/dashboard');
+      }
+    }, [status, session, router]);
         active
           ? 'bg-[rgba(0,255,255,0.12)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]'
           : 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)]',
@@ -75,11 +85,15 @@ function TabsTrigger({ value, className = '', children, ...props }) {
     >
       {children}
     </button>
-  );
-}
-function TabsContent({ value, className = '', children }) {
-  const ctx = useContext(TabsContext);
-  if (ctx?.value !== value) return null;
+      if (service === 'spotify') {
+        setIsLoading(true);
+        setAuthMethod('social');
+        // Leverage next-auth; rely on callback URL default or root redirect then our effect.
+        await signIn('spotify', { callbackUrl: '/users/dashboard' });
+        return; // further UI handled by redirect
+      }
+      // Placeholder for other providers until configured
+      setIsLoading(true); setAuthMethod('social'); await new Promise(r=>setTimeout(r,900)); setIsLoading(false); onLogin();
   return <div className={className}>{children}</div>;
 }
 
