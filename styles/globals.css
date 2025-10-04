@@ -27,7 +27,8 @@
   --glass-shadow: 0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.1); /* Glass Card Shadows */
   --glass-hover-translate: -2px;         /* Glass Hover translateY */
   /* Typography */
-  --tiko-font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", Arial, sans-serif;
+  /* Unified font stack – use authenticated app primary font (Poppins) first, then system fallbacks. */
+  --tiko-font-family: "Poppins", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", Arial, sans-serif;
   /* Color palette */
   --primary-dark: #000000;
   --secondary-dark: #121212;

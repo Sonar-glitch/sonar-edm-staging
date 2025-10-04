@@ -8,6 +8,7 @@
 
 import React, { useState, useEffect, useContext } from 'react';
 import Orb from '../../components/Orb';
+import { signIn } from 'next-auth/react';
 
 // ---------- tiny helpers ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -189,12 +190,22 @@ export const LoginPage = ({ onLogin }) => {
   const [userExists, setUserExists] = useState(null);
   const [isCheckingUser, setIsCheckingUser] = useState(false);
 
+  // Real social login: Spotify uses next-auth provider; others remain simulated placeholders.
   const handleSocialLogin = async (service) => {
     setIsLoading(true);
     setAuthMethod('social');
-    await new Promise((r) => setTimeout(r, 1200));
-    setIsLoading(false);
-    onLogin();
+    try {
+      if (service === 'spotify') {
+        // Redirect to next-auth sign in. This will leave page; no need to call onLogin here.
+        await signIn('spotify');
+        return;
+      }
+      // Placeholder delay for non-configured providers
+      await new Promise((r) => setTimeout(r, 900));
+      onLogin && onLogin();
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const checkUserExists = async (addr) => {
@@ -230,8 +241,35 @@ export const LoginPage = ({ onLogin }) => {
     }, 2000);
   };
 
+  // Brand SVG icons (authentic minimal shapes – avoids external dependencies)
+  const SpotifyIcon = ({ size = 24 }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="12" fill="#1DB954" />
+      <path d="M8 9.5c2.6-.4 5.4 0 7.9 1.1" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M8.5 12.2c2.2-.3 4.6 0 6.7.9" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M9 14.7c1.7-.2 3.5.1 5 .7" stroke="#fff" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+  const SoundCloudIcon = ({ size = 22 }) => (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
+      <path fill="#FF5500" d="M29 19a16 16 0 0 1 15.4 11.6A7 7 0 1 1 49 49H18a9 9 0 1 1 3.5-17.3A16 16 0 0 1 29 19Z" />
+    </svg>
+  );
+  const AppleMusicIcon = ({ size = 22 }) => (
+    <svg width={size} height={size} viewBox="0 0 60 60" aria-hidden>
+      <defs>
+        <linearGradient id="amg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FA233B" />
+          <stop offset="100%" stopColor="#C549C5" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="52" height="52" rx="12" fill="url(#amg)" />
+      <path d="M37 17 25 20.2a2 2 0 0 0-1.5 1.9V38a3.6 3.6 0 1 0 2.8 3.5V28.4l10.7-2.9V35a3.6 3.6 0 1 0 2.8 3.5V19a2 2 0 0 0-2.5-2Z" fill="#fff" />
+    </svg>
+  );
+
   return (
-    <div className="min-h-screen text-white relative overflow-hidden flex items-center justify-center aurora-bg">
+  <div className="min-h-screen text-white relative overflow-hidden flex items-center justify-center aurora-bg">
       {/* Aurora background layers from design system */}
       <div className="aurora-layer aurora-layer-1" />
       <div className="aurora-layer aurora-layer-2" />
@@ -243,38 +281,42 @@ export const LoginPage = ({ onLogin }) => {
           <div className="rounded-[18px] bg-[#0B0F17] relative overflow-hidden" style={{boxShadow:'inset 0 0 24px rgba(0,255,255,0.07), inset 0 0 32px rgba(255,0,204,0.05)'}}>
             <div className="pt-10 px-10 pb-10 flex flex-col items-center" data-login-surface>
               {/* Orb shader (authentic design system) */}
-              <div className="relative w-56 h-56 mb-6 orb-container">
+              <div className="relative mb-6 orb-container" style={{ width: '268px', height: '268px' }}> {/* 20% larger vs prior 224px */}
                 <Orb hue={20} hoverIntensity={0.3} rotateOnHover />
-                <h1 className="absolute inset-0 flex items-center justify-center text-5xl font-black tracking-tight select-none tiko-gradient-text">TIKO</h1>
+                <h1 className="absolute inset-0 flex items-center justify-center text-6xl font-black tracking-tight select-none tiko-gradient-text">TIKO</h1>
               </div>
               <div className="text-center space-y-4 w-full">
                 <div className="space-y-3">
                   <p className="text-[#00E8FF] text-xl font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
-                  <div className="flex items-center justify-center gap-6 text-xs font-medium">
-                    <div className="flex items-center gap-1 text-[rgba(255,255,255,0.65)]"><Waveform size={13} className="text-[#00FFFF]" /><span>Connect</span></div>
-                    <div className="w-14 h-px bg-gradient-to-r from-[#00FFFF] to-[#FF00CC] opacity-60" />
-                    <div className="flex items-center gap-1 text-[rgba(255,255,255,0.65)]"><TrendingUp size={13} className="text-[#FF00CC]" /><span>Find</span></div>
-                    <div className="w-14 h-px bg-gradient-to-r from-[#FF00CC] to-[#00FFFF] opacity-60" />
-                    <div className="flex items-center gap-1 text-[rgba(255,255,255,0.65)]"><Music size={13} className="text-[#00FFFF]" /><span>Experience</span></div>
+                  <div className="flex items-center justify-center gap-6 text-xs font-medium tracking-wide">
+                    {['Connect','Find','Experience'].map((label,i,arr)=> (
+                      <React.Fragment key={label}>
+                        <div className="flex items-center gap-2 text-[rgba(255,255,255,0.65)]">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[rgba(255,255,255,0.35)]" />
+                          <span>{label}</span>
+                        </div>
+                        {i < arr.length-1 && <div className="w-14 h-px bg-gradient-to-r from-[#00FFFF] to-[#FF00CC] opacity-50" />}
+                      </React.Fragment>
+                    ))}
                   </div>
                   <p className="text-sm text-[rgba(255,255,255,0.75)] font-medium tracking-wide mt-3">Unlock events that feel like they were made for you.</p>
                 </div>
                 {/* Spotify Button */}
-                <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('spotify')} className="group relative w-full h-14 mt-4 rounded-lg font-medium tracking-wide text-[15px] flex items-center justify-center overflow-hidden" style={{background:'linear-gradient(145deg,rgba(0,255,170,0.08),rgba(0,255,255,0.05))', border:'1px solid rgba(0,255,170,0.25)'}}>
-                  <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity" style={{background:'linear-gradient(145deg,rgba(0,255,170,0.18),rgba(0,255,255,0.12))'}} />
+                <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('spotify')} className="group relative w-full h-14 mt-4 rounded-lg font-medium tracking-wide text-[15px] flex items-center justify-center overflow-hidden focus:outline-none focus:ring-2 focus:ring-[#1DB954]/40" style={{background:'linear-gradient(145deg,rgba(0,255,170,0.08),rgba(0,255,255,0.05))', border:'1px solid rgba(0,255,170,0.25)'}}>
+                  <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity" style={{background:'linear-gradient(145deg,rgba(0,255,170,0.20),rgba(0,255,255,0.12))'}} />
                   <div className="relative flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-full" style={{background:'#1DB954', boxShadow:'0 0 0 4px rgba(29,185,84,0.15)'}} />
+                    <SpotifyIcon size={30} />
                     <span className="text-[#1DB954]">{isLoading && authMethod==='social' ? 'Connecting…' : 'Connect with Spotify'}</span>
                   </div>
                 </button>
                 {/* Secondary Providers */}
                 <div className="flex gap-4 w-full mt-4">
-                  <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('soundcloud')} className="flex-1 h-12 rounded-md text-sm font-medium flex items-center justify-center gap-2 border transition-colors" style={{background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.15)'}}>
-                    <div className="w-5 h-5 rounded-sm" style={{background:'#FF5500'}} />
+                  <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('soundcloud')} className="flex-1 h-12 rounded-md text-sm font-medium flex items-center justify-center gap-2 border transition-colors focus:outline-none focus:ring-1 focus:ring-[#FF5500]/40" style={{background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.15)'}}>
+                    <SoundCloudIcon size={24} />
                     <span className="text-[rgba(255,255,255,0.85)]">SoundCloud</span>
                   </button>
-                  <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('applemusic')} className="flex-1 h-12 rounded-md text-sm font-medium flex items-center justify-center gap-2 border transition-colors" style={{background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.15)'}}>
-                    <div className="w-5 h-5 rounded-sm" style={{background:'#FA233B'}} />
+                  <button disabled={isLoading && authMethod==='social'} onClick={()=>handleSocialLogin('applemusic')} className="flex-1 h-12 rounded-md text-sm font-medium flex items-center justify-center gap-2 border transition-colors focus:outline-none focus:ring-1 focus:ring-[#FA233B]/40" style={{background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.15)'}}>
+                    <AppleMusicIcon size={24} />
                     <span className="text-[rgba(255,255,255,0.85)]">Apple Music</span>
                   </button>
                 </div>
