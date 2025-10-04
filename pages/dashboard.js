@@ -4,30 +4,16 @@
 // Regardless of authentication state, we purposely do NOT branch to any personalized dashboard yet.
 // This keeps the experience in the exact single-page mode requested.
 
-import React, { useEffect } from 'react';
-import Head from 'next/head';
-import { LoginPage } from './users/dashboard-sample';
+// /pages/dashboard.js now acts as a canonical redirect to /users/dashboard.
+// Option A chosen: keep only /users/dashboard as the real dashboard.
 
-const UnifiedEntry = () => {
-  // Force dark theme for consistency with provided design.
-  useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.add('dark');
-      return () => document.documentElement.classList.remove('dark');
+export async function getServerSideProps() {
+  return {
+    redirect: {
+      destination: '/users/dashboard',
+      permanent: false,
     }
-  }, []);
+  };
+}
 
-  return (
-    <>
-      <Head>
-        <title>TIKO</title>
-        <meta name="description" content="Sync Your Sound. Unlock Your Vibe." />
-      </Head>
-      <div data-tiko-view="unified-login" data-build={typeof window !== 'undefined' ? window.__TIKO_BUILD : ''}>
-        <LoginPage onLogin={() => { /* Intentionally no navigation; unified mode */ }} />
-      </div>
-    </>
-  );
-};
-
-export default UnifiedEntry;
+export default function DashboardCanonicalRedirect() { return null; }
