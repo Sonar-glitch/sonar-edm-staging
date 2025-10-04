@@ -150,11 +150,81 @@ export default function Dashboard() {
           {tomorrow.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('must-see')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Must See</h3><div className="opacity-60">{expandedSections['must-see'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['must-see'] && <div className="space-y-6">{tomorrow.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
           {thisWeekend.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('tonight')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Tonight / This Week</h3><div className="opacity-60">{expandedSections['tonight'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['tonight'] && <div className="space-y-6">{thisWeekend.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
           {later.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('coming-soon')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Coming Soon</h3><div className="opacity-60">{expandedSections['coming-soon'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['coming-soon'] && <div className="space-y-6">{later.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
+          {/* Fallback: show a flat list if no grouped sections produced cards */}
+          {!loadingEvents && !eventsError && tomorrow.length===0 && thisWeekend.length===0 && later.length===0 && filteredEvents.length>0 && (
+            <div className="space-y-6 pt-2">
+              {filteredEvents.map(e => <EventCard key={e.id} event={e} />)}
+            </div>
+          )}
         </TabsContent>
-        <TabsContent value="music-taste" className="space-y-4 mt-4"><h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2><Card><CardContent><div className="opacity-80">Snapshot placeholder. Extend later.</div></CardContent></Card></TabsContent>
-        <TabsContent value="profile" className="space-y-4 mt-4"><h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Profile Settings</h2><Card><CardContent className="flex items-center justify-between">Theme coming soon</CardContent></Card></TabsContent>
+        <TabsContent value="music-taste" className="space-y-4 mt-4">
+          <MusicTastePanel />
+        </TabsContent>
+        <TabsContent value="profile" className="space-y-4 mt-4">
+          <ProfilePanel theme={theme} />
+        </TabsContent>
       </Tabs>
     </div>
+  </div>;
+}
+
+// --- Additional Panels ---
+function MusicTastePanel(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{
+    setLoading(true); setError(null);
+    // Try primary taste endpoint then fallback
+    const endpoints=['/api/spotify/user-taste','/api/user/taste-profile'];
+    for (const ep of endpoints){
+      try { const r=await fetch(ep); if(!r.ok) continue; const data=await r.json(); if(!dead){ setTaste(data); break; } } catch {}
+    }
+  }catch(e){ if(!dead) setError(e.message);} finally{ if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  return <div className="space-y-4">
+    <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2>
+    {loading && <Card><CardContent>Loading taste profile…</CardContent></Card>}
+    {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
+    {!loading && !error && taste && (
+      <>
+        <Card><CardContent>
+          <h3 className="font-semibold mb-2">Top Genres</h3>
+          <div className="flex flex-wrap gap-2">{(taste.topGenres||taste.genres||[]).slice(0,12).map(g=> <Badge key={g.name||g} className="bg-[rgba(0,255,255,0.1)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{g.name||g}</Badge>)}</div>
+        </CardContent></Card>
+        <Card><CardContent>
+          <h3 className="font-semibold mb-2">Top Artists</h3>
+          <ol className="list-decimal ml-5 space-y-1 text-sm opacity-90">{(taste.topArtists||taste.artists||[]).slice(0,10).map(a=> <li key={a.id||a.name||a}>{a.name||a}</li>)}</ol>
+        </CardContent></Card>
+        <Card><CardContent>
+          <h3 className="font-semibold mb-2">Characteristics</h3>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            {(taste.soundCharacteristics||taste.characteristics||[]).slice(0,8).map(c=> <div key={c.name||c} className="flex justify-between bg-black/10 dark:bg-white/5 rounded-md px-2 py-1"><span>{c.name||c}</span><span className="font-semibold">{(c.value!=null? Math.round(c.value*100):'')}{c.value!=null?'%':''}</span></div>)}
+          </div>
+        </CardContent></Card>
+      </>
+    )}
+    {!loading && !error && !taste && <Card><CardContent>No taste data yet. Connect Spotify or run collection.</CardContent></Card>}
+  </div>;
+}
+
+function ProfilePanel({ theme }) {
+  const { data: session } = useSession();
+  const { changeTheme } = useTheme();
+  const [updating,setUpdating]=useState(false);
+  const themes=['black','dark','neon','purple','white'];
+  const apply=(t)=>{ setUpdating(true); changeTheme(t); setTimeout(()=>setUpdating(false),400); };
+  return <div className="space-y-4">
+    <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Profile Settings</h2>
+    <Card><CardContent className="space-y-2 text-sm">
+      <div><span className="font-semibold">User:</span> {session?.user?.name || '—'}</div>
+      <div><span className="font-semibold">Email:</span> {session?.user?.email || '—'}</div>
+      <div><span className="font-semibold">Theme:</span> <span className="uppercase tracking-wide">{theme}</span></div>
+    </CardContent></Card>
+    <Card><CardContent>
+      <h3 className="font-semibold mb-2">Appearance</h3>
+      <div className="flex flex-wrap gap-2">
+        {themes.map(t => <Button key={t} onClick={()=>apply(t)} variant={t===theme?undefined:'outline'} className="rounded-full px-4 py-1 text-xs">{t}</Button>)}
+      </div>
+      {updating && <div className="text-xs mt-2 opacity-70">Applying…</div>}
+    </CardContent></Card>
   </div>;
 }
 // Canonicalize: optionally redirect /users/dashboard -> /dashboard for a single dashboard entrypoint
