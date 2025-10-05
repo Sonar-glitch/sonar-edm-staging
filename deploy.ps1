@@ -143,7 +143,8 @@ Write-Host '🎉 Deploy step finished.'
 
 if (-not $SkipSmoke -and -not $DryRun) {
   Write-Section 'Smoke Test'
-  $smoke = Join-Path $repo 'users/sonar-edm-user/scripts/smoke_staging.ps1'
+  # Adjusted path: scripts now referenced directly under repo root
+  $smoke = Join-Path $repo 'scripts/smoke_staging.ps1'
   if (-not (Test-Path $smoke)) {
     Write-Host 'ℹ️  Smoke script missing; skipping.' -ForegroundColor Yellow
   } else {
@@ -163,7 +164,8 @@ Write-Host '✅ All steps complete.'
 
 if (-not $SkipSchemaAssert -and -not $DryRun) {
   Write-Section 'Schema Assertion'
-  $schemaScript = Join-Path $repo 'users/sonar-edm-user/scripts/assert_recommendations_schema.js'
+  # Adjusted path: schema assertion script in scripts/
+  $schemaScript = Join-Path $repo 'scripts/assert_recommendations_schema.js'
   if (Test-Path $schemaScript) {
     node $schemaScript || Write-Error 'Schema assertion failed.'
   } else { Write-Host 'ℹ️  Schema script missing; skipping.' }
