@@ -3,6 +3,7 @@
 
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]";
+import { scoreEvent } from "../../../utils/adaptiveScoring";
 
 // Set unlimited response size
 export const config = {
@@ -139,13 +140,43 @@ export default async function handler(req, res) {
       });
     }
     
-    // Return the normalized events with better debug info
-    console.log(`API returning ${normalizedEvents.length} normalized events`);
-    
+    if (req.query.adaptive === '1') {
+      // Fetch user taste profile lightweight (best effort)
+      let userTasteProfile = {};
+      try {
+        const tasteRes = await fetch(`${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/user/taste-profile`, {
+          headers: { 'Cookie': req.headers.cookie || '' }
+        });
+        if (tasteRes.ok) userTasteProfile = await tasteRes.json();
+      } catch (e) { console.log('Adaptive: taste profile fetch failed', e.message); }
+
+      const enriched = normalizedEvents.map(ev => {
+        const scored = scoreEvent(userTasteProfile, {
+          id: ev.id,
+            primaryGenre: ev.primaryGenre,
+            genres: [ev.primaryGenre].filter(Boolean),
+            artists: ev.artists || [],
+            price: ev.price,
+            location: ev.location,
+            date: ev.date
+        });
+        return { ...ev, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
+      });
+      console.log(`API returning ${enriched.length} events with adaptive scoring`);
+      return res.status(200).json({
+        events: enriched,
+        count: enriched.length,
+        source: data.source || apiEndpoint,
+        adaptive: true
+      });
+    }
+
+    console.log(`API returning ${normalizedEvents.length} normalized events (legacy scoring)`);
     return res.status(200).json({
       events: normalizedEvents,
       count: normalizedEvents.length,
-      source: data.source || apiEndpoint
+      source: data.source || apiEndpoint,
+      adaptive: false
     });
     
   } catch (error) {

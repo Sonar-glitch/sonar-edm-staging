@@ -5,3 +5,7 @@ node_modules
 .DS_Store
 dist
 build
+tmp_*.json
+tmp_*.txt
+*.log
+

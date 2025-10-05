@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
+import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
 
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -60,6 +61,7 @@ export default function Dashboard() {
   const { theme } = useTheme();
 
   const [currentLocation] = useKV('user-location', 'Toronto, ON');
+  // Normalized filters aligning with agreed feature matrix (favourites, my-submissions, national, international, edm-only)
   const [activeFilters, setActiveFilters] = useState(['all']);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedSections, setExpandedSections] = useState({ 'must-see': true, tonight: true, 'coming-soon': false });
@@ -70,6 +72,11 @@ export default function Dashboard() {
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState(null);
+  const [adaptiveEnabled, setAdaptiveEnabled] = useState(true); // future toggle UI
+  const [buildInfo, setBuildInfo] = useState(null);
+  const [buildError, setBuildError] = useState(null);
+  const [savedIds, setSavedIds] = useState(new Set());
+  const [savingInterest, setSavingInterest] = useState(null); // event id currently toggling
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -77,7 +84,7 @@ export default function Dashboard() {
     async function load() {
       try {
         setLoadingEvents(true); setEventsError(null);
-        const res = await fetch('/api/events/recommendations?limit=50');
+        const res = await fetch(`/api/events/recommendations?limit=50${adaptiveEnabled? '&adaptive=1':''}`);
         if (!res.ok) throw new Error(`events fetch ${res.status}`);
         const data = await res.json();
         const now = Date.now();
@@ -91,6 +98,7 @@ export default function Dashboard() {
           return {
             id: e.id,
             artist: e.name || e.title || 'Unknown Artist',
+            artists: Array.isArray(e.artists) ? e.artists.map(a => (a?.name || a?.artist || a)).filter(Boolean) : [e.name || e.title].filter(Boolean),
             date: dateStr,
             time: timeStr,
             venue: e.venue,
@@ -100,6 +108,8 @@ export default function Dashboard() {
             eventType: e.eventType || 'dj set',
             venueType: e.venueType || 'club',
             matchScore: e.matchScore,
+            adaptiveScore: e.adaptiveScore,
+            adaptiveMeta: e.adaptiveMeta,
             daysAway
           };
         });
@@ -110,14 +120,144 @@ export default function Dashboard() {
     }
     load();
     return () => { cancelled = true; };
+  }, [status, adaptiveEnabled]);
+
+  // Fetch build info (footer) once authenticated
+  useEffect(()=>{ if (status!=='authenticated') return; let dead=false; (async()=>{ try{ setBuildError(null); const r= await fetch('/api/build-info'); if(!r.ok) throw new Error('build-info '+r.status); const j= await r.json(); if(!dead) setBuildInfo(j);} catch(e){ if(!dead) setBuildError(e.message);} })(); return ()=>{dead=true}; },[status]);
+
+  // Load saved interest (favourites) ids
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    let dead = false;
+    (async () => {
+      try {
+        const r = await fetch('/api/user/favourites');
+        if (!r.ok) return;
+        const j = await r.json();
+        const ids = Array.isArray(j.favourites) ? j.favourites.map(f => String(f.eventId || f._id)).filter(Boolean) : [];
+        if (!dead) setSavedIds(new Set(ids));
+      } catch {}
+    })();
+    return () => { dead = true; };
   }, [status]);
 
-  const toggleFilter = (filter) => { if (filter === 'all') setActiveFilters(['all']); else { setActiveFilters(prev => { const filtered = prev.filter(f=>f!=='all'); if (filtered.includes(filter)) { const next = filtered.filter(f=>f!==filter); return next.length===0? ['all'] : next; } return [...filtered, filter]; }); } };
+  const toggleFilter = (filter) => {
+    if (filter === 'all') return setActiveFilters(['all']);
+    setActiveFilters(prev => {
+      const cleared = prev.filter(f => f !== 'all');
+      if (cleared.includes(filter)) {
+        const next = cleared.filter(f => f !== filter);
+        return next.length === 0 ? ['all'] : next;
+      }
+      return [...cleared, filter];
+    });
+  };
   const groupEventsByTime = (arr) => ({ tomorrow: arr.filter(e=>e.daysAway===1), thisWeekend: arr.filter(e=>e.daysAway>1 && e.daysAway<=7), later: arr.filter(e=>e.daysAway>7) });
-  const filteredEvents = (events||[]).filter(event => { const q = searchQuery.toLowerCase(); const matches = (event.artist||'').toLowerCase().includes(q) || (event.venue||'').toLowerCase().includes(q); if (!matches) return false; if (activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return event.isSaved; case 'national': return event.category==='national'; case 'international': return event.category==='international'; case 'edm-only': return (event.genres||[]).includes('Electronic'); default: return false; } }); });
+  const filteredEvents = (events||[]).filter(event => {
+    const q = searchQuery.toLowerCase();
+    const matches = (event.artist||'').toLowerCase().includes(q) || (event.venue||'').toLowerCase().includes(q);
+    if (!matches) return false;
+    if (activeFilters.includes('all')) return true;
+    return activeFilters.some(f => {
+      switch (f) {
+  case 'favourites': return savedIds.has(String(event.id));
+        case 'my-submissions': return (event.provider||'').toLowerCase()==='user';
+        case 'national': return event.category==='national';
+        case 'international': return event.category==='international';
+        case 'edm-only': return (event.genres||[]).some(g => /electronic|edm/i.test(g));
+        default: return false;
+      }
+    });
+  });
   const { tomorrow, thisWeekend, later } = groupEventsByTime(filteredEvents);
   const calculateVibeMatch = (event, profile) => { let matchScore = 0; const userGenres = (profile.topGenres||[]).map(g=>g.name.toLowerCase()); const eventGenres = (event.genres||[]).map(g=>g.toLowerCase()); const genreMatches = eventGenres.filter(eg => userGenres.some(ug => ug.includes(eg.split(' ')[0]) || eg.includes(ug.split(' ')[0]))); const genreScore = (genreMatches.length/Math.max(eventGenres.length,1))*40; matchScore += genreScore; const soundCharScore = (profile.soundCharacteristics||[]).reduce((acc,char)=>{ if (char.name==='Energy' && event.vibe==='high-energy') return acc+10; if (char.name==='Danceability' && ['rave','dj set'].includes((event.eventType||'').toLowerCase())) return acc+10; if (char.name==='Positivity' && event.vibe==='mainstream') return acc+5; if (char.name==='Acoustic' && (event.eventType||'').toLowerCase().includes('live')) return acc+5; return acc; },0); matchScore += soundCharScore; const venueMatch = (userPreferences.venueTypes||[]).find(v=> v.type===event.venueType && v.selected); if (venueMatch) matchScore+=20; const eventTypeMatch = (userPreferences.venueTypes||[]).find(v=> v.type===event.eventType && v.selected); if (eventTypeMatch) matchScore+=10; return Math.min(Math.round(matchScore),100); };
-  const EventCard = ({ event }) => { const realVibeMatch = event.matchScore || calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }); const platforms = (musicProfile.streamingServices||[]).filter(s=>s.connected).map(s=>({ name: s.name })); const isToday = event.daysAway===0; return <Card className="rounded-2xl hover:shadow transition-all"><CardContent className="p-6"><div className="flex items-start justify-between gap-6"><div className="flex-1 space-y-3"><div className="flex items-center gap-2"><h3 className="text-xl font-bold">{event.artist}</h3>{isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}</div><div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div><div className="flex items-center gap-2">{(event.genres||[]).slice(0,1).map(genre => <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}</Badge>)}<div className="flex items-center gap-2">{platforms.map((p,i)=><Badge key={i} className="bg-transparent border-0 font-semibold opacity-80">{p.name}</Badge>)}</div></div><div className="text-lg font-bold text-blue-600">{event.price==='TBA' ? 'Free' : event.price}</div></div><div className="flex flex-col items-center"><div className="relative w-20 h-20"><svg width="80" height="80" className="-rotate-90"><circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" /><circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className="stroke-pink-500 transition-all" strokeLinecap="round" /></svg><div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{realVibeMatch}%</div></div></div></div></div><div className="flex justify-end gap-3 mt-6"><Button variant="outline" className="rounded-full px-6">Interested</Button><Button className="rounded-full px-6">Tickets</Button></div></CardContent></Card>; };
+  const toggleInterest = async (evt) => {
+    const id = String(evt.id);
+    if (!id) return;
+    setSavingInterest(id);
+    const has = savedIds.has(id);
+    const next = new Set(savedIds);
+    try {
+      if (has) {
+        const r = await fetch(`/api/user/favourites?eventId=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!r.ok) throw new Error('remove failed');
+        next.delete(id);
+      } else {
+        const r = await fetch('/api/user/favourites', { method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify({ eventId: id }) });
+        if (!r.ok) throw new Error('add failed');
+        next.add(id);
+      }
+      setSavedIds(next);
+      try { window.dispatchEvent(new CustomEvent('favouritesUpdated', { detail:{ eventId:id, action: has? 'removed':'added', allIds: Array.from(next) } })); } catch {}
+
+      // Patch taste profile (best-effort) using genres + artists
+      const genres = Array.isArray(evt.genres) ? evt.genres : [];
+      const artists = Array.isArray(evt.artists) ? evt.artists : (evt.artist ? [evt.artist] : []);
+      fetch('/api/user/interest-taste-patch', {
+        method: 'POST',
+        headers: { 'Content-Type':'application/json' },
+        body: JSON.stringify({ eventId: id, action: has ? 'remove' : 'add', genres, artists })
+      }).catch(()=>{});
+    } catch (e) {
+      // fail silently for now; optional toast later
+    } finally {
+      setSavingInterest(null);
+    }
+  };
+
+  const EventCard = ({ event }) => {
+    const realVibeMatch = (adaptiveEnabled && event.adaptiveScore!=null) ? event.adaptiveScore : (event.matchScore || calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }));
+    const platforms = (musicProfile.streamingServices||[]).filter(s=>s.connected).map(s=>({ name: s.name }));
+    const isToday = event.daysAway===0;
+    const ticketUrl = pickBestTicketLink(event) || '#';
+    const interested = savedIds.has(String(event.id));
+    const nicheFlag = !!event?.adaptiveMeta?.niche?.is_niche;
+    const penaltyTotal = event?.adaptiveMeta?.penaltiesApplied?.total_penalty;
+    const explanation = event?.adaptiveMeta?.explanation;
+    const comp = event?.adaptiveMeta?.components;
+    return <Card className="rounded-2xl hover:shadow transition-all">
+      <CardContent className="p-6">
+        <div className="flex items-start justify-between gap-6">
+          <div className="flex-1 space-y-3">
+            <div className="flex items-center gap-2">
+              <h3 className="text-xl font-bold">{event.artist}</h3>
+              {isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}
+              {adaptiveEnabled && event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40 cursor-help" title={`Adaptive ${realVibeMatch}%\n${nicheFlag? 'Niche boost applied\n':''}${explanation||''}`}>A:{realVibeMatch}</Badge>}
+              {adaptiveEnabled && nicheFlag && <Badge className="bg-purple-600/15 text-purple-300 border-purple-500/40" title="Niche discovery">Niche</Badge>}
+            </div>
+            <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {(event.genres||[]).slice(0,2).map(genre => <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}</Badge>)}
+              <div className="flex items-center gap-2">{platforms.map((p,i)=><Badge key={i} className="bg-transparent border-0 font-semibold opacity-80">{p.name}</Badge>)}</div>
+            </div>
+            <div className="text-lg font-bold text-blue-600">{event.price==='TBA' ? 'Free' : event.price}</div>
+            {adaptiveEnabled && comp && <div className="grid grid-cols-5 gap-1 pt-1">
+              {Object.entries(comp).slice(0,5).map(([k,v])=>{ const pct = Math.round((v.overall||0)*100); return <div key={k} className="flex flex-col items-center bg-white/5 dark:bg-white/5 rounded-md p-1" title={`${k.replace(/_/g,' ')}\nscore:${v.overall?.toFixed(2)} conf:${(v.confidence||0).toFixed(2)}`}> <span className="text-[10px] capitalize truncate max-w-[46px]">{k.split('_')[0]}</span><span className="text-xs font-semibold">{pct}</span></div>; })}
+            </div>}
+            {adaptiveEnabled && penaltyTotal>0 && <div className="text-[10px] opacity-60">Penalties {Math.round(penaltyTotal*100)}%</div>}
+          </div>
+          <div className="flex flex-col items-center">
+            <div className="relative w-20 h-20">
+              <svg width="80" height="80" className="-rotate-90">
+                <circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all', adaptiveEnabled && event.adaptiveScore!=null ? 'stroke-cyan-400' : 'stroke-pink-500')} strokeLinecap="round" />
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{realVibeMatch}%</div></div>
+            </div>
+          </div>
+        </div>
+        <div className="flex justify-end gap-3 mt-6">
+          <Button
+            variant={interested ? undefined : 'outline'}
+            className={`rounded-full px-6 ${interested ? 'bg-pink-600 border-pink-600 hover:opacity-90' : ''}`}
+            disabled={savingInterest === String(event.id)}
+            onClick={() => toggleInterest(event)}
+          >{savingInterest === String(event.id) ? 'Saving…' : (interested ? 'Interested ✓' : 'Interested')}</Button>
+          <Button className="rounded-full px-6" onClick={()=> ticketUrl && window.open(ticketUrl,'_blank')}>Tickets</Button>
+        </div>
+      </CardContent>
+    </Card>;
+  };
   const toggleSection = (section) => setExpandedSections(p => ({ ...p, [section]: !p[section] }));
   if (status !== 'authenticated') return null;
   const rootBg = theme === 'white' ? 'bg-[#EFEFF2] text-[#111]' : 'bg-[#0B0B12] text-white';
@@ -141,12 +281,21 @@ export default function Dashboard() {
         <TabsContent value="events" className="space-y-4 mt-4">
           <div className="relative"><Input placeholder="Search events, artists…" value={searchQuery} onChange={(e)=>setSearchQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><Music size={18} /></div></div>
           <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">Missing an event? </span><span className="opacity-75">Share the link.</span></div><Button className="rounded-full px-4 py-1 text-sm h-8">Add event</Button></CardContent></Card>
-          <div className="flex gap-2 overflow-x-auto pb-2">{['favourites','my-submissions','national','international','edm-only'].map(f => <Button key={f} variant={activeFilters.includes(f)? undefined : 'outline'} onClick={()=>toggleFilter(f)} className="rounded-full px-4">{f}</Button>)}</div>
+          <div className="flex gap-2 overflow-x-auto pb-2">{
+            ['favourites','my-submissions','national','international','edm-only'].map(f => {
+              const label = f === 'favourites' ? `interested${savedIds.size ? ' ('+savedIds.size+')':''}` : f.replace('-', ' ');
+              return <Button key={f} variant={activeFilters.includes(f)? undefined : 'outline'} onClick={()=>toggleFilter(f)} className="rounded-full px-4 capitalize">{label}</Button>;
+            })
+          }</div>
           <div className="flex items-center justify-between">
             <h2 className="text-2xl font-bold">Events Matching Your Vibe</h2>
-            <Badge className="bg-green-100 text-green-700 border-0">{loadingEvents ? 'Loading' : 'Real Data'}</Badge>
+            <div className="flex items-center gap-2">
+              {adaptiveEnabled && <Badge className="bg-cyan-100 text-cyan-700 dark:bg-cyan-600/20 dark:text-cyan-300 border-cyan-400/40" title="Adaptive scoring active (?adaptive=1)">Adaptive</Badge>}
+              <Badge className="bg-green-100 text-green-700 border-0">{loadingEvents ? 'Loading' : 'Real Data'}</Badge>
+            </div>
           </div>
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
+          {loadingEvents && !eventsError && <div className="grid gap-4">{Array.from({length:3}).map((_,i)=><Card key={i}><CardContent className="animate-pulse space-y-4"><div className="h-4 bg-white/10 rounded w-1/3" /><div className="h-3 bg-white/10 rounded w-1/2" /><div className="flex gap-2">{Array.from({length:2}).map((_,j)=><div key={j} className="h-6 bg-white/10 w-16 rounded" />)}</div><div className="h-8 bg-white/10 rounded w-24" /></CardContent></Card>)}</div>}
           {!loadingEvents && filteredEvents.length===0 && !eventsError && <div className="text-sm opacity-70 pl-1">No events matched. Try broadening your search.</div>}
           {tomorrow.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('must-see')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Must See</h3><div className="opacity-60">{expandedSections['must-see'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['must-see'] && <div className="space-y-6">{tomorrow.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
           {thisWeekend.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('tonight')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Tonight / This Week</h3><div className="opacity-60">{expandedSections['tonight'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['tonight'] && <div className="space-y-6">{thisWeekend.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
@@ -157,12 +306,19 @@ export default function Dashboard() {
               {filteredEvents.map(e => <EventCard key={e.id} event={e} />)}
             </div>
           )}
+          <div className="pt-6 opacity-60 text-[10px] flex flex-wrap gap-2 items-center">
+            <span>Source build:</span>
+            {buildInfo && <span className="font-mono">{buildInfo.commit?.slice(0,7)} • {buildInfo.timestamp}</span>}
+            {buildError && <span className="text-red-400">{buildError}</span>}
+            {!buildInfo && !buildError && <span>loading…</span>}
+          </div>
         </TabsContent>
         <TabsContent value="music-taste" className="space-y-4 mt-4">
           <MusicTastePanel />
         </TabsContent>
         <TabsContent value="profile" className="space-y-4 mt-4">
           <ProfilePanel theme={theme} />
+          <KPIAndAccountActions />
         </TabsContent>
       </Tabs>
     </div>
@@ -174,7 +330,7 @@ function MusicTastePanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null);
   useEffect(()=>{ let dead=false; (async()=>{ try{
     setLoading(true); setError(null);
-    const endpoints=['/api/spotify/user-taste','/api/user/taste-profile'];
+    const endpoints=['/api/user/taste-profile','/api/spotify/user-taste']; // prefer internal normalized profile first
     for (const ep of endpoints){
       try { const r=await fetch(ep); if(!r.ok) continue; const data=await r.json(); if(dead) return; setTaste(data); break; } catch(e){ /* continue */ }
     }
@@ -185,7 +341,7 @@ function MusicTastePanel(){
   const characteristics = asArray(taste?.soundCharacteristics || taste?.characteristics).slice(0,8);
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2>
-    {loading && <Card><CardContent>Loading taste profile…</CardContent></Card>}
+    {loading && <div className="grid gap-3">{Array.from({length:3}).map((_,i)=><Card key={i}><CardContent className="animate-pulse space-y-3"><div className="h-4 bg-white/10 rounded w-24" /><div className="h-3 bg-white/10 rounded w-3/4" /><div className="h-4 bg-white/10 rounded w-1/2" /></CardContent></Card>)}</div>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
     {!loading && !error && taste && <>
       <Card><CardContent>
@@ -229,6 +385,46 @@ function ProfilePanel({ theme }) {
         {themes.map(t => <Button key={t} onClick={()=>apply(t)} variant={t===theme?undefined:'outline'} className="rounded-full px-4 py-1 text-xs">{t}</Button>)}
       </div>
       {updating && <div className="text-xs mt-2 opacity-70">Applying…</div>}
+    </CardContent></Card>
+  </div>;
+}
+
+// KPI & account action placeholders to fulfill feature matrix while backend endpoints are unified.
+function KPIAndAccountActions(){
+  return <div className="space-y-4">
+    <Card><CardContent>
+      <h3 className="font-semibold mb-2">Account Connections</h3>
+      <div className="flex flex-wrap gap-2 text-xs">
+        {['Spotify','Apple Music','SoundCloud'].map(service => (
+          <Badge key={service} className="bg-[rgba(0,255,255,0.08)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{service}: <span className="opacity-70 ml-1">Not connected</span></Badge>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="rounded-full px-4 py-1 text-xs">Connect Spotify</Button>
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">Connect SoundCloud</Button>
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">Connect Apple Music</Button>
+      </div>
+    </CardContent></Card>
+    <Card><CardContent>
+      <h3 className="font-semibold mb-2">KPIs & Indicators</h3>
+      <ul className="text-xs space-y-1 opacity-80 list-disc ml-5">
+        <li>Source coverage: <span className="font-semibold">—</span></li>
+        <li>Personalization freshness: <span className="font-semibold">—</span></li>
+        <li>Event dedupe quality: <span className="font-semibold">—</span></li>
+        <li>Scoring model version: <span className="font-semibold">—</span></li>
+      </ul>
+      <div className="mt-2 text-[10px] opacity-60">(Placeholders – wired after data services exposure)</div>
+    </CardContent></Card>
+    <Card><CardContent>
+      <h3 className="font-semibold mb-2">Account Actions</h3>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">Manage Settings</Button>
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">Sign Out</Button>
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">End Session</Button>
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">Delete Account</Button>
+        <Button variant="outline" className="rounded-full px-4 py-1 text-xs">Admin Controls</Button>
+      </div>
+      <div className="mt-2 text-[10px] opacity-60">Actions are currently inert placeholders for safe UI build-out.</div>
     </CardContent></Card>
   </div>;
 }
