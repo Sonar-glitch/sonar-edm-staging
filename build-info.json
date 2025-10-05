@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-05T15:06:29",
-  "unixEpoch": 1759691190,
+  "timestamp": "2025-10-05T15:51:03",
+  "unixEpoch": 1759693864,
   "branch": "deploy/staging",
-  "commit": "66240ae5",
-  "commitMessage": "chore: fix deploy script paths for smoke & schema",
+  "commit": "988463b4",
+  "commitMessage": "chore: update smoke URL + cookie-aware schema",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
