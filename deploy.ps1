@@ -9,7 +9,7 @@ param(
   [switch]$ForcePush,
   [switch]$NoBuildInfo,
   [switch]$SkipSmoke,
-  [string]$SmokeUrl = 'https://sonar-edm-staging.herokuapp.com',
+  [string]$SmokeUrl = 'https://sonar-edm-staging-ef96efd71e8e.herokuapp.com',
   [switch]$SkipSchemaAssert,
   [string]$SessionCookie = ''
 )
@@ -167,6 +167,11 @@ if (-not $SkipSchemaAssert -and -not $DryRun) {
   # Adjusted path: schema assertion script in scripts/
   $schemaScript = Join-Path $repo 'scripts/assert_recommendations_schema.js'
   if (Test-Path $schemaScript) {
+    $env:RECS_URL = "$SmokeUrl/api/events/recommendations?adaptive=1"
+    if ($SessionCookie) { $env:SCHEMA_COOKIE = $SessionCookie } else { Remove-Item env:SCHEMA_COOKIE -ErrorAction SilentlyContinue }
+    Write-Host "ℹ️  Schema target: $env:RECS_URL" -ForegroundColor Cyan
     node $schemaScript || Write-Error 'Schema assertion failed.'
+    Remove-Item env:RECS_URL -ErrorAction SilentlyContinue
+    Remove-Item env:SCHEMA_COOKIE -ErrorAction SilentlyContinue
   } else { Write-Host 'ℹ️  Schema script missing; skipping.' }
 }
