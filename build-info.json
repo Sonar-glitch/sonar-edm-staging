@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T09:49:20",
-  "unixEpoch": 1759758560,
+  "timestamp": "2025-10-06T19:48:12",
+  "unixEpoch": 1759794492,
   "branch": "deploy/staging",
-  "commit": "0bef74e3",
-  "commitMessage": "fix: build-info endpoint dedupe",
+  "commit": "01a8e776",
+  "commitMessage": "feat(adaptive-ui): pass2 inline breakdown + adaptive-only groups + interaction stats endpoint",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
