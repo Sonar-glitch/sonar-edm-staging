@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-05T15:51:03",
-  "unixEpoch": 1759693864,
+  "timestamp": "2025-10-06T00:59:05",
+  "unixEpoch": 1759726746,
   "branch": "deploy/staging",
-  "commit": "988463b4",
-  "commitMessage": "chore: update smoke URL + cookie-aware schema",
+  "commit": "5f40250b",
+  "commitMessage": "feat: edmtrain usage endpoint + distributed guard + dashboard badge",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
