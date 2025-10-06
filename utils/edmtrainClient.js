@@ -10,14 +10,18 @@
 
 const fs = require('fs');
 const path = require('path');
-const fetch = require('node-fetch');
+// Rely on global fetch (Node 18+ / Next.js runtime) to avoid ESM import issues. No explicit require.
 
 const API_KEY = process.env.EDMTRAIN_API_KEY || '';
 const BASE_URL = 'https://edmtrain.com/api/events';
 
-// Limits (tune based on provider policy / email warning)
-const HOURLY_LIMIT = Number(process.env.EDMTRAIN_HOURLY_LIMIT || 80); // keep well below threshold
-const DAILY_LIMIT = Number(process.env.EDMTRAIN_DAILY_LIMIT || 800);
+// Limits (tightened defaults – you can override via env)
+const HOURLY_LIMIT = Number(process.env.EDMTRAIN_HOURLY_LIMIT || 40); // previously 80
+const DAILY_LIMIT = Number(process.env.EDMTRAIN_DAILY_LIMIT || 400);  // previously 800
+// Additional minute-level soft ceiling to prevent bursty spikes (not persisted across restarts)
+const PER_MINUTE_LIMIT = Number(process.env.EDMTRAIN_PER_MIN_LIMIT || 6);
+let minuteWindowStart = Date.now();
+let minuteCount = 0;
 
 // TTLs
 const FRESH_TTL_MS = 15 * 60 * 1000; // 15 min: Acceptably fresh for events list
@@ -42,10 +46,12 @@ function resetWindowsIfNeeded(){
   const now = Date.now();
   if (now - hourlyWindowStart >= 60*60*1000){ hourlyWindowStart = now; hourlyCount = 0; }
   if (now - dailyWindowStart >= 24*60*60*1000){ dailyWindowStart = now; dailyCount = 0; }
+  if (now - minuteWindowStart >= 60*1000){ minuteWindowStart = now; minuteCount = 0; }
 }
 
 function checkBudget(){
   resetWindowsIfNeeded();
+  if (minuteCount >= PER_MINUTE_LIMIT) return { allowed:false, reason:'minute_cap_reached' };
   if (hourlyCount >= HOURLY_LIMIT) return { allowed:false, reason:'hourly_cap_reached' };
   if (dailyCount >= DAILY_LIMIT) return { allowed:false, reason:'daily_cap_reached' };
   return { allowed:true };
@@ -107,7 +113,7 @@ async function fetchWithBudget(params){
     while (attempt < 3){
       try {
         const json = await rawFetch(params);
-        hourlyCount++; dailyCount++;
+  minuteCount++; hourlyCount++; dailyCount++;
         const wrapped = { ts: Date.now(), data: json };
         memCache.set(key, wrapped);
         savePersistent(key, wrapped);
@@ -142,6 +148,7 @@ function getUsage(){
     cacheEntries.push({ key:k, ageMs: now - v.ts });
   }
   return {
+    minute: { used: minuteCount, limit: PER_MINUTE_LIMIT, resetInMs: (minuteWindowStart + 60*1000) - now },
     hourly: { used: hourlyCount, limit: HOURLY_LIMIT, resetInMs: (hourlyWindowStart + 60*60*1000) - now },
     daily: { used: dailyCount, limit: DAILY_LIMIT, resetInMs: (dailyWindowStart + 24*60*60*1000) - now },
     cache: { size: memCache.size, entries: cacheEntries.slice(0,50) },
