@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T01:08:08",
-  "unixEpoch": 1759727289,
+  "timestamp": "2025-10-06T09:46:59",
+  "unixEpoch": 1759758419,
   "branch": "deploy/staging",
-  "commit": "db772d28",
-  "commitMessage": "chore: trigger deploy for edmtrain client fix",
+  "commit": "cfc5111a",
+  "commitMessage": "feat(adaptive): full set 1-7 mobile-first scoring + adjustments",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
