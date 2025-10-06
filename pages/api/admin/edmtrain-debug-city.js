@@ -125,14 +125,18 @@ export default async function handler(req, res) {
     const locationId = best?.id || best?.locationId || best?.value || null;
     if (!locationId) return res.status(404).json({ ok:false, error:`No EDMtrain locationId for ${city}, ${country}`, sample: locs.slice(0,10) });
 
-    // Fetch events
-    let evData;
+    // Fetch events (rate-limited, cached wrapper)
+    let listRaw = [];
+    let edmMeta = {};
     try {
-      evData = await fetchJson(edmEventsBase, { locationIds: locationId, client: apiKey }, { locationIds: locationId, apiKey });
+      const edmtrain = require('../../../utils/edmtrainClient');
+      const { data, source, attempts, stale, reason } = await edmtrain.fetchEvents({ locationIds: locationId, days: 30 });
+      const payload = data;
+      listRaw = Array.isArray(payload?.events) ? payload.events : (Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : []));
+      edmMeta = { source, attempts, stale: !!stale, reason: reason || null };
     } catch (e) {
-      return res.status(502).json({ ok:false, error: e.message, locationId });
+      return res.status(502).json({ ok:false, error: e.message, locationId, meta: { edmtrain: edmMeta } });
     }
-    const listRaw = Array.isArray(evData?.events) ? evData.events : (Array.isArray(evData) ? evData : (Array.isArray(evData?.data) ? evData.data : []));
     const mapped = listRaw.map(toUnified);
 
     const { client } = await sharedConnect();
@@ -199,7 +203,7 @@ export default async function handler(req, res) {
     }
 
     const matched = q ? results.filter(r => r.matchesQ) : results;
-    return res.status(200).json({ ok:true, city, country, locationId, count: results.length, matchedCount: matched.length, matched: matched.slice(0,10), sample: results.slice(0,10) });
+  return res.status(200).json({ ok:true, city, country, locationId, count: results.length, matchedCount: matched.length, matched: matched.slice(0,10), sample: results.slice(0,10), meta:{ edmtrain: edmMeta } });
   } catch (e) {
     return res.status(500).json({ ok:false, error: e.message });
   }

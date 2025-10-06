@@ -11,11 +11,23 @@ param(
   [switch]$SkipSmoke,
   [string]$SmokeUrl = 'https://sonar-edm-staging-ef96efd71e8e.herokuapp.com',
   [switch]$SkipSchemaAssert,
-  [string]$SessionCookie = ''
+  [string]$SessionCookie = '',
+  [string]$SessionCookieFile = '',
+  [switch]$SkipAuthGate,
+  # --- Optional Index Audit Controls ---
+  [switch]$RunIndexAudit,
+  [string]$MongoUri = '',
+  [switch]$IndexAuditApply,
+  [int]$IndexAuditMaxDrop = 0,
+  [int]$IndexAuditFailThreshold = 0
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = 'c:/sonar/users/sonar-edm-user'
+# Allow cookie file as safer alternative to inline long string
+if ($SessionCookieFile -and (Test-Path $SessionCookieFile)) {
+  try { $SessionCookie = Get-Content -Path $SessionCookieFile -Raw } catch { Write-Host "⚠️ Could not read SessionCookieFile $SessionCookieFile : $_" -ForegroundColor Yellow }
+}
 if (-not (Test-Path $repo/.git)) { Write-Error "Repo not found at $repo" }
 
 function Write-Section { param([string]$Title) Write-Host "`n=== $Title ===" -ForegroundColor Cyan }
@@ -160,11 +172,36 @@ if (-not $SkipSmoke -and -not $DryRun) {
   Write-Host '⏭️  Smoke tests skipped.'
 }
 
-Write-Host '✅ All steps complete.'
+Write-Host 'ℹ️ Core deploy steps finished; proceeding to gates.'
 
-if (-not $SkipSchemaAssert -and -not $DryRun) {
+# Authenticated Quality Gate (if cookie provided)
+$ranAuthGate = $false
+if ($SessionCookie -and -not $SkipAuthGate -and -not $DryRun) {
+  Write-Section 'Authenticated Quality Gate'
+  $authGate = Join-Path $repo 'scripts/auth_quality_gate.ps1'
+  if (Test-Path $authGate) {
+    try {
+      # Pass skip switches through so we don't duplicate smoke/schema if already skipped intentionally
+      $argsList = @()
+      $argsList += '-BaseUrl'; $argsList += $SmokeUrl
+      $argsList += '-Cookie'; $argsList += $SessionCookie
+      if ($SkipSmoke) { $argsList += '-SkipSmoke' }
+      if ($SkipSchemaAssert) { $argsList += '-SkipSchema' }
+      pwsh -NoProfile -ExecutionPolicy Bypass -File $authGate @argsList
+      if ($LASTEXITCODE -ne 0) { Write-Error "Authenticated quality gate failed (exit $LASTEXITCODE)" }
+      else { $ranAuthGate = $true }
+    } catch {
+      Write-Host "❌ Auth quality gate error: $_" -ForegroundColor Red
+      throw
+    }
+  } else {
+    Write-Host 'ℹ️  auth_quality_gate.ps1 missing; skipping auth gate.' -ForegroundColor Yellow
+  }
+}
+
+# Standalone schema assertion only if not run via auth gate
+if (-not $SkipSchemaAssert -and -not $DryRun -and -not $ranAuthGate) {
   Write-Section 'Schema Assertion'
-  # Adjusted path: schema assertion script in scripts/
   $schemaScript = Join-Path $repo 'scripts/assert_recommendations_schema.js'
   if (Test-Path $schemaScript) {
     $env:RECS_URL = "$SmokeUrl/api/events/recommendations?adaptive=1"
@@ -175,3 +212,87 @@ if (-not $SkipSchemaAssert -and -not $DryRun) {
     Remove-Item env:SCHEMA_COOKIE -ErrorAction SilentlyContinue
   } else { Write-Host 'ℹ️  Schema script missing; skipping.' }
 }
+
+# ------------------------------------------------------------
+# Optional Mongo Index Audit (post deploy, after gates)
+# ------------------------------------------------------------
+if ($RunIndexAudit -and -not $DryRun) {
+  Write-Section 'Mongo Index Audit'
+  # Auto-discover Mongo URI if not explicitly provided: env var MONGO_URI, then secret files
+  if (-not $MongoUri) {
+    if ($env:MONGO_URI) { $MongoUri = $env:MONGO_URI }
+    elseif ($env:MONGODB_URI) { $MongoUri = $env:MONGODB_URI }
+    elseif (Test-Path (Join-Path $repo '.secrets/mongo-uri.txt')) { $MongoUri = Get-Content (Join-Path $repo '.secrets/mongo-uri.txt') -Raw }
+    elseif (Test-Path (Join-Path $repo 'mongo-uri.txt')) { $MongoUri = Get-Content (Join-Path $repo 'mongo-uri.txt') -Raw }
+  elseif (Test-Path (Join-Path (Split-Path $repo -Parent) 'sonar-meta/mongo-uri.txt')) { $MongoUri = Get-Content (Join-Path (Split-Path $repo -Parent) 'sonar-meta/mongo-uri.txt') -Raw }
+    elseif (Test-Path (Join-Path (Split-Path $repo -Parent) '.env')) {
+      # Fallback: parse root .env file one level up from user directory (c:/sonar/.env)
+      $rootEnv = Get-Content (Join-Path (Split-Path $repo -Parent) '.env') -Raw
+      $normalized = ($rootEnv -replace "`r","")
+      $match = [regex]::Match($normalized, '(?m)^MONGODB_URI=([^\n]+)')
+      if ($match.Success) { $MongoUri = ($match.Groups[1].Value.Trim().Trim('"') -replace '\s','') }
+    }
+    # Additional fallback: repository root (two levels up)
+    if (-not $MongoUri) {
+      $repoRoot = (Split-Path (Split-Path $repo -Parent) -Parent)
+      if (Test-Path (Join-Path $repoRoot 'sonar-meta/mongo-uri.txt')) { $MongoUri = Get-Content (Join-Path $repoRoot 'sonar-meta/mongo-uri.txt') -Raw }
+      elseif (Test-Path (Join-Path $repoRoot '.env')) {
+        $rootEnv2 = Get-Content (Join-Path $repoRoot '.env') -Raw
+        $normalized2 = ($rootEnv2 -replace "`r","")
+        $match2 = [regex]::Match($normalized2, '(?m)^MONGODB_URI=([^\n]+)')
+        if ($match2.Success) { $MongoUri = ($match2.Groups[1].Value.Trim().Trim('"') -replace '\s','') }
+      }
+    }
+    # Append default database if URI ends with '/'
+    if ($MongoUri -and $MongoUri.Trim().EndsWith('/')) { $MongoUri += 'sonaredm' }
+  }
+  if (-not $MongoUri) {
+    Write-Host '⚠️  --RunIndexAudit specified but no -MongoUri, $MONGO_URI, or secret file found; skipping audit.' -ForegroundColor Yellow
+  } else {
+    $auditScript = Join-Path $repo 'scripts/mongo_index_audit.js'
+    if (-not (Test-Path $auditScript)) {
+      Write-Host '⚠️  mongo_index_audit.js not found; skipping.' -ForegroundColor Yellow
+    } else {
+      $argsList = @('scripts/mongo_index_audit.js','--uri', $MongoUri, '--json')
+      if ($IndexAuditApply) { $argsList += '--apply' }
+      if ($IndexAuditApply -and $IndexAuditMaxDrop -gt 0) { $argsList += @('--maxDrop', $IndexAuditMaxDrop) }
+      Write-Host ("▶️  Running: node {0}" -f ($argsList -join ' ')) -ForegroundColor Cyan
+      $raw = node @argsList 2>&1
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host '❌ Index audit execution failed.' -ForegroundColor Red
+        Write-Host $raw
+        throw 'Index audit failed'
+      }
+      # Attempt to parse JSON (script prints JSON object when --json)
+      $jsonStart = ($raw | Select-String -Pattern '{"summary"' -SimpleMatch | Select-Object -First 1)
+      if ($jsonStart) {
+        # If multiple lines, consolidate
+        $jsonCombined = $raw.Substring($raw.IndexOf('{"summary"'))
+        try { $auditObj = $jsonCombined | ConvertFrom-Json } catch { $auditObj = $null }
+        if ($auditObj -and $auditObj.summary) {
+          $total = [int]$auditObj.summary.totalRedundantIndexes
+          $collections = [int]$auditObj.summary.collectionsWithRedundancy
+          $potential = [int]$auditObj.summary.potentialReclaimBytes
+          Write-Host ("📊 Index Audit: redundantIndexes={0} collections={1} potentialReclaimBytes={2}" -f $total,$collections,$potential) -ForegroundColor Green
+          if ($IndexAuditFailThreshold -gt 0 -and $total -gt $IndexAuditFailThreshold -and -not $IndexAuditApply) {
+            Write-Host ("❌ Redundant index count {0} exceeds fail threshold {1}" -f $total,$IndexAuditFailThreshold) -ForegroundColor Red
+            throw 'Index audit threshold exceeded'
+          }
+          if ($IndexAuditApply) {
+            Write-Host '🛠️  Apply mode was enabled; verify performance & consider a follow-up run without maxDrop when stable.' -ForegroundColor Yellow
+          } else {
+            Write-Host 'ℹ️  Dry audit complete (no changes applied). Use -IndexAuditApply to drop redundant indexes.' -ForegroundColor Yellow
+          }
+        } else {
+          Write-Host '⚠️  Could not parse structured JSON summary; raw output follows:' -ForegroundColor Yellow
+          Write-Host $raw
+        }
+      } else {
+        Write-Host '⚠️  JSON summary marker not found; raw output:' -ForegroundColor Yellow
+        Write-Host $raw
+      }
+    }
+  }
+}
+
+Write-Host '✅ Deploy pipeline complete.' -ForegroundColor Green

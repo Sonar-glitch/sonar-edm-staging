@@ -5,7 +5,15 @@
 // 4 no events, 5 missing fields, 7 auth required WITH cookie (should have worked), 8 not found.
 const https = require('https');
 const targetUrl = process.env.RECS_URL || 'https://sonar-edm-staging.herokuapp.com/api/events/recommendations?adaptive=1';
-const sessionCookie = process.env.SCHEMA_COOKIE || '';
+let sessionCookie = process.env.SCHEMA_COOKIE || '';
+if (sessionCookie) {
+  // Sanitize: remove CR/LF and any stray header-breaking characters
+  sessionCookie = sessionCookie.replace(/[\r\n]+/g,'').trim();
+  // If someone pasted attributes with line breaks or spaces at ends, collapse internal excessive whitespace
+  sessionCookie = sessionCookie.replace(/\s{2,}/g,' ');
+  // Strip trailing semicolon which can create an empty cookie token
+  sessionCookie = sessionCookie.replace(/;\s*$/,'');
+}
 
 function request(u){
   return new Promise((resolve,reject)=>{

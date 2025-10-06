@@ -62,18 +62,20 @@ function savePersistent(key, payload){
 }
 
 function buildKey(params){
-  const { city, state, country, startDate, endDate, days } = params;
-  return [city||'', state||'', country||'', startDate||'', endDate||'', days||''].join('|').replace(/\|+$/,'');
+  const { city, state, country, locationIds, startDate, endDate, days } = params;
+  return [city||'', state||'', country||'', locationIds||'', startDate||'', endDate||'', days||''].join('|').replace(/\|+$/,'');
 }
 
 async function delay(ms){ return new Promise(r=>setTimeout(r, ms)); }
 
 async function rawFetch(params){
   const qs = new URLSearchParams();
-  if (API_KEY) qs.set('apiKey', API_KEY);
+  // Provide both naming conventions (apiKey/client) to reduce risk of mismatch.
+  if (API_KEY) { qs.set('apiKey', API_KEY); qs.set('client', API_KEY); }
   if (params.city) qs.set('city', params.city);
   if (params.state) qs.set('state', params.state);
   if (params.country) qs.set('country', params.country);
+  if (params.locationIds) qs.set('locationIds', params.locationIds);
   if (params.startDate) qs.set('startDate', params.startDate);
   if (params.endDate) qs.set('endDate', params.endDate);
   if (params.days) qs.set('days', params.days);
@@ -132,4 +134,19 @@ async function fetchEvents(params = {}){
   return fetchWithBudget(params);
 }
 
-module.exports = { fetchEvents, _internal:{ memCache, checkBudget, buildKey } };
+function getUsage(){
+  resetWindowsIfNeeded();
+  const now = Date.now();
+  const cacheEntries = [];
+  for (const [k,v] of memCache.entries()) {
+    cacheEntries.push({ key:k, ageMs: now - v.ts });
+  }
+  return {
+    hourly: { used: hourlyCount, limit: HOURLY_LIMIT, resetInMs: (hourlyWindowStart + 60*60*1000) - now },
+    daily: { used: dailyCount, limit: DAILY_LIMIT, resetInMs: (dailyWindowStart + 24*60*60*1000) - now },
+    cache: { size: memCache.size, entries: cacheEntries.slice(0,50) },
+    config: { freshTtlMs: FRESH_TTL_MS, staleMaxMs: STALE_MAX_MS }
+  };
+}
+
+module.exports = { fetchEvents, getUsage, _internal:{ memCache, checkBudget, buildKey } };

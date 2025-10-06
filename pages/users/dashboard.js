@@ -75,6 +75,9 @@ export default function Dashboard() {
   const [adaptiveEnabled, setAdaptiveEnabled] = useState(true); // future toggle UI
   const [buildInfo, setBuildInfo] = useState(null);
   const [buildError, setBuildError] = useState(null);
+  // EDMtrain usage metrics
+  const [edmUsage, setEdmUsage] = useState(null);
+  const [edmUsageError, setEdmUsageError] = useState(null);
   const [savedIds, setSavedIds] = useState(new Set());
   const [savingInterest, setSavingInterest] = useState(null); // event id currently toggling
 
@@ -124,6 +127,9 @@ export default function Dashboard() {
 
   // Fetch build info (footer) once authenticated
   useEffect(()=>{ if (status!=='authenticated') return; let dead=false; (async()=>{ try{ setBuildError(null); const r= await fetch('/api/build-info'); if(!r.ok) throw new Error('build-info '+r.status); const j= await r.json(); if(!dead) setBuildInfo(j);} catch(e){ if(!dead) setBuildError(e.message);} })(); return ()=>{dead=true}; },[status]);
+
+  // Fetch EDMtrain usage (admin only will return data, others may 403 silently)
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ setEdmUsageError(null); const r= await fetch('/api/admin/edmtrain-usage'); if(!r.ok){ if(r.status!==403) throw new Error('usage '+r.status); return; } const j= await r.json(); if(!dead) setEdmUsage(j); } catch(e){ if(!dead) setEdmUsageError(e.message);} })(); return ()=>{dead=true}; },[status]);
 
   // Load saved interest (favourites) ids
   useEffect(() => {
@@ -292,6 +298,9 @@ export default function Dashboard() {
             <div className="flex items-center gap-2">
               {adaptiveEnabled && <Badge className="bg-cyan-100 text-cyan-700 dark:bg-cyan-600/20 dark:text-cyan-300 border-cyan-400/40" title="Adaptive scoring active (?adaptive=1)">Adaptive</Badge>}
               <Badge className="bg-green-100 text-green-700 border-0">{loadingEvents ? 'Loading' : 'Real Data'}</Badge>
+              {edmUsage && edmUsage.ok && edmUsage.enabled && edmUsage.usage && (
+                <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 border-purple-400/40" title={`EDMtrain usage – hour ${edmUsage.usage.hourly.used}/${edmUsage.usage.hourly.limit}, day ${edmUsage.usage.daily.used}/${edmUsage.usage.daily.limit}`}>EDM {edmUsage.usage.hourly.used}/{edmUsage.usage.hourly.limit}</Badge>
+              )}
             </div>
           </div>
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
