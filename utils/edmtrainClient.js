@@ -13,11 +13,15 @@ const path = require('path');
 // Rely on global fetch (Node 18+ / Next.js runtime) to avoid ESM import issues. No explicit require.
 
 const API_KEY = process.env.EDMTRAIN_API_KEY || '';
+const EDMTRAIN_DISABLED = (process.env.EDMTRAIN_DISABLED || '').toLowerCase() === 'true';
 const BASE_URL = 'https://edmtrain.com/api/events';
 
 // Limits (tightened defaults – you can override via env)
-const HOURLY_LIMIT = Number(process.env.EDMTRAIN_HOURLY_LIMIT || 40); // previously 80
-const DAILY_LIMIT = Number(process.env.EDMTRAIN_DAILY_LIMIT || 400);  // previously 800
+const HOURLY_LIMIT = Number(process.env.EDMTRAIN_HOURLY_LIMIT || 40); // in-process heuristic
+const DAILY_LIMIT = Number(process.env.EDMTRAIN_DAILY_LIMIT || 400);  // in-process heuristic
+// Persistent soft ceilings (applied across processes via Mongo ledger)
+const PERSIST_HOURLY_SOFT = Number(process.env.EDMTRAIN_PERSIST_HOURLY_SOFT || 150);
+const PERSIST_DAILY_SOFT = Number(process.env.EDMTRAIN_PERSIST_DAILY_SOFT || 900);
 // Additional minute-level soft ceiling to prevent bursty spikes (not persisted across restarts)
 const PER_MINUTE_LIMIT = Number(process.env.EDMTRAIN_PER_MIN_LIMIT || 6);
 let minuteWindowStart = Date.now();
@@ -91,7 +95,21 @@ async function rawFetch(params){
   return res.json();
 }
 
+// Lazy load provider usage helpers to avoid circular deps when not needed
+let providerUsage = null;
+
 async function fetchWithBudget(params){
+  if (EDMTRAIN_DISABLED){
+    // Hard disable: never hit network, only allow stale cache (memory/disk) else return empty payload
+    const keyDisabled = buildKey(params || {});
+    const stale = memCache.get(keyDisabled) || loadPersistent(keyDisabled);
+    if (stale){
+      console.warn('[edmtrain] disabled=true serving stale cache', { key:keyDisabled, ageMs: Date.now()-stale.ts });
+      return { data: stale.data, source:'disabled-stale', stale:true, reason:'disabled' };
+    }
+    console.warn('[edmtrain] disabled=true no cache available returning empty list');
+    return { data: { events: [] }, source:'disabled-empty', disabled:true };
+  }
   const key = buildKey(params);
   // Serve from fresh cache
   const cached = memCache.get(key);
@@ -100,9 +118,15 @@ async function fetchWithBudget(params){
   const budget = checkBudget();
   if (!budget.allowed){
     // Attempt stale fallback
-    if (cached) return { data: cached.data, source:'memory-stale', stale:true, reason:budget.reason };
+    if (cached){
+      console.warn('[edmtrain] in-process cap reached serving memory stale', { reason:budget.reason, key, ageMs: Date.now()-cached.ts });
+      return { data: cached.data, source:'memory-stale', stale:true, reason:budget.reason };
+    }
     const disk = loadPersistent(key);
-    if (disk && (Date.now() - disk.ts) < STALE_MAX_MS){ return { data: disk.data, source:'disk-stale', stale:true, reason:budget.reason }; }
+    if (disk && (Date.now() - disk.ts) < STALE_MAX_MS){
+      console.warn('[edmtrain] in-process cap reached serving disk stale', { reason:budget.reason, key, ageMs: Date.now()-disk.ts });
+      return { data: disk.data, source:'disk-stale', stale:true, reason:budget.reason };
+    }
     throw new Error(`edmtrain budget exceeded (${budget.reason}) and no stale cache`);
   }
 
@@ -112,11 +136,37 @@ async function fetchWithBudget(params){
     let attempt=0; let lastErr;
     while (attempt < 3){
       try {
+        // Persistent usage pre-check (soft global cap)
+        if (!providerUsage) {
+          try { providerUsage = require('./providerUsage'); } catch {}
+        }
+        if (providerUsage) {
+          try {
+            const current = await providerUsage.getProviderUsage('edmtrain');
+            if (current.hour >= PERSIST_HOURLY_SOFT || current.day >= PERSIST_DAILY_SOFT) {
+              // Serve stale if available to avoid hard provider rejection
+              const stale = memCache.get(key) || loadPersistent(key);
+              if (stale){
+                console.warn('[edmtrain] persistent soft cap reached serving stale', { key, hour:current.hour, day:current.day });
+                return { data: stale.data, source:'stale-soft-cap', stale:true, reason:'persistent_soft_cap' };
+              }
+              throw new Error('edmtrain persistent soft cap reached');
+            }
+          } catch (capErr) {
+            // Non-fatal: log and continue (fallback to in-process limits)
+            console.warn('⚠️ edmtrain persistent usage pre-check failed:', capErr.message);
+          }
+        }
+
         const json = await rawFetch(params);
   minuteCount++; hourlyCount++; dailyCount++;
         const wrapped = { ts: Date.now(), data: json };
         memCache.set(key, wrapped);
         savePersistent(key, wrapped);
+        // Increment persistent usage ledger after successful network call
+        if (providerUsage) {
+          providerUsage.incrementProviderUsage('edmtrain').catch(e => console.warn('⚠️ edmtrain usage increment failed:', e.message));
+        }
         return { data: json, source:'network', attempts: attempt+1 };
       } catch(e){
         lastErr = e; attempt++;
@@ -127,7 +177,9 @@ async function fetchWithBudget(params){
     }
     // network failed: fallback to stale if possible
     const stale = memCache.get(key) || loadPersistent(key);
-    if (stale){ return { data: stale.data, source:'stale-after-error', stale:true, error:lastErr?.message }; }
+    if (stale){
+      console.warn('[edmtrain] network failed serving stale-after-error', { key, error:lastErr?.message });
+      return { data: stale.data, source:'stale-after-error', stale:true, error:lastErr?.message }; }
     throw lastErr || new Error('edmtrain unknown failure');
   })().finally(()=>{ inflight.delete(key); });
   inflight.set(key, p);

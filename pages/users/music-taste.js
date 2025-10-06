@@ -121,13 +121,13 @@ export default function MusicTastePage() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen" style={{ background:'var(--tiko-page-bg)', color:'var(--tiko-text-primary)', fontFamily:'var(--tiko-font-family)' }}>
       <Head>
         <title>TIKO • Music Taste</title>
       </Head>
       <Navigation />
       <main className="max-w-4xl mx-auto px-4 py-6">
-        <h1 className="text-xl font-semibold mb-4">Your Music Taste</h1>
+  <h1 className="text-xl font-semibold mb-4" style={{ background:'linear-gradient(135deg,var(--tiko-gradient-start),var(--tiko-gradient-end))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Your Music Taste</h1>
         {loading && <div className="text-white/70">Loading…</div>}
         {error && <div className="text-red-400">{error}</div>}
         {!loading && !error && profile && (

@@ -15,13 +15,16 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const { lat, lon, city = 'Toronto', radius = 50, vibeMatch = 0 } = req.query;
+  let { lat, lon, city = 'Toronto', radius = 50, vibeMatch = 0 } = req.query;
 
     const userId = session.user.id || session.user.email;
 
-    // FIXED: Proper authentication check with correct imports
-    if (!lat || !lon) {
-      return res.status(400).json({ error: 'Latitude and longitude are required' });
+    // FIXED / RELAXED: Lat/Lon now optional. If missing, we fall back to a city-only query (no geo $near)
+    const geoProvided = lat && lon;
+    if (!geoProvided) {
+      // Provide safe defaults to avoid NaN usage downstream. Use 0 but mark fallback.
+      lat = lat || '0';
+      lon = lon || '0';
     }
 
     console.log(`🎯 Processing events request for user ${userId} in ${city} (${lat}, ${lon}) with ${vibeMatch}% vibe match`);
@@ -72,7 +75,7 @@ export default async function handler(req, res) {
         
 
         // PHASE 2: Enhanced query with music event filtering
-        const enhancedQuery = buildEnhancedMusicEventsQuery(lat, lon, radius);
+      const enhancedQuery = geoProvided ? buildEnhancedMusicEventsQuery(lat, lon, radius) : buildCityOnlyQuery(city);
         
         console.log('🔍 MongoDB Query:', JSON.stringify(enhancedQuery, null, 2));
         
@@ -235,6 +238,18 @@ function buildEnhancedMusicEventsQuery(lat, lon, radius) {
         $regex: /(exhibition|museum|art show|gallery|conference|seminar|workshop|tour|sports|game|match)/i 
       } 
     }
+  };
+}
+
+// City-only fallback query when no geolocation given – broad filter avoids $near index requirement
+function buildCityOnlyQuery(city){
+  return {
+    'date': { $gte: new Date() },
+    $or: [
+      { 'city': { $regex: new RegExp(city, 'i') } },
+      { 'venue.city': { $regex: new RegExp(city, 'i') } }
+    ],
+    'name': { $not: { $regex: /(exhibition|museum|art show|gallery|conference|seminar|workshop|tour|sports|game|match)/i } }
   };
 }
 

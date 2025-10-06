@@ -1,4 +1,20 @@
 import React from "react";
+// Global error boundary to surface runtime render crashes (previous silent React #31 style issues)
+class GlobalErrorBoundary extends React.Component { 
+  constructor(props){ super(props); this.state = { hasError:false, err:null }; }
+  static getDerivedStateFromError(err){ return { hasError:true, err }; }
+  componentDidCatch(err,info){ console.error('GlobalErrorBoundary caught', err, info); }
+  render(){
+    if (this.state.hasError){
+      return <div style={{padding:'2rem', color:'#fff', background:'#1a1a1f', fontFamily:'sans-serif'}}>
+        <h2 style={{fontSize:'1.25rem', fontWeight:600, marginBottom:'0.5rem'}}>App Error</h2>
+        <div style={{fontSize:'0.8rem', opacity:0.8, whiteSpace:'pre-wrap'}}>{this.state.err?.message || 'Unknown error'}</div>
+        <button onClick={()=>{ this.setState({ hasError:false, err:null }); if (typeof window!=='undefined') window.location.reload(); }} style={{marginTop:'1rem', background:'linear-gradient(90deg,#06f,#a0f)', border:'none', color:'#fff', padding:'6px 14px', borderRadius:8, cursor:'pointer'}}>Reload</button>
+      </div>;
+    }
+    return this.props.children;
+  }
+}
 import { SessionProvider, useSession } from "next-auth/react";
 import LocationProvider from "../components/LocationProvider";
 import { useRouter } from "next/router";
@@ -87,13 +103,15 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }) {
     <SessionProvider session={session}>
       <ThemeProvider>
         <LocationProvider>
-          {requiredAuth ? (
-            <Auth requiredAuth={requiredAuth}>
+          <GlobalErrorBoundary>
+            {requiredAuth ? (
+              <Auth requiredAuth={requiredAuth}>
+                <Component {...pageProps} />
+              </Auth>
+            ) : (
               <Component {...pageProps} />
-            </Auth>
-          ) : (
-            <Component {...pageProps} />
-          )}
+            )}
+          </GlobalErrorBoundary>
         </LocationProvider>
       </ThemeProvider>
     </SessionProvider>

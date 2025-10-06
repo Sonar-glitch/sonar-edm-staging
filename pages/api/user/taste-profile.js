@@ -174,6 +174,21 @@ export default async function handler(req, res) {
 
       const manualDoc = await manualDocPromise;
       if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
+      // 🔧 Flatten soundCharacteristics to primitive numbers (retain original under soundCharacteristicsRaw)
+      if (formattedProfile.soundCharacteristics) {
+        formattedProfile.soundCharacteristicsRaw = formattedProfile.soundCharacteristics;
+        const flat = {};
+        for (const [k,v] of Object.entries(formattedProfile.soundCharacteristics)) {
+          if (v && typeof v === 'object' && typeof v.value === 'number') {
+            // Original values are 0-100; normalize to 0-1 for internal consistency
+            const num = v.value <= 1 ? v.value : v.value/100;
+            flat[k] = num;
+          } else if (typeof v === 'number') {
+            flat[k] = v <=1 ? v : v/100;
+          }
+        }
+        formattedProfile.soundCharacteristics = flat;
+      }
       return res.status(200).json(formattedProfile);
     }
 
@@ -213,7 +228,7 @@ export default async function handler(req, res) {
             if (essentiaResponse.ok) {
               const essentiaProfile = await essentiaResponse.json();
               
-              if (essentiaProfile.success) {
+          if (essentiaProfile.success) {
                 console.log(`✅ Essentia user profile built: ${essentiaProfile.trackCount} tracks analyzed`);
                 
                 // Derive topGenres & genrePreferences from Spotify top tracks (basic frequency count)
@@ -364,6 +379,17 @@ export default async function handler(req, res) {
 
                 const manualDoc = await manualDocPromise;
                 if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
+                // Flatten nested soundCharacteristics objects BEFORE send
+                if (formattedProfile.soundCharacteristics) {
+                  formattedProfile.soundCharacteristicsRaw = formattedProfile.soundCharacteristics;
+                  const flat = {};
+                  for (const [k,v] of Object.entries(formattedProfile.soundCharacteristics)) {
+                    if (v && typeof v === 'object' && typeof v.value === 'number') {
+                      flat[k] = v.value <=1 ? v.value : v.value/100;
+                    } else if (typeof v === 'number') flat[k] = v <=1 ? v : v/100;
+                  }
+                  formattedProfile.soundCharacteristics = flat;
+                }
                 return res.status(200).json(formattedProfile);
               } else {
                 console.warn(`⚠️ Essentia analysis failed: ${essentiaProfile.error}`);

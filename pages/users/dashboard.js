@@ -80,10 +80,12 @@ export default function Dashboard() {
   const [edmUsageError, setEdmUsageError] = useState(null);
   const [savedIds, setSavedIds] = useState(new Set());
   const [savingInterest, setSavingInterest] = useState(null); // event id currently toggling
-  // Local discovery (geo) & breakdown sheet state
+  // Local discovery (geo)
   const [localMode, setLocalMode] = useState(false);
   const [geo, setGeo] = useState(null); // {lat,lon}
-  const [breakdownEvent, setBreakdownEvent] = useState(null);
+  // Inline breakdown state (set of event ids expanded)
+  const [openBreakdowns, setOpenBreakdowns] = useState(new Set());
+  const toggleBreakdown = (id) => setOpenBreakdowns(prev => { const n=new Set(prev); n.has(id)? n.delete(id): n.add(id); return n; });
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -111,6 +113,8 @@ export default function Dashboard() {
             artist: e.name || e.title || 'Unknown Artist',
             artists: Array.isArray(e.artists) ? e.artists.map(a => (a?.name || a?.artist || a)).filter(Boolean) : [e.name || e.title].filter(Boolean),
             date: dateStr,
+            dateISO: d.toISOString(),
+            dateOrig: e.date,
             time: timeStr,
             venue: e.venue,
             genres: [e.primaryGenre || 'Electronic'],
@@ -132,6 +136,16 @@ export default function Dashboard() {
     load();
     return () => { cancelled = true; };
   }, [status, adaptiveEnabled, localMode, geo?.lat, geo?.lon]);
+
+  // Auto-attempt geolocation once (mobile-first) to populate real events even if localMode toggle untouched
+  useEffect(()=>{
+    if (status!=='authenticated') return;
+    if (geo) return; // already have
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(pos => {
+      setGeo({ lat:+pos.coords.latitude.toFixed(4), lon:+pos.coords.longitude.toFixed(4) });
+    }, ()=>{}, { enableHighAccuracy:false, timeout:4000 });
+  },[status, geo]);
 
   // Fetch build info (footer) once authenticated
   useEffect(()=>{ if (status!=='authenticated') return; let dead=false; (async()=>{ try{ setBuildError(null); const r= await fetch('/api/build-info'); if(!r.ok) throw new Error('build-info '+r.status); const j= await r.json(); if(!dead) setBuildInfo(j);} catch(e){ if(!dead) setBuildError(e.message);} })(); return ()=>{dead=true}; },[status]);
@@ -166,6 +180,7 @@ export default function Dashboard() {
       return [...cleared, filter];
     });
   };
+  // Legacy time grouping retained temporarily (may be removed fully after verification)
   const groupEventsByTime = (arr) => ({ tomorrow: arr.filter(e=>e.daysAway===1), thisWeekend: arr.filter(e=>e.daysAway>1 && e.daysAway<=7), later: arr.filter(e=>e.daysAway>7) });
   const filteredEvents = (events||[]).filter(event => {
     const q = searchQuery.toLowerCase();
@@ -183,8 +198,23 @@ export default function Dashboard() {
       }
     });
   });
-  const { tomorrow, thisWeekend, later } = groupEventsByTime(filteredEvents);
-  const calculateVibeMatch = (event, profile) => { let matchScore = 0; const userGenres = (profile.topGenres||[]).map(g=>g.name.toLowerCase()); const eventGenres = (event.genres||[]).map(g=>g.toLowerCase()); const genreMatches = eventGenres.filter(eg => userGenres.some(ug => ug.includes(eg.split(' ')[0]) || eg.includes(ug.split(' ')[0]))); const genreScore = (genreMatches.length/Math.max(eventGenres.length,1))*40; matchScore += genreScore; const soundCharScore = (profile.soundCharacteristics||[]).reduce((acc,char)=>{ if (char.name==='Energy' && event.vibe==='high-energy') return acc+10; if (char.name==='Danceability' && ['rave','dj set'].includes((event.eventType||'').toLowerCase())) return acc+10; if (char.name==='Positivity' && event.vibe==='mainstream') return acc+5; if (char.name==='Acoustic' && (event.eventType||'').toLowerCase().includes('live')) return acc+5; return acc; },0); matchScore += soundCharScore; const venueMatch = (userPreferences.venueTypes||[]).find(v=> v.type===event.venueType && v.selected); if (venueMatch) matchScore+=20; const eventTypeMatch = (userPreferences.venueTypes||[]).find(v=> v.type===event.eventType && v.selected); if (eventTypeMatch) matchScore+=10; return Math.min(Math.round(matchScore),100); };
+  const { tomorrow, thisWeekend, later } = groupEventsByTime(filteredEvents); // still used for fallback if adaptive groups empty
+
+  // --- Adaptive-centric grouping (authoritative) ---
+  const mustSeeThreshold = 80; // TODO externalize (user preference or dynamic quantile)
+  const adaptiveSorted = [...filteredEvents].sort((a,b)=>(b.adaptiveScore||0)-(a.adaptiveScore||0));
+  const mustSeePool = adaptiveSorted.filter(e => (e.adaptiveScore||0) >= mustSeeThreshold);
+  const remainingAfterMust = adaptiveSorted.filter(e => !mustSeePool.includes(e));
+  const nowDt = new Date();
+  const dayIdx = nowDt.getDay();
+  const daysUntilFriday = (5 - dayIdx + 7) % 7;
+  const friday = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate() + daysUntilFriday);
+  const sunday = new Date(friday.getFullYear(), friday.getMonth(), friday.getDate()+2,23,59,59);
+  const weekendPool = remainingAfterMust.filter(e=>{ try { const d=new Date(e.dateISO || e.dateOrig || e.date); return d>=friday && d<=sunday; } catch { return false; } });
+  const upcomingPool = remainingAfterMust.filter(e => !weekendPool.includes(e));
+  const [groupVisible, setGroupVisible] = useState({ must:5, weekend:5, upcoming:5 });
+  const incGroup = (g,total)=> setGroupVisible(v=> ({ ...v, [g]: Math.min(total, v[g]+5) }));
+  const sliceGroup = (g,arr)=> arr.slice(0, groupVisible[g]);
   const toggleInterest = async (evt) => {
     const id = String(evt.id);
     if (!id) return;
@@ -212,6 +242,7 @@ export default function Dashboard() {
         headers: { 'Content-Type':'application/json' },
         body: JSON.stringify({ eventId: id, action: has ? 'remove' : 'add', genres, artists })
       }).catch(()=>{});
+      fetch('/api/user/interaction-update', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ genres, interested: !has }) }).catch(()=>{});
     } catch (e) {
       // fail silently for now; optional toast later
     } finally {
@@ -220,7 +251,7 @@ export default function Dashboard() {
   };
 
   const EventCard = ({ event }) => {
-  const realVibeMatch = (adaptiveEnabled && event.adaptiveScore!=null) ? event.adaptiveScore : (event.matchScore || calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }));
+  const realVibeMatch = (event.adaptiveScore!=null)? event.adaptiveScore : 0; // adaptive authoritative
     const platforms = (musicProfile.streamingServices||[]).filter(s=>s.connected).map(s=>({ name: s.name }));
     const isToday = event.daysAway===0;
     const ticketUrl = pickBestTicketLink(event) || '#';
@@ -229,15 +260,16 @@ export default function Dashboard() {
     const penaltyTotal = event?.adaptiveMeta?.penaltiesApplied?.total_penalty;
     const explanation = event?.adaptiveMeta?.explanation;
     const comp = event?.adaptiveMeta?.components;
-  return <Card className="rounded-2xl hover:shadow transition-all" onClick={()=> setBreakdownEvent(event)}>
+  const open = openBreakdowns.has(event.id);
+  return <Card className="rounded-2xl hover:shadow transition-all">
       <CardContent className="p-6">
         <div className="flex items-start justify-between gap-6">
           <div className="flex-1 space-y-3">
             <div className="flex items-center gap-2">
               <h3 className="text-xl font-bold">{event.artist}</h3>
               {isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}
-              {adaptiveEnabled && event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40" onClick={(e)=>{e.stopPropagation(); setBreakdownEvent(event);}}>A:{realVibeMatch}</Badge>}
-              {adaptiveEnabled && nicheFlag && <Badge className="bg-purple-600/15 text-purple-300 border-purple-500/40" title="Niche discovery">Niche</Badge>}
+              {event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40 cursor-pointer" onClick={(e)=>{ e.stopPropagation(); toggleBreakdown(event.id); }}>A:{realVibeMatch}</Badge>}
+              {nicheFlag && <Badge className="bg-purple-600/15 text-purple-300 border-purple-500/40" title="Niche discovery">Niche</Badge>}
             </div>
             <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -245,44 +277,55 @@ export default function Dashboard() {
               <div className="flex items-center gap-2">{platforms.map((p,i)=><Badge key={i} className="bg-transparent border-0 font-semibold opacity-80">{p.name}</Badge>)}</div>
             </div>
             <div className="text-lg font-bold text-blue-600">{event.price==='TBA' ? 'Free' : event.price}</div>
-            {adaptiveEnabled && comp && <div className="grid grid-cols-5 gap-1 pt-1">
+            {comp && <div className="grid grid-cols-5 gap-1 pt-1">
               {Object.entries(comp).slice(0,5).map(([k,v])=>{ const pct = Math.round((v.overall||0)*100); return <div key={k} className="flex flex-col items-center bg-white/5 dark:bg-white/5 rounded-md p-1" title={`${k.replace(/_/g,' ')}\nscore:${v.overall?.toFixed(2)} conf:${(v.confidence||0).toFixed(2)}`}> <span className="text-[10px] capitalize truncate max-w-[46px]">{k.split('_')[0]}</span><span className="text-xs font-semibold">{pct}</span></div>; })}
             </div>}
-            {adaptiveEnabled && penaltyTotal>0 && <div className="text-[10px] opacity-60">Penalties {Math.round(penaltyTotal*100)}%</div>}
+            {penaltyTotal>0 && <div className="text-[10px] opacity-60">Penalties {Math.round(penaltyTotal*100)}%</div>}
           </div>
           <div className="flex flex-col items-center">
-            <div className="relative w-20 h-20" onClick={(e)=>{ e.stopPropagation(); setBreakdownEvent(event); }}>
+            <div className="relative w-20 h-20 cursor-pointer" onClick={(e)=>{ e.stopPropagation(); toggleBreakdown(event.id); }}>
               <svg width="80" height="80" className="-rotate-90">
                 <circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" />
-                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all', adaptiveEnabled && event.adaptiveScore!=null ? 'stroke-cyan-400' : 'stroke-pink-500')} strokeLinecap="round" />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all', event.adaptiveScore!=null ? 'stroke-cyan-400' : 'stroke-pink-500')} strokeLinecap="round" />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{realVibeMatch}%</div></div>
             </div>
           </div>
         </div>
-        <div className="flex justify-end gap-3 mt-6">
-          <Button
-            variant={interested ? undefined : 'outline'}
-            className={`rounded-full px-6 ${interested ? 'bg-pink-600 border-pink-600 hover:opacity-90' : ''}`}
-            disabled={savingInterest === String(event.id)}
-            onClick={() => toggleInterest(event)}
-          >{savingInterest === String(event.id) ? 'Saving…' : (interested ? 'Interested ✓' : 'Interested')}</Button>
-          <Button className="rounded-full px-6" onClick={(e)=>{ e.stopPropagation(); ticketUrl && window.open(ticketUrl,'_blank'); }}>Tickets</Button>
+        <div className="mt-4 flex gap-2">
+          <Button size="sm" variant={interested? undefined:'outline'} disabled={savingInterest===String(event.id)} onClick={(e)=>{ e.stopPropagation(); toggleInterest(event); }} className={cn('rounded-full px-5', interested && 'bg-pink-600 border-pink-600')}>{savingInterest===String(event.id)?'Saving…': (interested? 'Interested ✓':'Interested')}</Button>
+          {ticketUrl && <Button size="sm" className="rounded-full px-5" onClick={(e)=>{ e.stopPropagation(); window.open(ticketUrl,'_blank'); }}>Tickets</Button>}
         </div>
+        {open && event.adaptiveMeta && (
+          <div className="mt-5 border-t border-white/10 pt-4 space-y-3 text-sm">
+            <div className="font-medium flex items-center justify-between"><span>Score Breakdown</span><span className="text-xs opacity-60 truncate max-w-[200px]">{event.adaptiveMeta.explanation}</span></div>
+            <div className="grid gap-2">
+              {Object.entries(event.adaptiveMeta.components).map(([k,v])=>{ const w= event.adaptiveMeta.adaptiveWeights?.[k] ?? 0; const pct=Math.round((v.overall||0)*100); return <div key={k} className="flex items-center justify-between bg-white/5 rounded px-2 py-1">
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase tracking-wide opacity-70">{k.replace(/_/g,' ')}</span>
+                  <span className="text-[10px] opacity-60">conf {(v.confidence||0).toFixed(2)} • w {(w).toFixed(2)}</span>
+                </div>
+                <div className="text-sm font-semibold">{pct}</div>
+              </div>; })}
+            </div>
+            {event.adaptiveMeta.penaltiesApplied?.total_penalty>0 && <div className="text-[10px] opacity-70">Penalties: {Math.round(event.adaptiveMeta.penaltiesApplied.total_penalty*100)}%</div>}
+            {event.adaptiveMeta.niche?.is_niche && <div className="text-[10px] opacity-70">Niche boost factor {(event.adaptiveMeta.niche.nicheFactor||0).toFixed(2)}</div>}
+          </div>
+        )}
       </CardContent>
     </Card>;
   };
   const toggleSection = (section) => setExpandedSections(p => ({ ...p, [section]: !p[section] }));
   if (status !== 'authenticated') return null;
-  const rootBg = theme === 'white' ? 'bg-[#EFEFF2] text-[#111]' : 'bg-[#0B0B12] text-white';
-  return <div className={cn('min-h-screen transition-colors', rootBg)}>
-    <div className={cn('border-b sticky top-0 z-20 border-[rgba(255,255,255,0.12)]', theme==='white' ? 'bg-[#EFEFF2]/90' : 'bg-[#0B0B12]/80', 'backdrop-blur')}> 
+  const rootBg = theme === 'white' ? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]' : 'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]';
+  return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)}>
+  <div className={cn('border-b sticky top-0 z-20 border-[var(--glass-border)]', theme==='white' ? 'bg-[var(--app-page-bg)]/90' : 'bg-[var(--tiko-page-bg)]/80', 'backdrop-blur')}> 
       <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3"><HoloMiniLogo />
           <h1 className="text-xl font-black tracking-tight select-none" style={{ background: 'linear-gradient(135deg, #00CFFF 0%, #8B5CF6 55%, #FF00CC 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>TIKO</h1>
           <p className="ml-2 text-sm font-semibold tracking-wide" style={{ color: '#00FFFF' }}>Sync Your Sound. Unlock Your Vibe.</p>
         </div>
-        <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border"><MapPin size={14} className="text-[#00FFFF]" /><span className="font-medium">{currentLocation}</span></div>
+  <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)]"><MapPin size={14} className="text-[var(--tiko-interactive)]" /><span className="font-medium">{currentLocation}</span></div>
       </div>
     </div>
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
@@ -324,9 +367,9 @@ export default function Dashboard() {
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           {loadingEvents && !eventsError && <div className="grid gap-4">{Array.from({length:3}).map((_,i)=><Card key={i}><CardContent className="animate-pulse space-y-4"><div className="h-4 bg-white/10 rounded w-1/3" /><div className="h-3 bg-white/10 rounded w-1/2" /><div className="flex gap-2">{Array.from({length:2}).map((_,j)=><div key={j} className="h-6 bg-white/10 w-16 rounded" />)}</div><div className="h-8 bg-white/10 rounded w-24" /></CardContent></Card>)}</div>}
           {!loadingEvents && filteredEvents.length===0 && !eventsError && <div className="text-sm opacity-70 pl-1">No events matched. Try broadening your search.</div>}
-          {tomorrow.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('must-see')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Must See</h3><div className="opacity-60">{expandedSections['must-see'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['must-see'] && <div className="space-y-6">{tomorrow.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
-          {thisWeekend.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('tonight')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Tonight / This Week</h3><div className="opacity-60">{expandedSections['tonight'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['tonight'] && <div className="space-y-6">{thisWeekend.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
-          {later.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('coming-soon')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Coming Soon</h3><div className="opacity-60">{expandedSections['coming-soon'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['coming-soon'] && <div className="space-y-6">{later.map(e => <EventCard key={e.id} event={e} />)}</div>}</div>}
+          {mustSeePool.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('must')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Must See</h3><div className="opacity-60">{expandedSections['must'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['must'] && <div className="space-y-6">{sliceGroup('must', mustSeePool).map(e => <EventCard key={e.id} event={e} />)}{groupVisible.must < mustSeePool.length && <Button variant="outline" className="rounded-full px-4" onClick={()=>incGroup('must', mustSeePool.length)}>Show more ({mustSeePool.length - groupVisible.must})</Button>}</div>}</div>}
+          {weekendPool.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('weekend')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">This Weekend</h3><div className="opacity-60">{expandedSections['weekend'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['weekend'] && <div className="space-y-6">{sliceGroup('weekend', weekendPool).map(e => <EventCard key={e.id} event={e} />)}{groupVisible.weekend < weekendPool.length && <Button variant="outline" className="rounded-full px-4" onClick={()=>incGroup('weekend', weekendPool.length)}>Show more ({weekendPool.length - groupVisible.weekend})</Button>}</div>}</div>}
+          {upcomingPool.length>0 && <div className="space-y-4"><div className="rounded-2xl p-4 cursor-pointer" onClick={()=>toggleSection('upcoming')} style={{ background: 'linear-gradient(90deg, rgba(59,130,246,0.08), rgba(6,182,212,0.08))' }}><div className="flex items-center justify-between"><h3 className="text-xl font-bold">Upcoming</h3><div className="opacity-60">{expandedSections['upcoming'] ? <CaretDown size={20} /> : <CaretRight size={20} />}</div></div></div>{expandedSections['upcoming'] && <div className="space-y-6">{sliceGroup('upcoming', upcomingPool).map(e => <EventCard key={e.id} event={e} />)}{groupVisible.upcoming < upcomingPool.length && <Button variant="outline" className="rounded-full px-4" onClick={()=>incGroup('upcoming', upcomingPool.length)}>Show more ({upcomingPool.length - groupVisible.upcoming})</Button>}</div>}</div>}
           {/* Fallback: show a flat list if no grouped sections produced cards */}
           {!loadingEvents && !eventsError && tomorrow.length===0 && thisWeekend.length===0 && later.length===0 && filteredEvents.length>0 && (
             <div className="space-y-6 pt-2">
@@ -350,7 +393,7 @@ export default function Dashboard() {
         </TabsContent>
       </Tabs>
     </div>
-    {breakdownEvent && <AdaptiveBreakdownSheet event={breakdownEvent} onClose={()=> setBreakdownEvent(null)} />}
+    {/* Inline breakdown in-card replaces legacy mobile sheet */}
   </div>;
 }
 
@@ -367,7 +410,14 @@ function MusicTastePanel(){
   const asArray = (val) => { if (Array.isArray(val)) return val; if (val && typeof val==='object') return Object.values(val); return []; };
   const topGenres = asArray(taste?.topGenres || taste?.genres).slice(0,12);
   const topArtists = asArray(taste?.topArtists || taste?.artists).slice(0,10);
-  const characteristics = asArray(taste?.soundCharacteristics || taste?.characteristics).slice(0,8);
+  // NORMALIZE soundCharacteristics so we never render plain object (fix React error #31)
+  let characteristics = [];
+  if (taste?.soundCharacteristics && typeof taste.soundCharacteristics === 'object' && !Array.isArray(taste.soundCharacteristics)) {
+    characteristics = Object.entries(taste.soundCharacteristics).map(([k,v])=> ({ name: k, value: (v && typeof v==='object') ? (v.value ?? v.score ?? null) : v }));
+  } else {
+    characteristics = asArray(taste?.characteristics).map(c => ({ name: c?.name||c?.metric||'metric', value: c?.value ?? c?.score ?? null }));
+  }
+  characteristics = characteristics.filter(c => c.name).slice(0,8);
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{ color: '#00FFFF' }}>Your Music Taste & Preferences</h2>
     {loading && <div className="grid gap-3">{Array.from({length:3}).map((_,i)=><Card key={i}><CardContent className="animate-pulse space-y-3"><div className="h-4 bg-white/10 rounded w-24" /><div className="h-3 bg-white/10 rounded w-3/4" /><div className="h-4 bg-white/10 rounded w-1/2" /></CardContent></Card>)}</div>}
@@ -387,7 +437,7 @@ function MusicTastePanel(){
         <h3 className="font-semibold mb-2">Characteristics</h3>
         {characteristics.length===0 && <div className="text-xs opacity-70">No characteristic metrics.</div>}
         <div className="grid grid-cols-2 gap-2 text-sm">
-          {characteristics.map(c=>{ const name=c?.name||c?.metric||c; const rawVal=c?.value ?? c?.score; const pct=(typeof rawVal==='number' && rawVal<=1)? Math.round(rawVal*100): (typeof rawVal==='number'? rawVal: null); return <div key={name} className="flex justify-between bg-black/10 dark:bg-white/5 rounded-md px-2 py-1"><span>{name}</span><span className="font-semibold">{pct!=null? pct+'%':''}</span></div>; })}
+          {characteristics.map(c=>{ const rawVal=c.value; const pct=(typeof rawVal==='number' && rawVal<=1)? Math.round(rawVal*100): (typeof rawVal==='number'? Math.round(rawVal): null); return <div key={c.name} className="flex justify-between bg-black/10 dark:bg-white/5 rounded-md px-2 py-1"><span>{c.name}</span><span className="font-semibold">{pct!=null? pct+'%':''}</span></div>; })}
         </div>
       </CardContent></Card>
     </>}
@@ -414,7 +464,9 @@ function ProfilePanel({ theme }) {
         {themes.map(t => <Button key={t} onClick={()=>apply(t)} variant={t===theme?undefined:'outline'} className="rounded-full px-4 py-1 text-xs">{t}</Button>)}
       </div>
       {updating && <div className="text-xs mt-2 opacity-70">Applying…</div>}
-    </CardContent></Card>
+  </CardContent></Card>
+  {/* Manual Adjustments (mounted here for visibility) */}
+  <ManualAdjustmentsPanel />
   </div>;
 }
 
@@ -488,6 +540,54 @@ function DataProvenancePanel(){
     </div>}
     <div className="text-[10px] opacity-50">Counts power adaptive weighting confidence & transparency metrics.</div>
   </CardContent></Card>;
+}
+
+// Manual adjustments control surface (sliders + lists) for boosted/disliked genres & artists.
+function ManualAdjustmentsPanel(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
+  const [data,setData]=useState(null); const [saving,setSaving]=useState(false);
+  const [dirty,setDirty]=useState(false); const [preview,setPreview]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); if(r.ok){ const j=await r.json(); if(!dead){ setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); } } else if(!dead){ setError('Failed to load'); } } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const updateBucket=(bucket,key,val)=>{ setData(d=>{ const next={...(d||{})}; next[bucket]={...(next[bucket]||{})}; if(val===null){ delete next[bucket][key]; if(Object.keys(next[bucket]).length===0) delete next[bucket]; } else { next[bucket][key]=val; } return next;}); setDirty(true); };
+  const save= async()=>{ try{ setSaving(true); const body={}; for(const b of ['boosted_genres','disliked_genres','boosted_artists','disliked_artists']) if(data?.[b]) body[b]=data[b]; const arrBuckets=['blocked_artists','excluded_genres']; for(const a of arrBuckets) if(Array.isArray(data?.[a])) body[a]=data[a]; const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); setDirty(false);} else { setError('Save failed'); } } finally { setSaving(false);} };
+  const bucketsConfig=[
+    { key:'boosted_genres', label:'Boosted Genres', accent:'#00FFA8' },
+    { key:'disliked_genres', label:'Disliked Genres', accent:'#FF4D67' },
+    { key:'boosted_artists', label:'Boosted Artists', accent:'#00B2FF' },
+    { key:'disliked_artists', label:'Disliked Artists', accent:'#FF9F40' }
+  ];
+  const renderBucket=(cfg)=>{ const entries=Object.entries(data?.[cfg.key]||{}); return <div key={cfg.key} className="space-y-2">
+    <div className="flex items-center justify-between"><h4 className="font-semibold text-sm" style={{color:cfg.accent}}>{cfg.label}</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=>{ setData(d=>{ const n={...(d||{})}; delete n[cfg.key]; return n;}); setDirty(true); }}>clear</button></div>
+    {entries.length===0 && <div className="text-[10px] opacity-50">None</div>}
+    <div className="space-y-1">
+      {entries.map(([k,v])=> <div key={k} className="flex items-center gap-2 text-xs">
+        <span className="w-28 truncate" title={k}>{k}</span>
+        <input type="range" min={0} max={1} step={0.05} value={v} onChange={e=> updateBucket(cfg.key,k,Number(e.target.value))} className="flex-1" />
+        <span className="w-8 text-right tabular-nums">{Math.round(v*100)}</span>
+        <button onClick={()=> updateBucket(cfg.key,k,null)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">✕</button>
+      </div>)}
+    </div>
+    <AddEntryForm bucket={cfg.key} onAdd={(name)=> updateBucket(cfg.key,name,1)} placeholder={cfg.label.includes('Genres')?'Add genre':'Add artist'} />
+  </div>; };
+  return <Card><CardContent className="space-y-3">
+    <div className="flex items-center gap-2"><h3 className="font-semibold">Manual Adjustments</h3>{dirty && <span className="text-[10px] px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300">unsaved</span>}</div>
+    {loading && <div className="text-xs opacity-60">Loadingbb</div>}
+    {error && <div className="text-xs text-red-400">{error}</div>}
+    {!loading && !error && <div className="grid md:grid-cols-2 gap-4">{bucketsConfig.map(renderBucket)}</div>}
+    <div className="flex items-center justify-end gap-2">
+      <button disabled={!dirty||saving} onClick={save} className="text-xs px-3 py-1 rounded-full font-semibold" style={{background: dirty? 'linear-gradient(90deg,#00CFFF,#FF00CC)':'#444', opacity: saving?0.6:1}}>{saving? 'Saving…':'Save Changes'}</button>
+    </div>
+    {preview && <div className="text-[10px] opacity-70 bg-white/5 rounded p-2 font-mono overflow-x-auto max-h-40">{JSON.stringify(preview,null,2)}</div>}
+    <div className="text-[10px] opacity-50 leading-relaxed">Adjust weights to nudge the adaptive engine. Changes take effect on next recommendations fetch. Zero weight or removal clears the influence. Preview reflects persisted state.</div>
+  </CardContent></Card>;
+}
+
+function AddEntryForm({ bucket, onAdd, placeholder }){
+  const [val,setVal]=useState('');
+  return <form onSubmit={e=>{ e.preventDefault(); const key=val.trim().toLowerCase(); if(key){ onAdd(key); setVal(''); } }} className="flex items-center gap-2 mt-1">
+    <input value={val} onChange={e=> setVal(e.target.value)} placeholder={placeholder} className="flex-1 bg-black/20 dark:bg-white/10 rounded px-2 py-1 text-xs outline-none" />
+    <button type="submit" className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20">Add</button>
+  </form>;
 }
 
 // Mobile-first bottom sheet for adaptive breakdown

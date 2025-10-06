@@ -35,7 +35,7 @@ export default async function handler(req,res){
     if (req.method === 'GET'){
       const doc = await coll.findOne({ userKey });
       const manual = doc?.manual_adjustments || {};
-      return res.status(200).json({ ok:true, manual_adjustments: manual, updatedAt: doc?.updatedAt, counts: summaryCounts(manual) });
+  return res.status(200).json({ ok:true, manual_adjustments: manual, updatedAt: doc?.updatedAt, counts: summaryCounts(manual), effectPreview: buildEffectPreview(manual) });
     }
     if (req.method === 'PATCH'){
       const body = req.body || {};
@@ -66,7 +66,7 @@ export default async function handler(req,res){
       }
       const payload = { userKey, manual_adjustments: next, updatedAt: new Date() };
       await coll.updateOne({ userKey }, { $set: payload }, { upsert:true });
-      return res.status(200).json({ ok:true, manual_adjustments: next, counts: summaryCounts(next) });
+  return res.status(200).json({ ok:true, manual_adjustments: next, counts: summaryCounts(next), effectPreview: buildEffectPreview(next) });
     }
     return res.status(405).json({ error:'Method not allowed'});
   } catch(e){
@@ -85,4 +85,14 @@ function summaryCounts(manual){
     blocked_artists: Array.isArray(manual?.blocked_artists)? manual.blocked_artists.length:0,
     excluded_genres: Array.isArray(manual?.excluded_genres)? manual.excluded_genres.length:0
   };
+}
+
+function buildEffectPreview(manual){
+  // Simple heuristic preview: aggregate net boost vs penalties and exclusion flags for quick UI messaging.
+  if (!manual) return { netBoost:0, potentialPenalty:0, exclusions:0 };
+  const sumVals = (obj)=> Object.values(obj||{}).reduce((a,b)=> a + (Number(b)||0),0);
+  const boosts = sumVals(manual.boosted_genres) + sumVals(manual.boosted_artists);
+  const dislikes = sumVals(manual.disliked_genres) + sumVals(manual.disliked_artists);
+  const exclusions = (manual.blocked_artists?.length||0) + (manual.excluded_genres?.length||0);
+  return { netBoost: +(boosts.toFixed(2)), potentialPenalty: +(dislikes.toFixed(2)), exclusions };
 }

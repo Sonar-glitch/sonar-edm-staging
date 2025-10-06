@@ -37,6 +37,11 @@ export default async function handler(req, res) {
     const apiUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}${apiEndpoint}`;
     console.log(`Forwarding request to ${apiUrl}`);
     
+    // Geo/local discovery: allow lat, lon, radiusKm – they'll be logged and later influence practical constraints weighting.
+    const { lat, lon, radiusKm } = req.query;
+    if (lat && lon) {
+      console.log('Geo params received', { lat, lon, radiusKm: radiusKm || 'default' });
+    }
     // Forward all query parameters
     const queryString = new URLSearchParams(req.query).toString();
     const fullUrl = queryString ? `${apiUrl}?${queryString}` : apiUrl;
@@ -86,7 +91,8 @@ export default async function handler(req, res) {
         price: event.price || (event.priceRanges ? event.priceRanges[0]?.min : 0) || 0,
         primaryGenre: event.primaryGenre || (event.genres && event.genres.length > 0 ? event.genres[0] : 'Electronic'),
         matchScore: event.matchScore || event.match || event.correlationScore || 75,
-        url: event.url || event.ticketLink || ''
+        url: event.url || event.ticketLink || '',
+        geo: event.geo || null
       };
       
       return baseEvent;
@@ -160,6 +166,10 @@ export default async function handler(req, res) {
             location: ev.location,
             date: ev.date
         });
+        // Attach geo context meta if user requested geo filtering (placeholder logic for now)
+        if (lat && lon) {
+          scored.practical_constraints.geo_context = { request: { lat, lon, radiusKm: radiusKm || null } };
+        }
         return { ...ev, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
       });
       console.log(`API returning ${enriched.length} events with adaptive scoring`);
@@ -167,6 +177,7 @@ export default async function handler(req, res) {
         events: enriched,
         count: enriched.length,
         source: data.source || apiEndpoint,
+        localDiscovery: !!(lat && lon),
         adaptive: true
       });
     }
@@ -176,7 +187,8 @@ export default async function handler(req, res) {
       events: normalizedEvents,
       count: normalizedEvents.length,
       source: data.source || apiEndpoint,
-      adaptive: false
+      adaptive: false,
+      localDiscovery: !!(lat && lon)
     });
     
   } catch (error) {

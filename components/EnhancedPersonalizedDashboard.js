@@ -3,6 +3,7 @@
 // REMOVES: Redundant red section as requested
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { normalizeDashboardPayload } from '../utils/normalizeTaste';
 import { useSession, signOut } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import styles from '../styles/EnhancedPersonalizedDashboard.module.css';
@@ -251,7 +252,13 @@ export default function EnhancedPersonalizedDashboard({ disableInternalAuthGate 
               // 5 min TTL client-side
               if (Date.now() - cachedObj._ts < 5 * 60 * 1000 && cachedObj.payload) {
                 console.log('⚡ Using client cached dashboard payload');
-                setDashboardData(cachedObj.payload);
+                try {
+                  const norm = normalizeDashboardPayload(cachedObj.payload);
+                  setDashboardData(norm);
+                } catch (normErr) {
+                  console.warn('⚠️ Normalization (cache) failed:', normErr.message);
+                  setDashboardData(cachedObj.payload);
+                }
                 // Re-run real data detection quickly
                 const p = cachedObj.payload;
                 const isRealSpotifyData = p.dataSources?.spotify?.isReal === true;
@@ -326,7 +333,8 @@ export default function EnhancedPersonalizedDashboard({ disableInternalAuthGate 
         // Treat as demo mode but still render dashboard with stub
         setIsDemoMode(true);
       }
-      setDashboardData(tasteData);
+  const normalized = normalizeDashboardPayload(tasteData);
+  setDashboardData(normalized);
 
       // 🎯 REAL DATA DETECTION (HEURISTIC PATCH)
       // Some cached payloads lack correct isReal flags even when real Spotify data is present.
@@ -522,7 +530,7 @@ export default function EnhancedPersonalizedDashboard({ disableInternalAuthGate 
                     seasonal: { ...(prevDS.seasonal||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.4, prevDS.seasonal?.confidence||0.4) },
                     soundstat: inferred.soundCharacteristics ? { ...(prevDS.soundstat||{}), isReal: true, source: 'inferred_from_events', confidence: Math.max(0.35, prevDS.soundstat?.confidence||0.35) } : (prevDS.soundstat||{})
                   }));
-                  return next;
+                  return normalizeDashboardPayload(next);
                 });
                 // Disable global demo banner since we now have real events and inferred taste
                 setIsDemoMode(false);
