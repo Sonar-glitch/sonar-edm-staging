@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T09:46:59",
-  "unixEpoch": 1759758419,
+  "timestamp": "2025-10-06T09:49:20",
+  "unixEpoch": 1759758560,
   "branch": "deploy/staging",
-  "commit": "cfc5111a",
-  "commitMessage": "feat(adaptive): full set 1-7 mobile-first scoring + adjustments",
+  "commit": "0bef74e3",
+  "commitMessage": "fix: build-info endpoint dedupe",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
