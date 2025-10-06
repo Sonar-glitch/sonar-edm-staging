@@ -1,3 +1,19 @@
+// /pages/api/build-info.js
+// Simple endpoint to expose build-info.json produced by deploy script.
+import fs from 'fs';
+import path from 'path';
+
+export default async function handler(req,res){
+  try {
+    const p = path.join(process.cwd(),'build-info.json');
+    if(!fs.existsSync(p)) return res.status(200).json({ missing:true });
+    const raw = fs.readFileSync(p,'utf8');
+    const json = JSON.parse(raw);
+    return res.status(200).json(json);
+  } catch(e){
+    return res.status(500).json({ error:'build-info error', message:e.message });
+  }
+}
 // Serves committed build-info.json so deployment smoke can verify commit/hash.
 import fs from 'fs';
 import path from 'path';

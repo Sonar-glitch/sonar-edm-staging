@@ -103,7 +103,11 @@ export default async function handler(req, res) {
       existingProfile.profileBuiltAt && 
       (Date.now() - new Date(existingProfile.profileBuiltAt).getTime()) < (6 * 60 * 60 * 1000); // 6 hours
 
-    if (existingProfile && isProfileFresh) {
+  // Fetch manual adjustments in parallel once we know user key/email
+  const manualColl = db.collection('user_manual_adjustments');
+  const manualDocPromise = manualColl.findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
+
+  if (existingProfile && isProfileFresh) {
       console.log(`✅ Using cached Essentia profile for user: ${userId}`);
       
       // Format for frontend consumption
@@ -168,6 +172,8 @@ export default async function handler(req, res) {
         lastUpdated: existingProfile.profileBuiltAt || new Date(),
       };
 
+      const manualDoc = await manualDocPromise;
+      if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
       return res.status(200).json(formattedProfile);
     }
 
@@ -356,6 +362,8 @@ export default async function handler(req, res) {
                   lastUpdated: new Date(),
                 };
 
+                const manualDoc = await manualDocPromise;
+                if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
                 return res.status(200).json(formattedProfile);
               } else {
                 console.warn(`⚠️ Essentia analysis failed: ${essentiaProfile.error}`);
@@ -377,7 +385,9 @@ export default async function handler(req, res) {
 
     // FALLBACK: Return demo data if Essentia analysis fails
     console.log(`🔄 Using fallback profile for user: ${userId}`);
-  const fallbackProfile = { ...getFallbackTasteProfile(userId), email: normalizedEmail };
+    const manualDoc = await db.collection('user_manual_adjustments').findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
+    const fallbackProfile = { ...getFallbackTasteProfile(userId), email: normalizedEmail };
+    if (manualDoc?.manual_adjustments) fallbackProfile.manual_adjustments = manualDoc.manual_adjustments;
     return res.status(200).json(fallbackProfile);
 
   } catch (error) {

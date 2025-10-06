@@ -23,8 +23,9 @@ export default async function handler(req, res) {
     const coll = db.collection('user_taste_profiles');
     const userEmail = session.user.email.toLowerCase();
 
-    const profile = await coll.findOne({ userEmail });
-    const base = profile?.incrementalInterest || { genres: {}, artists: {}, totalAdds: 0, totalRemoves: 0 };
+  const profile = await coll.findOne({ userEmail });
+  const base = profile?.incrementalInterest || { genres: {}, artists: {}, totalAdds: 0, totalRemoves: 0 };
+  const interaction = profile?.interaction_stats || { recency_genre_counts: {}, interest_genre_counts: {} };
 
     const mutateCounts = (bucket, list, delta) => {
       for (const raw of list) {
@@ -45,13 +46,35 @@ export default async function handler(req, res) {
       base.totalRemoves += 1;
     }
 
+    // Update interaction stats maps (genre focused for now)
+    const updateGenreBuckets = (list, delta) => {
+      for (const raw of list){
+        if (!raw) continue;
+        const key = String(raw).toLowerCase();
+        interaction.recency_genre_counts[key] = (interaction.recency_genre_counts[key] || 0) + delta;
+        if (interaction.recency_genre_counts[key] <= 0) delete interaction.recency_genre_counts[key];
+        interaction.interest_genre_counts[key] = (interaction.interest_genre_counts[key] || 0) + (delta>0?1:-1);
+        if (interaction.interest_genre_counts[key] <= 0) delete interaction.interest_genre_counts[key];
+      }
+      // Trim to top 50 genres by count to prevent unbounded growth
+      for (const bucketKey of ['recency_genre_counts','interest_genre_counts']){
+        const bucket = interaction[bucketKey];
+        const entries = Object.entries(bucket).sort((a,b)=> b[1]-a[1]);
+        if (entries.length > 50){
+          const trimmed = entries.slice(0,50);
+            interaction[bucketKey] = Object.fromEntries(trimmed);
+        }
+      }
+    };
+    updateGenreBuckets(genres, action==='add'? 1 : -1);
+
     await coll.updateOne(
       { userEmail },
-      { $set: { incrementalInterest: base, lastInterestPatchAt: new Date() } },
+      { $set: { incrementalInterest: base, interaction_stats: interaction, lastInterestPatchAt: new Date() } },
       { upsert: true }
     );
 
-    return res.status(200).json({ ok: true, eventId, action, counts: { genres: Object.keys(base.genres).length, artists: Object.keys(base.artists).length } });
+    return res.status(200).json({ ok: true, eventId, action, counts: { genres: Object.keys(base.genres).length, artists: Object.keys(base.artists).length, interactionGenres: Object.keys(interaction.recency_genre_counts).length } });
   } catch (e) {
     console.error('interest-taste-patch error', e);
     return res.status(500).json({ error: 'Internal error', message: e.message });

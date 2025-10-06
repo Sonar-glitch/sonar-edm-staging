@@ -80,6 +80,10 @@ export default function Dashboard() {
   const [edmUsageError, setEdmUsageError] = useState(null);
   const [savedIds, setSavedIds] = useState(new Set());
   const [savingInterest, setSavingInterest] = useState(null); // event id currently toggling
+  // Local discovery (geo) & breakdown sheet state
+  const [localMode, setLocalMode] = useState(false);
+  const [geo, setGeo] = useState(null); // {lat,lon}
+  const [breakdownEvent, setBreakdownEvent] = useState(null);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -87,7 +91,11 @@ export default function Dashboard() {
     async function load() {
       try {
         setLoadingEvents(true); setEventsError(null);
-        const res = await fetch(`/api/events/recommendations?limit=50${adaptiveEnabled? '&adaptive=1':''}`);
+        let url = `/api/events/recommendations?limit=50${adaptiveEnabled? '&adaptive=1':''}`;
+        if (localMode && geo?.lat != null && geo?.lon != null){
+          url += `&lat=${geo.lat}&lon=${geo.lon}`;
+        }
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`events fetch ${res.status}`);
         const data = await res.json();
         const now = Date.now();
@@ -123,7 +131,7 @@ export default function Dashboard() {
     }
     load();
     return () => { cancelled = true; };
-  }, [status, adaptiveEnabled]);
+  }, [status, adaptiveEnabled, localMode, geo?.lat, geo?.lon]);
 
   // Fetch build info (footer) once authenticated
   useEffect(()=>{ if (status!=='authenticated') return; let dead=false; (async()=>{ try{ setBuildError(null); const r= await fetch('/api/build-info'); if(!r.ok) throw new Error('build-info '+r.status); const j= await r.json(); if(!dead) setBuildInfo(j);} catch(e){ if(!dead) setBuildError(e.message);} })(); return ()=>{dead=true}; },[status]);
@@ -212,7 +220,7 @@ export default function Dashboard() {
   };
 
   const EventCard = ({ event }) => {
-    const realVibeMatch = (adaptiveEnabled && event.adaptiveScore!=null) ? event.adaptiveScore : (event.matchScore || calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }));
+  const realVibeMatch = (adaptiveEnabled && event.adaptiveScore!=null) ? event.adaptiveScore : (event.matchScore || calculateVibeMatch(event, musicProfile||{ topGenres: [], soundCharacteristics: [] }));
     const platforms = (musicProfile.streamingServices||[]).filter(s=>s.connected).map(s=>({ name: s.name }));
     const isToday = event.daysAway===0;
     const ticketUrl = pickBestTicketLink(event) || '#';
@@ -221,14 +229,14 @@ export default function Dashboard() {
     const penaltyTotal = event?.adaptiveMeta?.penaltiesApplied?.total_penalty;
     const explanation = event?.adaptiveMeta?.explanation;
     const comp = event?.adaptiveMeta?.components;
-    return <Card className="rounded-2xl hover:shadow transition-all">
+  return <Card className="rounded-2xl hover:shadow transition-all" onClick={()=> setBreakdownEvent(event)}>
       <CardContent className="p-6">
         <div className="flex items-start justify-between gap-6">
           <div className="flex-1 space-y-3">
             <div className="flex items-center gap-2">
               <h3 className="text-xl font-bold">{event.artist}</h3>
               {isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}
-              {adaptiveEnabled && event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40 cursor-help" title={`Adaptive ${realVibeMatch}%\n${nicheFlag? 'Niche boost applied\n':''}${explanation||''}`}>A:{realVibeMatch}</Badge>}
+              {adaptiveEnabled && event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40" onClick={(e)=>{e.stopPropagation(); setBreakdownEvent(event);}}>A:{realVibeMatch}</Badge>}
               {adaptiveEnabled && nicheFlag && <Badge className="bg-purple-600/15 text-purple-300 border-purple-500/40" title="Niche discovery">Niche</Badge>}
             </div>
             <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div>
@@ -243,7 +251,7 @@ export default function Dashboard() {
             {adaptiveEnabled && penaltyTotal>0 && <div className="text-[10px] opacity-60">Penalties {Math.round(penaltyTotal*100)}%</div>}
           </div>
           <div className="flex flex-col items-center">
-            <div className="relative w-20 h-20">
+            <div className="relative w-20 h-20" onClick={(e)=>{ e.stopPropagation(); setBreakdownEvent(event); }}>
               <svg width="80" height="80" className="-rotate-90">
                 <circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" />
                 <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all', adaptiveEnabled && event.adaptiveScore!=null ? 'stroke-cyan-400' : 'stroke-pink-500')} strokeLinecap="round" />
@@ -259,7 +267,7 @@ export default function Dashboard() {
             disabled={savingInterest === String(event.id)}
             onClick={() => toggleInterest(event)}
           >{savingInterest === String(event.id) ? 'Saving…' : (interested ? 'Interested ✓' : 'Interested')}</Button>
-          <Button className="rounded-full px-6" onClick={()=> ticketUrl && window.open(ticketUrl,'_blank')}>Tickets</Button>
+          <Button className="rounded-full px-6" onClick={(e)=>{ e.stopPropagation(); ticketUrl && window.open(ticketUrl,'_blank'); }}>Tickets</Button>
         </div>
       </CardContent>
     </Card>;
@@ -301,6 +309,16 @@ export default function Dashboard() {
               {edmUsage && edmUsage.ok && edmUsage.enabled && edmUsage.usage && (
                 <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 border-purple-400/40" title={`EDMtrain usage – hour ${edmUsage.usage.hourly.used}/${edmUsage.usage.hourly.limit}, day ${edmUsage.usage.daily.used}/${edmUsage.usage.daily.limit}`}>EDM {edmUsage.usage.hourly.used}/{edmUsage.usage.hourly.limit}</Badge>
               )}
+              <Button variant={localMode? undefined:'outline'} className="rounded-full px-4 py-1 text-xs" onClick={()=>{
+                if (!localMode){
+                  if (navigator.geolocation){
+                    navigator.geolocation.getCurrentPosition(pos=>{
+                      setGeo({ lat: +pos.coords.latitude.toFixed(4), lon: +pos.coords.longitude.toFixed(4) });
+                      setLocalMode(true);
+                    },()=> setLocalMode(false), { enableHighAccuracy:false, timeout:5000 });
+                  } else { setLocalMode(false); }
+                } else { setLocalMode(false); }
+              }}>{localMode? 'Local On':'Local Off'}</Button>
             </div>
           </div>
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
@@ -327,10 +345,12 @@ export default function Dashboard() {
         </TabsContent>
         <TabsContent value="profile" className="space-y-4 mt-4">
           <ProfilePanel theme={theme} />
+          <DataProvenancePanel />
           <KPIAndAccountActions />
         </TabsContent>
       </Tabs>
     </div>
+    {breakdownEvent && <AdaptiveBreakdownSheet event={breakdownEvent} onClose={()=> setBreakdownEvent(null)} />}
   </div>;
 }
 
@@ -435,6 +455,71 @@ function KPIAndAccountActions(){
       </div>
       <div className="mt-2 text-[10px] opacity-60">Actions are currently inert placeholders for safe UI build-out.</div>
     </CardContent></Card>
+  </div>;
+}
+
+// Data provenance counts & manual adjustments summary
+function DataProvenancePanel(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
+  const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{
+    try {
+      setLoading(true); setError(null);
+      const [t,m] = await Promise.all([
+        fetch('/api/user/taste-profile').then(r=> r.ok? r.json(): null).catch(()=>null),
+        fetch('/api/user/manual-adjustments').then(r=> r.ok? r.json(): null).catch(()=>null)
+      ]);
+      if (dead) return; setTaste(t); setManual(m);
+    } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const genrePrefs = taste?.genrePreferences?.length || 0;
+  const interactionGenres = taste?.interaction_stats?.recency_genre_counts ? Object.keys(taste.interaction_stats.recency_genre_counts).length: 0;
+  const manualCounts = manual?.counts || {};
+  return <Card><CardContent className="space-y-2 text-xs">
+    <h3 className="font-semibold mb-1">Data Provenance</h3>
+    {loading && <div className="opacity-60">Loading…</div>}
+    {error && <div className="text-red-400">{error}</div>}
+    {!loading && !error && <div className="grid grid-cols-2 gap-2">
+      <div className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">Genres</span><span className="font-semibold text-sm">{genrePrefs}</span></div>
+      <div className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">Interaction Genres</span><span className="font-semibold text-sm">{interactionGenres}</span></div>
+      <div className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">Boosted Genres</span><span className="font-semibold text-sm">{manualCounts.boosted_genres||0}</span></div>
+      <div className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">Disliked Genres</span><span className="font-semibold text-sm">{manualCounts.disliked_genres||0}</span></div>
+      <div className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">Boosted Artists</span><span className="font-semibold text-sm">{manualCounts.boosted_artists||0}</span></div>
+      <div className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">Disliked Artists</span><span className="font-semibold text-sm">{manualCounts.disliked_artists||0}</span></div>
+    </div>}
+    <div className="text-[10px] opacity-50">Counts power adaptive weighting confidence & transparency metrics.</div>
+  </CardContent></Card>;
+}
+
+// Mobile-first bottom sheet for adaptive breakdown
+function AdaptiveBreakdownSheet({ event, onClose }){
+  const meta = event?.adaptiveMeta;
+  if (!meta) return null;
+  const components = meta.components || {};
+  const weights = meta.adaptiveWeights || {};
+  const penalties = meta.penaltiesApplied || {};
+  return <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/50 backdrop-blur-sm" onClick={onClose}>
+    <div className="bg-[#0B0B12] text-white rounded-t-2xl p-4 max-h-[80%] overflow-y-auto w-full" onClick={e=> e.stopPropagation()}>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="font-semibold text-lg">Score Breakdown</h3>
+        <button onClick={onClose} className="text-sm opacity-70 px-3 py-1 rounded-full bg-white/10">Close</button>
+      </div>
+      <div className="text-sm mb-2 font-semibold">{event.artist}</div>
+      <div className="grid grid-cols-1 gap-2 mb-4">
+        {Object.entries(components).map(([k,v])=>{
+          const pct = Math.round((v.overall||0)*100);
+          const conf = Math.round((v.confidence||0)*100);
+          const w = weights[k] != null ? (weights[k]*100).toFixed(1) : '-';
+          return <div key={k} className="flex items-center justify-between bg-white/5 rounded-md px-3 py-2 text-xs">
+            <div className="flex flex-col"><span className="capitalize font-medium">{k.replace(/_/g,' ')}</span><span className="opacity-60">weight {w}% • conf {conf}%</span></div>
+            <div className="text-base font-bold">{pct}</div>
+          </div>;
+        })}
+      </div>
+      {penalties.total_penalty>0 && <div className="mb-4 text-xs"><span className="font-semibold">Penalties:</span> −{Math.round(penalties.total_penalty*100)}% (soft adjustment)</div>}
+      {meta.niche?.is_niche && <div className="mb-4 text-xs"><span className="font-semibold text-purple-300">Niche Boost Applied</span> • factor {(meta.niche?.nicheFactor||0).toFixed(2)}</div>}
+      <div className="text-xs opacity-70">Explanation: {meta.explanation}</div>
+      <div className="mt-4 text-[10px] opacity-50">Tap outside to dismiss. This mobile sheet replaces desktop hover tooltips.</div>
+    </div>
   </div>;
 }
 // Canonicalize: optionally redirect /users/dashboard -> /dashboard for a single dashboard entrypoint
