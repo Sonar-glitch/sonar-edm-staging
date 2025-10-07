@@ -431,48 +431,78 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
 function EffectiveGenreWeights(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
   const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
+  const [showAll,setShowAll]=useState(false);
   useEffect(()=>{ let dead=false; (async()=>{ try { const [t,m]=await Promise.all([
     fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
     fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
   ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
   const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
+  // Normalize weekly deltas into a name -> delta map
   let weeklyMap = {};
-  if(Array.isArray(weekly)){ weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; }); } else if(weekly && typeof weekly==='object') { for(const [k,v] of Object.entries(weekly)) weeklyMap[k] = (v && (v.change||v.delta)) || 0; }
+  if(Array.isArray(weekly)){
+    weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; });
+  } else if(weekly && typeof weekly==='object') {
+    for(const [k,v] of Object.entries(weekly)) weeklyMap[k] = (v && (v.change||v.delta)) || 0;
+  }
+  // Base list (cap at 50 for now to avoid extreme tables)
   const baseGenres = Array.isArray(taste?.genrePreferences)
     ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
     : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base: (g.weight||g.score||g.value||0) })) : []);
-  const rows = baseGenres.slice(0,50).map(g=>{
+  const limited = baseGenres.slice(0,50);
+  const rows = limited.map(g=>{
     const manualBoost = manualAdj[g.name] || 0;
     const weeklyBoost = weeklyMap[g.name] || 0;
     const basePct = Math.round((g.base<=1? g.base*100: g.base));
     const manualPct = Math.round((manualBoost<=1? manualBoost*100: manualBoost));
     const weeklyPct = Math.round((Math.abs(weeklyBoost)<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost));
-    const finalPct = basePct + manualPct + (weeklyPct>0? weeklyPct:0); // negative weekly shown but not subtracted yet (future decay)
+    // Weekly negative deltas currently informational (not subtracting until decay shipped)
+    const finalPct = basePct + manualPct + (weeklyPct>0? weeklyPct:0);
     return { ...g, basePct, manualPct, weeklyPct, finalPct };
-  });
-  const topRows = rows.sort((a,b)=> b.finalPct - a.finalPct).slice(0,5);
+  }).sort((a,b)=> b.finalPct - a.finalPct);
+  const topRows = rows.slice(0,5);
+  // KPI style aggregates (wider scope) so user sees contribution composition health
+  const baseTotal = rows.reduce((s,r)=> s + r.basePct,0);
+  const manualTotalPos = rows.reduce((s,r)=> s + Math.max(0,r.manualPct),0);
+  const weeklyTotalPos = rows.reduce((s,r)=> s + Math.max(0,r.weeklyPct),0);
+  const weeklyTotalNeg = rows.reduce((s,r)=> s + (r.weeklyPct<0? r.weeklyPct:0),0);
+  // Distinct boosted genres count
+  const boostedCount = Object.keys(manualAdj).length;
+  const summaryLine = `Base Σ ${baseTotal}% | Manual +${manualTotalPos}% (${boostedCount} boosted) | Weekly +${weeklyTotalPos}%${weeklyTotalNeg? ' ' + weeklyTotalNeg + '%':''} | Top Final = ${topRows[0]? topRows[0].finalPct+'%': '—'}`;
+  const visibleRows = showAll? rows : topRows;
   return <div className="space-y-2">
-    <div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Effective Genre Weights (Top 5)</h3>{loading && <span className="text-[10px] opacity-50">Loading…</span>}</div>
+    <div className="flex items-center justify-between flex-wrap gap-2">
+      <h3 className="font-semibold text-sm">Effective Genre Weights {showAll? '(Full List)': '(Top 5)'}</h3>
+      <div className="flex items-center gap-2">
+        {loading && <span className="text-[10px] opacity-50">Loading…</span>}
+        {!loading && rows.length>5 && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 transition">{showAll? 'Collapse':'Show All ('+rows.length+')'}</button>}
+      </div>
+    </div>
     {error && <div className="text-[10px] text-red-400">Failed to load: {error}</div>}
-    {!loading && !error && topRows.length>0 && <div className="text-[11px] overflow-auto">
-      <table className="w-full text-left border-separate" style={{borderSpacing:'0 4px'}}>
-        <thead>
-          <tr className="text-[10px] uppercase opacity-60"><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr>
-        </thead>
-        <tbody>
-          {topRows.map(r=> <tr key={r.name} className="bg-white/5 hover:bg-white/10">
-            <td className="py-1 px-2 font-medium">{r.name}</td>
-            <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
-            <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
-            <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
-            <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
-          </tr>)}
-        </tbody>
-      </table>
-      <div className="mt-1 text-[10px] opacity-60">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay). Showing top 5 by final weight.</div>
+    {!error && !loading && rows.length>0 && <div className="space-y-1">
+      <div className="text-[10px] font-mono bg-black/20 rounded px-2 py-1 flex items-center gap-2 overflow-x-auto" title="Roll-up KPIs across the current (max 50) genre universe">{summaryLine}</div>
+      <div className="text-[11px] overflow-auto max-h-72 border border-white/10 rounded-md">
+        <table className="w-full text-left">
+          <thead className="sticky top-0 bg-black/40 backdrop-blur">
+            <tr className="text-[10px] uppercase opacity-70"><th className="py-1 px-2">#</th><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr>
+          </thead>
+          <tbody>
+            {visibleRows.map((r,i)=> <tr key={r.name} className="odd:bg-white/5 even:bg-white/[0.03] hover:bg-white/10">
+              <td className="py-1 px-2 text-[10px] opacity-60 tabular-nums">{i+1}</td>
+              <td className="py-1 px-2 font-medium whitespace-nowrap">{r.name}</td>
+              <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
+              <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
+              <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
+              <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      {!showAll && rows.length>5 && <div className="text-[10px] opacity-60">Showing top 5 of {rows.length}. Expand for full distribution.</div>}
+      {showAll && <div className="text-[10px] opacity-60">Full list capped at first 50 base genres. Sorting by Final weight desc.</div>}
+      <div className="mt-1 text-[10px] opacity-60 leading-relaxed">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay / eventual decay subtraction). Final displayed uses only positive weekly increments today. KPI roll-up provides distribution health for transparency.</div>
     </div>}
-    {!loading && !error && topRows.length===0 && <div className="text-[10px] opacity-50">No genre weighting data.</div>}
+    {!loading && !error && rows.length===0 && <div className="text-[10px] opacity-50">No genre weighting data.</div>}
   </div>;
 }
 
