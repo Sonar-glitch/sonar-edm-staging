@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import { pickBestTicketLink } from '../../utils/tickets';
@@ -62,8 +62,8 @@ export default function DashboardPage(){
   const [savingInterest,setSavingInterest]=useState(null);
 
   const [searchQuery,setSearchQuery]=useState('');
-  const [activeFilters,setActiveFilters]=useState(['all']);
-  const [expandedSections,setExpandedSections]=useState({ must:true, weekend:true, upcoming:false });
+  const [activeFilters,setActiveFilters]=useKV('dash-activeFilters',['all']);
+  const [expandedSections,setExpandedSections]=useKV('dash-expandedSections',{ must:true, weekend:true, upcoming:false });
   const [openBreakdowns,setOpenBreakdowns]=useState(new Set());
   const toggleBreakdown=(id)=> setOpenBreakdowns(prev=>{ const n=new Set(prev); n.has(id)? n.delete(id): n.add(id); return n; });
 
@@ -90,15 +90,20 @@ export default function DashboardPage(){
   // Filtering
   const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const matches=(ev.artist||'').toLowerCase().includes(q) || (ev.venue||'').toLowerCase().includes(q); if(!matches) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
 
-  // Adaptive grouping
-  const mustSeeThreshold=80; // TODO dynamic quantile
+  // Adaptive grouping with dynamic quantile threshold (85th percentile, floor 70)
+  const scoresForQuantile = filteredEvents.map(e=> e.adaptiveScore||0).sort((a,b)=> a-b);
+  let mustSeeThreshold=80;
+  if(scoresForQuantile.length>=5){
+    const idx=Math.floor(0.85*(scoresForQuantile.length-1));
+    mustSeeThreshold = Math.max(70, Math.round(scoresForQuantile[idx]));
+  }
   const sorted=[...filteredEvents].sort((a,b)=>(b.adaptiveScore||0)-(a.adaptiveScore||0));
   const must=sorted.filter(e=> (e.adaptiveScore||0)>=mustSeeThreshold);
   const rest=sorted.filter(e=> !must.includes(e));
   const now=new Date(); const dow=now.getDay(); const friOffset=(5-dow+7)%7; const friday=new Date(now.getFullYear(),now.getMonth(),now.getDate()+friOffset); const sunday=new Date(friday.getFullYear(),friday.getMonth(),friday.getDate()+2,23,59,59);
   const weekend = rest.filter(e=>{ try{ const d=new Date(e.dateISO); return d>=friday && d<=sunday; } catch { return false; } });
   const upcoming = rest.filter(e=> !weekend.includes(e));
-  const [groupVisible,setGroupVisible]=useState({ must:5, weekend:5, upcoming:5 });
+  const [groupVisible,setGroupVisible]=useKV('dash-groupVisible',{ must:5, weekend:5, upcoming:5 });
   const incGroup=(g,total)=> setGroupVisible(v=> ({...v, [g]: Math.min(total, v[g]+5)}));
   const slice=(g,arr)=> arr.slice(0, groupVisible[g]);
 
@@ -109,6 +114,12 @@ export default function DashboardPage(){
   if(status!=='authenticated') return null;
   const rootBg = theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]';
 
+  // Taste profile for overlaps & KPIs
+  const [tasteProfile,setTasteProfile]=useState(null);
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/taste-profile'); if(r.ok){ const j=await r.json(); if(!dead) setTasteProfile(j);} } catch{/*silent*/} })(); return ()=>{dead=true}; },[status]);
+  const userTopGenres = useMemo(()=>{ const raw=(tasteProfile?.topGenres||tasteProfile?.genres)||[]; return raw.map(g=> (g?.name||g)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
+  const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
+
   // ---------- Event Card ----------
   const EventCard = ({ event }) => {
     const score = event.adaptiveScore!=null? event.adaptiveScore: 0;
@@ -116,23 +127,28 @@ export default function DashboardPage(){
     const meta = event.adaptiveMeta;
     const comp = meta?.components;
     const manual = comp?.manual_adjustments?.overall;
-    const manualPct = manual!=null? Math.round(manual*100): null; // weighted overall portion
+    const manualPts = manual!=null? Math.round((manual||0)*100): null; // show as points contribution already included
     const open = openBreakdowns.has(event.id);
     const ticketUrl = pickBestTicketLink(event) || '#';
     const interested = savedIds.has(String(event.id));
-    const colorTier = score>=66? 'var(--semantic-scoreHigh,#FF00CC)': score>=33? 'var(--semantic-scoreMedium,#00CFFF)': 'var(--semantic-scoreLow,#6366f1)';
-    const componentColor=(val)=> val>=0.66? 'var(--semantic-scoreHigh,#FF00CC)': val>=0.33? 'var(--semantic-scoreMedium,#00CFFF)': 'var(--semantic-scoreLow,#6366f1)';
+    const colorTier = score>=75? '#FF1FB8': score>=50? '#00B7D9': '#5558DD';
+    const componentColor=(val)=> val>=0.66? '#FF1FB8': val>=0.33? '#00B7D9': '#5558DD';
+    // Overlap calculations
+    const eventGenres = (event.genres||[]).map(g=> g.toString().toLowerCase());
+    const genreOverlap = (userTopGenres.length && eventGenres.length)? Math.round((eventGenres.filter(g=> userTopGenres.includes(g)).length / eventGenres.length)*100): null;
+    const eventArtists = (event.artists||[]).map(a=> a.toString().toLowerCase());
+    const artistOverlap = (userTopArtists.length && eventArtists.length)? Math.round((eventArtists.filter(a=> userTopArtists.includes(a)).length / eventArtists.length)*100): null;
     return <Card className="rounded-2xl hover:shadow transition-all">
       <CardContent className="p-6">
         <div className="flex items-start justify-between gap-6">
           <div className="flex-1 space-y-3">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xl font-bold">{event.artist}</h3>
-              {score!=null && <Badge className="bg-cyan-600/15 text-cyan-300 border-cyan-500/40 cursor-pointer" title="Adaptive score" onClick={()=> toggleBreakdown(event.id)}>{score}%</Badge>}
-              {manualPct!=null && manualPct!==0 && <Badge className="bg-pink-600/15 text-pink-300 border-pink-500/40" title="Manual adjustments contribution">+Manual {manualPct}%</Badge>}
-              {provider && <Badge className="bg-white/5 border-0 text-[var(--semantic-textSecondary,#b3b3b3)]" title={`Source: ${provider}`}>{provider}</Badge>}
+              {score!=null && <Badge className="bg-[#10353f] text-cyan-200 border-cyan-500/30 cursor-pointer" title="Adaptive score (click for breakdown)" onClick={()=> toggleBreakdown(event.id)}>{score}%</Badge>}
+              {manualPts!=null && manualPts!==0 && <Badge className="bg-[#3f1035] text-pink-200 border-pink-500/30" title="Manual adjustments net contribution already included in score">+{manualPts} pts</Badge>}
+              {(genreOverlap!=null || artistOverlap!=null) && <Badge className="bg-[#1d2438] text-indigo-200 border-indigo-400/30" title="Taste overlap">Genres {genreOverlap??0}% • Artists {artistOverlap??0}%</Badge>}
             </div>
-            <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div>
+            <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}{provider && <span className="opacity-60"> • {provider}</span>}</div>
             <div className="flex items-center gap-2 flex-wrap">{(event.genres||[]).slice(0,2).map(g=> <Badge key={g} className="bg-orange-100 text-orange-700 border-0">{g}</Badge>)}</div>
             <div className="text-lg font-bold text-blue-600">{event.price==='TBA'? 'Free': event.price}</div>
             {comp && <div className="grid grid-cols-5 gap-1 pt-1">
@@ -145,7 +161,7 @@ export default function DashboardPage(){
           <div className="flex flex-col items-center">
             <div className="relative w-20 h-20 cursor-pointer" onClick={()=> toggleBreakdown(event.id)}>
               <svg width="80" height="80" className="-rotate-90">
-                <circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" />
+                <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.08)" strokeWidth="6" fill="transparent" />
                 <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={colorTier} className="transition-all" strokeLinecap="round" />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{score}%</div></div>
@@ -174,14 +190,24 @@ export default function DashboardPage(){
           <SearchBar query={searchQuery} setQuery={setSearchQuery} />
           <QuickAddCTA />
           <FilterBar activeFilters={activeFilters} toggleFilter={toggleFilter} savedCount={savedIds.size} />
-          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo} />
+          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo} mustSeeThreshold={mustSeeThreshold} />
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
           {(!loadingEvents && !eventsError && filteredEvents.length===0) && <div className="text-sm opacity-70 pl-1">No events matched.</div>}
           <BuildFooter buildInfo={buildInfo} buildError={buildError} />
         </TabsContent>
         <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel /></TabsContent>
-        <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} /><DataProvenancePanel /><KPIAndAccountActions /></TabsContent>
+        <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} /><DataProvenancePanel /><KPIAndAccountActions kpiData={useMemo(()=>{
+          const total=events.length;
+            const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{});
+            const distinctProviders = Object.keys(providerCounts).length;
+            const uniqueIds = new Set(events.map(e=> e.id)).size;
+            const duplicates = total - uniqueIds;
+            const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp;
+            let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); }
+            const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null);
+            return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion};
+        },[events,tasteProfile,buildInfo])} /></TabsContent>
       </Tabs>
     </div>
   </div>;
@@ -235,12 +261,13 @@ function FilterBar({ activeFilters, toggleFilter, savedCount }){
   const filters=['favourites','edm-only'];
   return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `interested${savedCount? ' ('+savedCount+')':''}`: f.replace('-', ' '); return <Button key={f} variant={activeFilters.includes(f)? undefined:'outline'} onClick={()=> toggleFilter(f)} className="rounded-full px-4 capitalize">{label}</Button>; })}</div>;
 }
-function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo }){
+function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo, mustSeeThreshold }){
   return <div className="flex items-center justify-between">
     <h2 className="text-2xl font-bold">Events Matching Your Vibe</h2>
     <div className="flex items-center gap-2">
       {adaptiveEnabled && <Badge className="bg-cyan-100 text-cyan-700 dark:bg-cyan-600/20 dark:text-cyan-300 border-cyan-400/40" title="Adaptive scoring active">Adaptive</Badge>}
       <Badge className="bg-green-100 text-green-700 border-0">{loading? 'Loading':'Real Data'}</Badge>
+      {mustSeeThreshold!=null && <Badge className="bg-white/5 border-0 text-[var(--semantic-textSecondary,#b3b3b3)]" title="Dynamic 85th percentile threshold (min 70)">Must≥{mustSeeThreshold}</Badge>}
       {edmUsage && edmUsage.ok && edmUsage.enabled && edmUsage.usage && <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 border-purple-400/40" title={`EDMtrain usage hour ${edmUsage.usage.hourly.used}/${edmUsage.usage.hourly.limit}`}>EDM {edmUsage.usage.hourly.used}/{edmUsage.usage.hourly.limit}</Badge>}
       <Button variant={localMode? undefined:'outline'} className="rounded-full px-4 py-1 text-xs" onClick={()=>{ if(!localMode){ if(navigator.geolocation){ navigator.geolocation.getCurrentPosition(pos=>{ setGeo({lat:+pos.coords.latitude.toFixed(4), lon:+pos.coords.longitude.toFixed(4)}); setLocalMode(true); },()=> setLocalMode(false),{timeout:5000}); } else setLocalMode(false);} else setLocalMode(false); }}>{localMode? 'Local On':'Local Off'}</Button>
     </div>
@@ -286,10 +313,15 @@ function ProfilePanel({ theme }){
   </div>;
 }
 
-function KPIAndAccountActions(){
+function KPIAndAccountActions({ kpiData }){
   return <div className="space-y-4">
     <Card><CardContent><h3 className="font-semibold mb-2">Account Connections</h3><div className="flex flex-wrap gap-2 text-xs">{['Spotify','Apple Music','SoundCloud'].map(s=> <Badge key={s} className="bg-[rgba(0,255,255,0.08)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{s}: <span className="opacity-70 ml-1">Not connected</span></Badge>)}</div><div className="mt-3 flex flex-wrap gap-2"><Button className="rounded-full px-4 py-1 text-xs">Connect Spotify</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Connect SoundCloud</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Connect Apple Music</Button></div></CardContent></Card>
-    <Card><CardContent><h3 className="font-semibold mb-2">KPIs & Indicators</h3><ul className="text-xs space-y-1 opacity-80 list-disc ml-5"><li>Source coverage: <span className="font-semibold">—</span></li><li>Personalization freshness: <span className="font-semibold">—</span></li><li>Event dedupe quality: <span className="font-semibold">—</span></li><li>Scoring model version: <span className="font-semibold">—</span></li></ul><div className="mt-2 text-[10px] opacity-60">(Placeholders)</div></CardContent></Card>
+    <Card><CardContent><h3 className="font-semibold mb-2">KPIs & Indicators</h3><ul className="text-xs space-y-1 opacity-80 list-disc ml-5">
+      <li>Source coverage: <span className="font-semibold">{kpiData?.sourceCoverage? `${kpiData.sourceCoverage.distinct} providers / ${kpiData.sourceCoverage.total} events`:'—'}</span></li>
+      <li>Personalization freshness: <span className="font-semibold">{kpiData?.personalizationFreshnessHours!=null? `${kpiData.personalizationFreshnessHours}h`:'—'}</span></li>
+      <li>Event dedupe quality: <span className="font-semibold">{kpiData?.dedupeQuality? `${kpiData.dedupeQuality.unique}/${kpiData.dedupeQuality.total} unique (${kpiData.dedupeQuality.duplicates} dup)`:'—'}</span></li>
+      <li>Scoring model version: <span className="font-semibold">{kpiData?.modelVersion||'—'}</span></li>
+    </ul><div className="mt-2 text-[10px] opacity-60">Dynamic metrics derived client-side.</div></CardContent></Card>
     <Card><CardContent><h3 className="font-semibold mb-2">Account Actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Manage Settings</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Sign Out</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">End Session</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Delete Account</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Admin Controls</Button></div><div className="mt-2 text-[10px] opacity-60">(Inactive placeholders)</div></CardContent></Card>
   </div>;
 }
