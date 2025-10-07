@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T21:58:55",
-  "unixEpoch": 1759802335,
+  "timestamp": "2025-10-06T23:21:56",
+  "unixEpoch": 1759807317,
   "branch": "deploy/staging",
-  "commit": "0ebb0d15",
-  "commitMessage": "fix(eventcard): revert header corruption & restore working components",
+  "commit": "b17f2a3f",
+  "commitMessage": "feat: consolidated ui + freshness dedupe + non-music suppression",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
