@@ -17,11 +17,17 @@ const Badge = ({ className = '', children }) => (
   <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md border border-gray-200 dark:border-[rgba(255,255,255,0.12)]', className)}>{children}</span>
 );
 const Button = ({ className = '', variant, children, ...props }) => (
-  <button className={cn('inline-flex items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors', variant === 'outline' ? 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)] text-inherit' : 'bg-[#111827] text-white border-[#111827] hover:opacity-90', className)} {...props}>{children}</button>
-);
-const Input = ({ className = '', ...props }) => (
-  <input className={cn('border rounded-md px-3 py-2 w-full border-gray-300 dark:border-[rgba(255,255,255,0.16)] bg-white dark:bg-[#131322] text-inherit', className)} {...props} />
-);
+    // Manual influence delta: display relative contribution of manual component to weighted sum
+    let manualDeltaPct = null;
+    if (comp && event?.adaptiveMeta?.adaptiveWeights) {
+      const w = event.adaptiveMeta.adaptiveWeights;
+      let denom = 0;
+      Object.entries(w).forEach(([k,val])=>{ const c=comp[k]; if (val>0 && c?.overall!=null) denom += c.overall * val; });
+      if (denom>0 && comp.manual_adjustments?.overall!=null && w.manual_adjustments) {
+        manualDeltaPct = Math.round( (comp.manual_adjustments.overall * w.manual_adjustments / denom) * 100 );
+        if (manualDeltaPct===0) manualDeltaPct = null; // suppress zero
+      }
+    }
 
 const TabsContext = React.createContext(null);
 function Tabs({ defaultValue, children }) { const [value, setValue] = useState(defaultValue); return <TabsContext.Provider value={{ value, setValue }}>{children}</TabsContext.Provider>; }
@@ -30,6 +36,7 @@ function TabsTrigger({ value, className = '', children, ...props }) { const ctx 
 function TabsContent({ value, children, className='' }) { const ctx = useContext(TabsContext); if (ctx?.value !== value) return null; return <div className={className}>{children}</div>; }
 
 const HoloMiniLogo = ({ size = 24, className = '' }) => (
+    const genreMatchPct = comp?.music_similarity?.genreScore!=null ? Math.round(comp.music_similarity.genreScore*100) : null;
   <div className={cn('rounded-xl shadow-md flex items-center justify-center select-none', className)} style={{ width: size, height: size, background: 'radial-gradient(100% 100% at 30% 30%, rgba(0,255,255,0.95) 0%, rgba(139,92,246,0.8) 55%, rgba(255,0,204,0.85) 100%)', boxShadow: '0 6px 22px rgba(0,0,0,0.35), inset 0 0 18px rgba(0,255,255,0.25)' }} aria-hidden>
     <span style={{ fontSize: size * 0.5, color: '#0B0B12', fontWeight: 800, lineHeight: 1 }}>♪</span>
   </div>
@@ -38,33 +45,33 @@ const HoloMiniLogo = ({ size = 24, className = '' }) => (
 function useKV(key, initialValue) {
   const [val, setVal] = useState(() => {
     if (typeof window === 'undefined') return initialValue;
-    try { const raw = window.localStorage.getItem(key); return raw != null ? JSON.parse(raw) : initialValue; } catch { return initialValue; }
   });
-  useEffect(() => { if (typeof window === 'undefined') return; try { window.localStorage.setItem(key, JSON.stringify(val)); } catch {} }, [key, val]);
-  return [val, setVal];
+              {manualDeltaPct!=null && <Badge className="bg-pink-600/15 text-pink-300 border-pink-500/40" title="Manual adjustments contribution">Manual +{manualDeltaPct}%</Badge>}
 }
-
+            <div className="opacity-75 text-sm font-medium flex items-center gap-2">
+              <span>{event.date}</span>
+              <span>•</span>
+              <span>{event.time}</span>
+              <span>•</span>
+              <span className="truncate" title={event.venue}>{event.venue}</span>
+            </div>
 const makeIcon = (label) => ({ size = 16, className = '' }) => <span aria-label={label} className={cn('inline-block align-middle', className)} style={{ width: size, height: size, background: 'currentColor', borderRadius: 3 }} />;
-const Music = makeIcon('Music');
+              {(event.genres||[]).slice(0,2).map(genre => <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}{genreMatchPct!=null && <span className="ml-1 text-[10px] font-semibold text-black/70">{genreMatchPct}%</span>}</Badge>)}
 const Users = makeIcon('Users');
 const Headphones = makeIcon('Headphones');
 const MapPin = makeIcon('MapPin');
-const CaretDown = makeIcon('CaretDown');
-const CaretRight = makeIcon('CaretRight');
-
-export default function Dashboard() {
-  const { data: session, status } = useSession();
-  const router = useRouter();
+            {/* Component mini-grid removed from default view per feedback; now only in expanded breakdown */}
   useEffect(()=>{ if (status==='unauthenticated') router.replace('/login'); }, [status, router]);
 
   // Theme integration
   const { theme } = useTheme();
 
   const [currentLocation] = useKV('user-location', 'Toronto, ON');
-  // Normalized filters aligning with agreed feature matrix (favourites, my-submissions, national, international, edm-only)
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all')} stroke={realVibeMatch>=66? 'rgba(255,0,204,0.85)': realVibeMatch>=33? 'rgba(0,207,255,0.75)':'rgba(139,92,246,0.65)'} strokeLinecap="round" filter="url(#glow)" />
   const [activeFilters, setActiveFilters] = useState(['all']);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedSections, setExpandedSections] = useState({ 'must-see': true, tonight: true, 'coming-soon': false });
+            {provider && <Badge className="bg-[rgba(255,255,255,0.06)] text-[var(--semantic-textSecondary,#b3b3b3)] border-0" title={`Source: ${providerLabel}`}>{providerLabel}</Badge>}
   const [musicProfile] = useKV('music-profile', { topGenres: [], soundCharacteristics: [], streamingServices: [] });
   const [userPreferences] = useKV('user-preferences', { venueTypes: [] });
 
@@ -80,7 +87,10 @@ export default function Dashboard() {
   const [edmUsageError, setEdmUsageError] = useState(null);
   const [savedIds, setSavedIds] = useState(new Set());
   const [savingInterest, setSavingInterest] = useState(null); // event id currently toggling
-  // Local discovery (geo)
+                <div className="flex items-center gap-2">
+                  <div className="h-2 w-20 bg-black/30 rounded overflow-hidden"><div style={{width:`${pct}%`, background:col}} className="h-full" /></div>
+                  <div className="text-sm font-semibold" style={{color:col}}>{pct}</div>
+                </div>
   const [localMode, setLocalMode] = useState(false);
   const [geo, setGeo] = useState(null); // {lat,lon}
   // Inline breakdown state (set of event ids expanded)
