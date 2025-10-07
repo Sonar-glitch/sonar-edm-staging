@@ -81,69 +81,43 @@ export default async function handler(req, res) {
     
     // Normalize event structure for frontend compatibility
     const normalizedEvents = events.map(event => {
-      // Extract basic event details
-      const baseEvent = {
-        id: event.id || `event-${Math.random().toString(36).substr(2, 9)}`,
+      const genres = Array.isArray(event.genres) ? event.genres.filter(Boolean) : [];
+      const artists = Array.isArray(event.artists) ? event.artists.filter(Boolean) : (Array.isArray(event.performers) ? event.performers.map(p=>p.name||p).filter(Boolean) : []);
+      // Preserve any potential ticket URLs / arrays for downstream pickBestTicketLink
+      const urls = [
+        event.url,
+        event.ticketUrl,
+        event.ticketLink,
+        event.sourceUrl,
+        ...(Array.isArray(event.urls)? event.urls:[]),
+        event?.tickets?.url,
+        event?.tickets?.purchaseUrl,
+        event?.tickets?.ticketUrl
+      ].filter(u=> typeof u==='string' && u.trim());
+      return {
+        id: event.id || event._id || `evt_${Math.random().toString(36).slice(2,11)}`,
         name: event.name || event.title || 'Unnamed Event',
         venue: event.venue?.name || event.venue || 'Unknown Venue',
-        location: event.venue?.location || event.location || 'Unknown Location',
-        date: event.date || event.dates?.start?.dateTime || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        location: event.venue?.location || event.location || null,
+        date: event.date || event.dates?.start?.dateTime || new Date(Date.now() + 14*24*60*60*1000).toISOString(),
         price: event.price || (event.priceRanges ? event.priceRanges[0]?.min : 0) || 0,
-        primaryGenre: event.primaryGenre || (event.genres && event.genres.length > 0 ? event.genres[0] : 'Electronic'),
-        matchScore: event.matchScore || event.match || event.correlationScore || 75,
-        url: event.url || event.ticketLink || '',
-        geo: event.geo || null
+        primaryGenre: event.primaryGenre || genres[0] || 'Electronic',
+        genres,
+        artists,
+        urls,
+        url: urls[0] || '',
+        matchScore: event.matchScore || event.match || event.correlationScore || null, // avoid uniform artificial value
+        geo: event.geo || null,
+        sourceProvider: event.sourceProvider || event.provider || null
       };
-      
-      return baseEvent;
     });
     
     console.log(`Normalized ${normalizedEvents.length} events`);
     
     // If no events after normalization, provide fallbacks
     if (normalizedEvents.length === 0) {
-      console.log("No events found after normalization, using fallbacks");
-      // Create fallback events
-      const fallbackEvents = [
-        {
-          id: 'fb-1',
-          name: 'Techno Dreamscape',
-          venue: 'Warehouse 23',
-          location: 'New York',
-          date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          price: 45,
-          primaryGenre: 'Techno',
-          matchScore: 92
-        },
-        {
-          id: 'fb-2',
-          name: 'Deep House Journey',
-          venue: 'Club Echo',
-          location: 'Brooklyn',
-          date: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-          price: 35,
-          primaryGenre: 'Deep House',
-          matchScore: 85
-        },
-        {
-          id: 'fb-3',
-          name: 'Melodic Techno Night',
-          venue: 'The Sound Bar',
-          location: 'Manhattan',
-          date: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-          price: 55,
-          primaryGenre: 'Melodic Techno',
-          matchScore: 88
-        }
-      ];
-      
-      console.log("Returning fallback events:", fallbackEvents.length);
-      
-      return res.status(200).json({
-        events: fallbackEvents,
-        count: fallbackEvents.length,
-        source: 'fallback'
-      });
+      console.log("No events found after normalization – returning empty (no artificial fallbacks)");
+      return res.status(200).json({ events: [], count: 0, source: 'empty', adaptive: req.query.adaptive==='1', localDiscovery: !!(lat&&lon) });
     }
     
     if (req.query.adaptive === '1') {
@@ -160,7 +134,7 @@ export default async function handler(req, res) {
         const scored = scoreEvent(userTasteProfile, {
           id: ev.id,
             primaryGenre: ev.primaryGenre,
-            genres: [ev.primaryGenre].filter(Boolean),
+            genres: ev.genres && ev.genres.length ? ev.genres : [ev.primaryGenre].filter(Boolean),
             artists: ev.artists || [],
             price: ev.price,
             location: ev.location,

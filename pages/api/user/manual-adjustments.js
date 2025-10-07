@@ -35,7 +35,20 @@ export default async function handler(req,res){
     if (req.method === 'GET'){
       const doc = await coll.findOne({ userKey });
       const manual = doc?.manual_adjustments || {};
-  return res.status(200).json({ ok:true, manual_adjustments: manual, updatedAt: doc?.updatedAt, counts: summaryCounts(manual), effectPreview: buildEffectPreview(manual) });
+      // Inferred suggestions: derive top candidate boosts from taste-profile genrePreferences when user has few manual entries
+      let inferredSuggestions = [];
+      try {
+        const taste = await db.collection('user_sound_profiles').findOne({ $or:[{ userId:userKey }, { email:userKey }] });
+        const genrePrefs = Array.isArray(taste?.genrePreferences) ? taste.genrePreferences : [];
+        if (genrePrefs.length){
+          const existingBoosts = Object.keys(manual?.boosted_genres||{});
+          inferredSuggestions = genrePrefs
+            .filter(g => g?.name && !existingBoosts.includes(g.name.toLowerCase()))
+            .slice(0,5)
+            .map(g => ({ name:g.name.toLowerCase(), suggestedWeight: +(Math.min(1, (g.weight||0))).toFixed(2), confidence: g.confidence||0 }));
+        }
+      } catch(e){ /* non-fatal */ }
+  return res.status(200).json({ ok:true, manual_adjustments: manual, updatedAt: doc?.updatedAt, counts: summaryCounts(manual), effectPreview: buildEffectPreview(manual), inferredSuggestions });
     }
     if (req.method === 'PATCH'){
       const body = req.body || {};

@@ -547,7 +547,8 @@ function ManualAdjustmentsPanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
   const [data,setData]=useState(null); const [saving,setSaving]=useState(false);
   const [dirty,setDirty]=useState(false); const [preview,setPreview]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); if(r.ok){ const j=await r.json(); if(!dead){ setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); } } else if(!dead){ setError('Failed to load'); } } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const [suggested,setSuggested]=useState([]);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); if(r.ok){ const j=await r.json(); if(!dead){ setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); setSuggested(j.inferredSuggestions||[]); } } else if(!dead){ setError('Failed to load'); } } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const next={...(d||{})}; next[bucket]={...(next[bucket]||{})}; if(val===null){ delete next[bucket][key]; if(Object.keys(next[bucket]).length===0) delete next[bucket]; } else { next[bucket][key]=val; } return next;}); setDirty(true); };
   const save= async()=>{ try{ setSaving(true); const body={}; for(const b of ['boosted_genres','disliked_genres','boosted_artists','disliked_artists']) if(data?.[b]) body[b]=data[b]; const arrBuckets=['blocked_artists','excluded_genres']; for(const a of arrBuckets) if(Array.isArray(data?.[a])) body[a]=data[a]; const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); setDirty(false);} else { setError('Save failed'); } } finally { setSaving(false);} };
   const bucketsConfig=[
@@ -577,7 +578,11 @@ function ManualAdjustmentsPanel(){
     <div className="flex items-center justify-end gap-2">
       <button disabled={!dirty||saving} onClick={save} className="text-xs px-3 py-1 rounded-full font-semibold" style={{background: dirty? 'linear-gradient(90deg,#00CFFF,#FF00CC)':'#444', opacity: saving?0.6:1}}>{saving? 'Saving…':'Save Changes'}</button>
     </div>
-    {preview && <div className="text-[10px] opacity-70 bg-white/5 rounded p-2 font-mono overflow-x-auto max-h-40">{JSON.stringify(preview,null,2)}</div>}
+    {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2">
+      <div className="font-semibold mb-1">Suggested Boosts (from taste profile)</div>
+      <div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=>{ updateBucket('boosted_genres', s.name, s.suggestedWeight); }} className="px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300">{s.name} <span className="opacity-60">{Math.round(s.suggestedWeight*100)}%</span></button>)}</div>
+    </div>}
+    {preview && <div className="text-[10px] opacity-70 bg-white/5 rounded p-2 font-mono overflow-x-auto max-h-40 mt-2">{JSON.stringify(preview,null,2)}</div>}
     <div className="text-[10px] opacity-50 leading-relaxed">Adjust weights to nudge the adaptive engine. Changes take effect on next recommendations fetch. Zero weight or removal clears the influence. Preview reflects persisted state.</div>
   </CardContent></Card>;
 }
