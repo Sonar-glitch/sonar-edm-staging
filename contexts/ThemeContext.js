@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { SEMANTIC_TOKENS, applyThemeTokens } from './themeTokens';
 
 // Available themes
 export const THEMES = {
@@ -23,9 +24,11 @@ export function ThemeProvider({ children }) {
     if (savedTheme && allowed.has(savedTheme)) {
       setTheme(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
+      applyThemeTokens(savedTheme);
     } else {
       // Default to black theme for optimal contrast/readability
       document.documentElement.setAttribute('data-theme', THEMES.BLACK);
+      applyThemeTokens(THEMES.BLACK);
     }
   }, []);
   
@@ -46,6 +49,7 @@ export function ThemeProvider({ children }) {
       setTheme(newTheme);
       localStorage.setItem('sonarTheme', newTheme);
       document.documentElement.setAttribute('data-theme', newTheme);
+      applyThemeTokens(newTheme);
 
       // Also save to API if available
       try {
@@ -58,8 +62,13 @@ export function ThemeProvider({ children }) {
     }
   };
   
+  // Memoize current semantic tokens for consumers (so components can use JS tokens if desired)
+  const tokens = useMemo(() => {
+    return SEMANTIC_TOKENS.themes[theme] || SEMANTIC_TOKENS.themes.black;
+  }, [theme]);
+
   return (
-    <ThemeContext.Provider value={{ theme, changeTheme }}>
+    <ThemeContext.Provider value={{ theme, changeTheme, tokens }}>
       {children}
     </ThemeContext.Provider>
   );
@@ -73,7 +82,8 @@ export function useTheme() {
   if (!context) {
     return {
       theme: THEMES.NEON,
-      changeTheme: () => {}
+      changeTheme: () => {},
+      tokens: SEMANTIC_TOKENS.themes.neon
     };
   }
   return context;
