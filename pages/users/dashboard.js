@@ -357,27 +357,78 @@ function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opa
 // ---------- Music Taste Panel ----------
 function MusicTastePanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); setError(null); const tReq=fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null); const mReq=fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null); const [t,m]=await Promise.all([tReq,mReq]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const arr = (v)=> Array.isArray(v)? v: v && typeof v==='object'? Object.values(v): [];
-  const derivedGenres = (()=>{ if(Array.isArray(taste?.topGenres) && taste.topGenres.length) return taste.topGenres.map(g=> g.name||g.genre||g); if(Array.isArray(taste?.genrePreferences)) return [...taste.genrePreferences].sort((a,b)=> (b.weight||0)-(a.weight||0)).map(g=> g.name).slice(0,12); return []; })();
-  const topGenres = derivedGenres.slice(0,12);
-  const boostedArtists = Object.keys(manual?.manual_adjustments?.boosted_artists||{});
-  const topArtists = (Array.isArray(taste?.topArtists) && taste.topArtists.length? taste.topArtists.map(a=> a.name||a.artist||a): boostedArtists).slice(0,10);
-  let characteristics=[]; if(taste?.soundCharacteristics && typeof taste.soundCharacteristics==='object' && !Array.isArray(taste.soundCharacteristics)){ characteristics=Object.entries(taste.soundCharacteristics).map(([k,v])=> ({name:k, value:(v&&typeof v==='object')? (v.value??v.score??null): v})); } else { characteristics=arr(taste?.characteristics).map(c=> ({ name: c?.name||c?.metric||'metric', value: c?.value ?? c?.score ?? null })); }
-  characteristics = characteristics.filter(c=>c.name && typeof c.value==='number').slice(0,8);
-  const weekly = taste?.weeklyDeltas;
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); setError(null); const [t,m]=await Promise.all([
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  // Build unified genre weight rows (same logic as former EffectiveGenreWeights)
+  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
+  const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
+  let weeklyMap={}; if(Array.isArray(weekly)){ weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; }); } else if(weekly && typeof weekly==='object'){ for(const [k,v] of Object.entries(weekly)) weeklyMap[k]=(v && (v.change||v.delta))||0; }
+  const baseGenres = Array.isArray(taste?.genrePreferences)
+    ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
+    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base:(g.weight||g.score||g.value||0) })) : []);
+  const rows = baseGenres.slice(0,50).map(g=>{ const manualBoost=manualAdj[g.name]||0; const weeklyBoost=weeklyMap[g.name]||0; const basePct=Math.round((g.base<=1? g.base*100:g.base)); const manualPct=Math.round((manualBoost<=1? manualBoost*100:manualBoost)); const weeklyPct=Math.round((Math.abs(weeklyBoost)<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost)); const finalPct=basePct+manualPct+(weeklyPct>0?weeklyPct:0); return {...g, basePct, manualPct, weeklyPct, finalPct}; }).sort((a,b)=> b.finalPct-a.finalPct);
+  const topRows=rows.slice(0,5);
+  const [showAll,setShowAll]=useState(false);
+  // Auxiliary: characteristics & data sources & manual boosts not in top rows
+  let characteristics=[]; if(taste?.soundCharacteristics && typeof taste.soundCharacteristics==='object' && !Array.isArray(taste.soundCharacteristics)){ characteristics=Object.entries(taste.soundCharacteristics).map(([k,v])=>({name:k,value:(v&&typeof v==='object')?(v.value??v.score??null):v})); }
+  characteristics = characteristics.filter(c=>typeof c.value==='number').slice(0,8);
+  const dataSources = Object.entries(taste?.dataSources||{}).slice(0,8);
+  const extraManual = Object.entries(manualAdj).filter(([k])=> !topRows.find(r=> r.name===k)).slice(0,5);
+  // KPI rollup
+  const baseTotal = rows.reduce((s,r)=> s+r.basePct,0);
+  const manualTotalPos = rows.reduce((s,r)=> s+Math.max(0,r.manualPct),0);
+  const weeklyTotalPos = rows.reduce((s,r)=> s+Math.max(0,r.weeklyPct),0);
+  const weeklyTotalNeg = rows.reduce((s,r)=> s+(r.weeklyPct<0? r.weeklyPct:0),0);
+  const boostedCount = Object.keys(manualAdj).length;
+  const summaryLine = `Base Σ ${baseTotal}% | Manual +${manualTotalPos}% (${boostedCount} boosted) | Weekly +${weeklyTotalPos}%${weeklyTotalNeg? ' '+weeklyTotalNeg+'%':''} | Top Final = ${topRows[0]? topRows[0].finalPct+'%':'—'}`;
   return <div className="space-y-4">
-    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Your Music Taste & Preferences</h2>
-    {loading && <div className="grid gap-3">{Array.from({length:3}).map((_,i)=><Card key={i}><CardContent className="animate-pulse space-y-3"><div className="h-4 bg-white/10 rounded w-24" /><div className="h-3 bg-white/10 rounded w-3/4" /><div className="h-4 bg-white/10 rounded w-1/2" /></CardContent></Card>)}</div>}
+    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Music Taste Profile</h2>
+    {loading && <Card><CardContent className="animate-pulse space-y-3 text-xs"><div className="h-4 bg-white/10 rounded w-40" /><div className="h-3 bg-white/10 rounded w-full" /><div className="h-3 bg-white/10 rounded w-2/3" /></CardContent></Card>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
-    {!loading && !error && taste && <>
-      <Card><CardContent><h3 className="font-semibold mb-2">Top Genres</h3><div className="flex flex-wrap gap-2">{topGenres.map(label=> <Badge key={label} className="bg-[rgba(0,255,255,0.1)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{label}</Badge>)}{topGenres.length===0 && <div className="text-xs opacity-70">No genres.</div>}</div></CardContent></Card>
-      <Card><CardContent><h3 className="font-semibold mb-2">Top Artists</h3><ol className="list-decimal ml-5 space-y-1 text-sm opacity-90">{topArtists.map(label=> <li key={label}>{label}</li>)}{topArtists.length===0 && <div className="text-xs opacity-70">No artists.</div>}</ol></CardContent></Card>
-      <Card><CardContent><h3 className="font-semibold mb-2">Characteristics</h3><div className="grid grid-cols-2 gap-2 text-sm">{characteristics.map(c=>{ const pct = c.value<=1? Math.round(c.value*100): Math.round(c.value); return <div key={c.name} className="flex justify-between bg-black/10 dark:bg:white/5 rounded-md px-2 py-1"><span>{c.name}</span><span className="font-semibold">{pct}%</span></div>; })}{characteristics.length===0 && <div className="text-xs opacity-70">No metrics.</div>}</div></CardContent></Card>
-      {weekly && <Card><CardContent><h3 className="font-semibold mb-2">Weekly Deltas</h3><div className="grid md:grid-cols-2 gap-3 text-xs"><div><div className="font-semibold mb-1">Genres</div><ul className="space-y-1">{weekly.topGenres?.slice(0,5).map(g=> <li key={g.name} className="flex justify-between"><span>{g.name}</span><span className={g.delta>0? 'text-green-400': g.delta<0? 'text-red-400':'opacity-60'}>{g.delta>0? '+':''}{g.delta}</span></li>) || <li className="opacity-60">—</li>}</ul></div><div><div className="font-semibold mb-1">Characteristics</div><ul className="space-y-1">{weekly.soundCharacteristics?.slice(0,5).map(c=> <li key={c.key} className="flex justify-between"><span>{c.key}</span><span className={c.delta>0? 'text-green-400': c.delta<0? 'text-red-400':'opacity-60'}>{c.delta>0? '+':''}{c.delta}</span></li>) || <li className="opacity-60">—</li>}</ul></div></div><div className="mt-2 text-[10px] opacity-60">Derived from last profile build (0 = no change placeholder).</div></CardContent></Card>}
-    </>}
+    {!loading && !error && taste && <Card><CardContent className="space-y-3 text-sm">
+      <div className="text-[10px] font-mono bg-black/20 rounded px-2 py-1 overflow-x-auto" title="Distribution KPIs">{summaryLine}</div>
+      <div className="space-y-2">
+        <div className="text-xs font-semibold flex items-center justify-between"><span>Effective Genre Weights {showAll? '(Full List)':'(Top 5)'}</span>{rows.length>5 && <button onClick={()=> setShowAll(s=>!s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20">{showAll? 'Collapse':'Show All ('+rows.length+')'}</button>}</div>
+        <div className="text-[11px] overflow-auto max-h-72 border border-white/10 rounded-md">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-black/40 backdrop-blur"><tr className="text-[10px] uppercase opacity-70"><th className="py-1 px-2">#</th><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr></thead>
+            <tbody>
+              {(showAll? rows: topRows).map((r,i)=> <tr key={r.name} className="odd:bg-white/5 even:bg-white/[0.03] hover:bg-white/10">
+                <td className="py-1 px-2 text-[10px] opacity-60 tabular-nums">{i+1}</td>
+                <td className="py-1 px-2 font-medium whitespace-nowrap">{r.name}</td>
+                <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
+                <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
+                <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
+                <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+        {!showAll && rows.length>5 && <div className="text-[10px] opacity-60">Showing top 5 of {rows.length}. Expand for full distribution.</div>}
+      </div>
+      <div className="grid md:grid-cols-3 gap-4 pt-2 text-xs">
+        <div className="space-y-1">
+          <div className="text-[10px] uppercase opacity-60">Manual Boosts</div>
+          {Object.entries(manualAdj).slice(0,5).map(([k,v])=> <div key={k} className="flex justify-between"><span>{k}</span><span className="text-cyan-300">+{Math.round((v<=1? v*100:v))}%</span></div>)}
+          {extraManual.length===0 && Object.keys(manualAdj).length===0 && <div className="opacity-40">None</div>}
+          {extraManual.length>0 && <div className="text-[10px] opacity-50">+{extraManual.length} more…</div>}
+        </div>
+        <div className="space-y-1">
+          <div className="text-[10px] uppercase opacity-60">Characteristics</div>
+            {characteristics.map(c=>{ const pct=c.value<=1? Math.round(c.value*100):Math.round(c.value); return <div key={c.name} className="flex justify-between"><span>{c.name}</span><span className="font-semibold text-indigo-300">{pct}%</span></div>; })}
+            {characteristics.length===0 && <div className="opacity-40">None</div>}
+        </div>
+        <div className="space-y-1">
+          <div className="text-[10px] uppercase opacity-60">Data Sources</div>
+          {dataSources.map(([k,meta])=> <div key={k} className="flex justify-between"><span>{k}</span><span className={meta.isRealData? 'text-green-400':'text-yellow-300'}>{meta.isRealData? 'real':'demo'}</span></div>)}
+          {dataSources.length===0 && <div className="opacity-40">None</div>}
+        </div>
+      </div>
+      <div className="text-[10px] opacity-60 leading-relaxed">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay). Final column currently excludes negative weekly decay. KPI roll-up exposes distribution health.</div>
+    </CardContent></Card>}
     {!loading && !error && !taste && <Card><CardContent>No taste data yet.</CardContent></Card>}
-    {/* Relocated Manual Adjustments from Profile tab to here per user request */}
     <ManualAdjustmentsPanel />
   </div>;
 }
@@ -401,7 +452,6 @@ export const DashboardPageStyles = () => (
 // ---------- Profile / Provenance / KPIs ----------
 function ProfilePanel({ theme, openAddModal, isAdmin }){
   const { data:session } = useSession();
-  const [showDeep,setShowDeep]=useState(false);
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Profile Settings</h2>
     <Card><CardContent className="space-y-3 text-sm">
@@ -411,101 +461,17 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <div className="font-semibold">{session?.user?.name||'—'}</div>
           <div className="text-xs opacity-80">{session?.user?.email||'—'}</div>
         </div>
-        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=>!s)}>{showDeep? 'Hide':'Taste'}</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
         </div>}
       </div>
-      {/* Deep dive shows raw taste sources; we always show Effective Weights right after for merged KPI view */}
-      {showDeep && <ProvenanceDeepDive />}
-      <div className="mt-2">
-        <EffectiveGenreWeights />
-      </div>
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
   </div>;
 }
 
-// Inline Effective Genre Weights table (separate from legacy summary for verification)
-function EffectiveGenreWeights(){
-  const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
-  const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
-  const [showAll,setShowAll]=useState(false);
-  useEffect(()=>{ let dead=false; (async()=>{ try { const [t,m]=await Promise.all([
-    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
-  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
-  const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
-  // Normalize weekly deltas into a name -> delta map
-  let weeklyMap = {};
-  if(Array.isArray(weekly)){
-    weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; });
-  } else if(weekly && typeof weekly==='object') {
-    for(const [k,v] of Object.entries(weekly)) weeklyMap[k] = (v && (v.change||v.delta)) || 0;
-  }
-  // Base list (cap at 50 for now to avoid extreme tables)
-  const baseGenres = Array.isArray(taste?.genrePreferences)
-    ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
-    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base: (g.weight||g.score||g.value||0) })) : []);
-  const limited = baseGenres.slice(0,50);
-  const rows = limited.map(g=>{
-    const manualBoost = manualAdj[g.name] || 0;
-    const weeklyBoost = weeklyMap[g.name] || 0;
-    const basePct = Math.round((g.base<=1? g.base*100: g.base));
-    const manualPct = Math.round((manualBoost<=1? manualBoost*100: manualBoost));
-    const weeklyPct = Math.round((Math.abs(weeklyBoost)<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost));
-    // Weekly negative deltas currently informational (not subtracting until decay shipped)
-    const finalPct = basePct + manualPct + (weeklyPct>0? weeklyPct:0);
-    return { ...g, basePct, manualPct, weeklyPct, finalPct };
-  }).sort((a,b)=> b.finalPct - a.finalPct);
-  const topRows = rows.slice(0,5);
-  // KPI style aggregates (wider scope) so user sees contribution composition health
-  const baseTotal = rows.reduce((s,r)=> s + r.basePct,0);
-  const manualTotalPos = rows.reduce((s,r)=> s + Math.max(0,r.manualPct),0);
-  const weeklyTotalPos = rows.reduce((s,r)=> s + Math.max(0,r.weeklyPct),0);
-  const weeklyTotalNeg = rows.reduce((s,r)=> s + (r.weeklyPct<0? r.weeklyPct:0),0);
-  // Distinct boosted genres count
-  const boostedCount = Object.keys(manualAdj).length;
-  const summaryLine = `Base Σ ${baseTotal}% | Manual +${manualTotalPos}% (${boostedCount} boosted) | Weekly +${weeklyTotalPos}%${weeklyTotalNeg? ' ' + weeklyTotalNeg + '%':''} | Top Final = ${topRows[0]? topRows[0].finalPct+'%': '—'}`;
-  const visibleRows = showAll? rows : topRows;
-  return <div className="space-y-2">
-    <div className="flex items-center justify-between flex-wrap gap-2">
-      <h3 className="font-semibold text-sm">Effective Genre Weights {showAll? '(Full List)': '(Top 5)'}</h3>
-      <div className="flex items-center gap-2">
-        {loading && <span className="text-[10px] opacity-50">Loading…</span>}
-        {!loading && rows.length>5 && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 transition">{showAll? 'Collapse':'Show All ('+rows.length+')'}</button>}
-      </div>
-    </div>
-    {error && <div className="text-[10px] text-red-400">Failed to load: {error}</div>}
-    {!error && !loading && rows.length>0 && <div className="space-y-1">
-      <div className="text-[10px] font-mono bg-black/20 rounded px-2 py-1 flex items-center gap-2 overflow-x-auto" title="Roll-up KPIs across the current (max 50) genre universe">{summaryLine}</div>
-      <div className="text-[11px] overflow-auto max-h-72 border border-white/10 rounded-md">
-        <table className="w-full text-left">
-          <thead className="sticky top-0 bg-black/40 backdrop-blur">
-            <tr className="text-[10px] uppercase opacity-70"><th className="py-1 px-2">#</th><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr>
-          </thead>
-          <tbody>
-            {visibleRows.map((r,i)=> <tr key={r.name} className="odd:bg-white/5 even:bg-white/[0.03] hover:bg-white/10">
-              <td className="py-1 px-2 text-[10px] opacity-60 tabular-nums">{i+1}</td>
-              <td className="py-1 px-2 font-medium whitespace-nowrap">{r.name}</td>
-              <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
-              <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
-              <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
-              <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div>
-      {!showAll && rows.length>5 && <div className="text-[10px] opacity-60">Showing top 5 of {rows.length}. Expand for full distribution.</div>}
-      {showAll && <div className="text-[10px] opacity-60">Full list capped at first 50 base genres. Sorting by Final weight desc.</div>}
-      <div className="mt-1 text-[10px] opacity-60 leading-relaxed">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay / eventual decay subtraction). Final displayed uses only positive weekly increments today. KPI roll-up provides distribution health for transparency.</div>
-    </div>}
-    {!loading && !error && rows.length===0 && <div className="text-[10px] opacity-50">No genre weighting data.</div>}
-  </div>;
-}
 
 // ---------- Profile Score Summary (base + manual + weekly boosts) ----------
 
