@@ -260,6 +260,19 @@ export default function Dashboard() {
     const penaltyTotal = event?.adaptiveMeta?.penaltiesApplied?.total_penalty;
     const explanation = event?.adaptiveMeta?.explanation;
     const comp = event?.adaptiveMeta?.components;
+    // Manual influence delta: estimate manual component vs overall
+    let manualDeltaPct = null;
+    if (comp?.manual_adjustments?.overall != null && event?.adaptiveMeta?.final_score != null) {
+      manualDeltaPct = Math.round((comp.manual_adjustments.overall||0)*100);
+    }
+    const provider = event.sourceProvider || event.provider || null;
+    const providerLabel = provider ? provider.toString().replace(/_/g,' ') : 'unknown';
+    // Color scale helper for component score tiers
+    const componentColor = (val) => {
+      if (val >= 0.66) return 'var(--semantic-scoreHigh,#FF00CC)';
+      if (val >= 0.33) return 'var(--semantic-scoreMedium,#00CFFF)';
+      return 'var(--semantic-scoreLow,#6366f1)';
+    };
   const open = openBreakdowns.has(event.id);
   return <Card className="rounded-2xl hover:shadow transition-all">
       <CardContent className="p-6">
@@ -268,8 +281,10 @@ export default function Dashboard() {
             <div className="flex items-center gap-2">
               <h3 className="text-xl font-bold">{event.artist}</h3>
               {isToday && <Badge className="bg-red-100 text-red-600 border-0">Today</Badge>}
-              {event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40 cursor-pointer" onClick={(e)=>{ e.stopPropagation(); toggleBreakdown(event.id); }}>A:{realVibeMatch}</Badge>}
+              {event.adaptiveScore!=null && <Badge className="bg-cyan-600/15 text-cyan-400 border-cyan-500/40 cursor-pointer" title="Adaptive score – click to toggle breakdown" onClick={(e)=>{ e.stopPropagation(); toggleBreakdown(event.id); }}>{realVibeMatch}%</Badge>}
               {nicheFlag && <Badge className="bg-purple-600/15 text-purple-300 border-purple-500/40" title="Niche discovery">Niche</Badge>}
+              {manualDeltaPct!=null && manualDeltaPct!==0 && <Badge className="bg-pink-600/15 text-pink-300 border-pink-500/40" title="Manual adjustments contribution">+Manual {manualDeltaPct}%</Badge>}
+              {provider && <Badge className="bg-[var(--badge-bg,rgba(255,255,255,0.06))] text-[var(--semantic-textSecondary,#b3b3b3)] border-0" title={`Source provider: ${providerLabel}`}>{providerLabel}</Badge>}
             </div>
             <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}</div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -278,7 +293,10 @@ export default function Dashboard() {
             </div>
             <div className="text-lg font-bold text-blue-600">{event.price==='TBA' ? 'Free' : event.price}</div>
             {comp && <div className="grid grid-cols-5 gap-1 pt-1">
-              {Object.entries(comp).slice(0,5).map(([k,v])=>{ const pct = Math.round((v.overall||0)*100); return <div key={k} className="flex flex-col items-center bg-white/5 dark:bg-white/5 rounded-md p-1" title={`${k.replace(/_/g,' ')}\nscore:${v.overall?.toFixed(2)} conf:${(v.confidence||0).toFixed(2)}`}> <span className="text-[10px] capitalize truncate max-w-[46px]">{k.split('_')[0]}</span><span className="text-xs font-semibold">{pct}</span></div>; })}
+              {Object.entries(comp).slice(0,5).map(([k,v])=>{ const pct = Math.round((v.overall||0)*100); const col = componentColor(v.overall||0); return <div key={k} className="flex flex-col items-center rounded-md p-1" style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.06)' }} title={`${k.replace(/_/g,' ')}\nscore:${(v.overall||0).toFixed(2)} conf:${(v.confidence||0).toFixed(2)}`}>
+                <span className="text-[10px] capitalize truncate max-w-[46px] opacity-70">{k.split('_')[0]}</span>
+                <span className="text-xs font-semibold" style={{ color: col }}>{pct}</span>
+              </div>; })}
             </div>}
             {penaltyTotal>0 && <div className="text-[10px] opacity-60">Penalties {Math.round(penaltyTotal*100)}%</div>}
           </div>
@@ -286,7 +304,7 @@ export default function Dashboard() {
             <div className="relative w-20 h-20 cursor-pointer" onClick={(e)=>{ e.stopPropagation(); toggleBreakdown(event.id); }}>
               <svg width="80" height="80" className="-rotate-90">
                 <circle cx="40" cy="40" r="32" stroke="#E5E7EB" strokeWidth="6" fill="transparent" />
-                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all', event.adaptiveScore!=null ? 'stroke-cyan-400' : 'stroke-pink-500')} strokeLinecap="round" />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all')} stroke={realVibeMatch>=66? 'var(--semantic-scoreHigh,#FF00CC)': realVibeMatch>=33? 'var(--semantic-scoreMedium,#00CFFF)':'var(--semantic-scoreLow,#6366f1)'} strokeLinecap="round" />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{realVibeMatch}%</div></div>
             </div>
