@@ -4,6 +4,9 @@ import { useRouter } from 'next/router';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
 
+// Explicit UI revision identifier to verify deployment version.
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-07a';
+
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
 
@@ -48,6 +51,9 @@ export default function DashboardPage(){
   const { theme } = useTheme();
   // add modal state
   const [showAddModal,setShowAddModal]=useState(false);
+  // Hardened admin flag (server authoritative)
+  const [isAdmin,setIsAdmin]=useState(false);
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/status'); if(!r.ok) return; const j=await r.json(); if(!dead) setIsAdmin(!!j.isAdmin); } catch{/*silent*/} })(); return ()=>{dead=true}; },[status]);
 
   // Persistent state
   const [currentLocation] = useKV('user-location','Toronto, ON');
@@ -94,18 +100,21 @@ export default function DashboardPage(){
   const toggleFilter=(f)=>{ if(f==='all') return setActiveFilters(['all']); setActiveFilters(prev=>{ const base=prev.filter(x=> x!=='all'); if(base.includes(f)){ const next=base.filter(x=> x!==f); return next.length? next:['all']; } return [...base,f]; }); };
 
   // Filtering
-  const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const matches=(ev.artist||'').toLowerCase().includes(q) || (ev.venue||'').toLowerCase().includes(q); if(!matches) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
+  // Match score minimum slider (default 50)
+  const [minMatchScore,setMinMatchScore]=useKV('dash-minMatchScore',50);
+  // Must See Top X% selector (default 15%)
+  const [mustSeeTopPercent,setMustSeeTopPercent]=useKV('dash-mustSeeTopPercent',15);
+  // Debug panel visibility
+  const [showDebug,setShowDebug]=useKV('dash-showDebug',false);
 
-  // Adaptive grouping with dynamic quantile threshold (85th percentile, floor 70)
-  const scoresForQuantile = filteredEvents.map(e=> e.adaptiveScore||0).sort((a,b)=> a-b);
-  let mustSeeThreshold=80;
-  if(scoresForQuantile.length>=5){
-    const idx=Math.floor(0.85*(scoresForQuantile.length-1));
-    mustSeeThreshold = Math.max(70, Math.round(scoresForQuantile[idx]));
-  }
+  const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const matches=(ev.artist||'').toLowerCase().includes(q) || (ev.venue||'').toLowerCase().includes(q); if(!matches) return false; if((ev.adaptiveScore||0) < (minMatchScore||0)) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
+
+  // Grouping via Top X% approach instead of percentile threshold
   const sorted=[...filteredEvents].sort((a,b)=>(b.adaptiveScore||0)-(a.adaptiveScore||0));
-  const must=sorted.filter(e=> (e.adaptiveScore||0)>=mustSeeThreshold);
-  const rest=sorted.filter(e=> !must.includes(e));
+  const topCount = Math.max(1, Math.round(sorted.length * (mustSeeTopPercent/100))); // at least one if events exist
+  const must = sorted.slice(0, topCount);
+  const rest = sorted.slice(topCount);
+  const mustSeeThreshold = must.length? (must[must.length-1].adaptiveScore||0): null; // lowest score in must
   const now=new Date(); const dow=now.getDay(); const friOffset=(5-dow+7)%7; const friday=new Date(now.getFullYear(),now.getMonth(),now.getDate()+friOffset); const sunday=new Date(friday.getFullYear(),friday.getMonth(),friday.getDate()+2,23,59,59);
   const weekend = rest.filter(e=>{ try{ const d=new Date(e.dateISO); return d>=friday && d<=sunday; } catch { return false; } });
   const upcoming = rest.filter(e=> !weekend.includes(e));
@@ -117,7 +126,17 @@ export default function DashboardPage(){
 
   const openSection=(key)=> setExpandedSections(s=> ({...s, [key]: !s[key]}));
 
-  if(status!=='authenticated') return null;
+  // Stable auth gate: always render a root container to avoid SSR/CSR mismatch.
+  const isAuthed = status==='authenticated';
+  if(!isAuthed){
+    return <div className={cn('min-h-screen flex items-center justify-center text-sm', theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]')}>
+      <div className="flex flex-col items-center gap-3 opacity-80">
+        <HoloMiniLogo size={40} />
+        <div className="font-semibold">{status==='loading'? 'Restoring session…':'Redirecting to login…'}</div>
+        <div className="text-[10px] tracking-wide uppercase">UI {DASHBOARD_UI_REV}</div>
+      </div>
+    </div>;
+  }
   const rootBg = theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]';
 
   // Taste profile for overlaps & KPIs
@@ -187,6 +206,7 @@ export default function DashboardPage(){
   // removed legacy addEventModalOpen state (using showAddModal)
 
   return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)}>
+    <DashboardPageStyles />
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
       <Tabs defaultValue="events">
@@ -199,15 +219,20 @@ export default function DashboardPage(){
           <SearchBar query={searchQuery} setQuery={setSearchQuery} />
           <QuickAddCTA onOpen={()=> setShowAddModal(true)} />
           <FilterBar activeFilters={activeFilters} toggleFilter={toggleFilter} savedCount={savedIds.size} />
-          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo} mustSeeThreshold={mustSeeThreshold} loadingLogs={loadingEdmLogs} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=80'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j); } } finally { setLoadingEdmLogs(false);} }} />
+          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo}
+            mustSeeThreshold={mustSeeThreshold} mustSeeTopPercent={mustSeeTopPercent} setMustSeeTopPercent={setMustSeeTopPercent}
+            minMatchScore={minMatchScore} setMinMatchScore={setMinMatchScore}
+            isAdmin={isAdmin} showDebug={showDebug} setShowDebug={setShowDebug}
+            loadingLogs={loadingEdmLogs} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=80'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j); } } finally { setLoadingEdmLogs(false);} }} />
           {edmLogs && <div className="text-[10px] font-mono bg-black/30 rounded p-2 max-h-60 overflow-auto space-y-1"><div className="opacity-60 mb-1">Recent EDMtrain Logs (latest first)</div>{(edmLogs.logs||[]).map(l=> <div key={l.ts+'-'+l.action}>{new Date(l.ts).toISOString()} {l.action} {l.source||''} {l.reason||''} {l.error? ('ERR='+l.error): ''}</div>)}{!edmLogs.logs?.length && <div className="opacity-50">No logs.</div>}</div>}
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
-          {(!loadingEvents && !eventsError && filteredEvents.length===0) && <DiagnosticsEmptyState adaptive={adaptiveEnabled} />}
-          <BuildFooter buildInfo={buildInfo} buildError={buildError} />
+          {(!loadingEvents && !eventsError && filteredEvents.length===0) && <NoEventsNotice onShowDebug={()=> setShowDebug(true)} />}
+          {showDebug && <DebugPanel adaptive={adaptiveEnabled} />}
+          {isAdmin && <BuildFooter buildInfo={buildInfo} buildError={buildError} />}
         </TabsContent>
         <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel /></TabsContent>
-  <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} /><KPIAndAccountActions kpiData={useMemo(()=>{
+  <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} isAdmin={isAdmin} /><KPIAndAccountActions kpiData={useMemo(()=>{
           const total=events.length;
             const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{});
             const distinctProviders = Object.keys(providerCounts).length;
@@ -229,7 +254,7 @@ function Header({ currentLocation }){
   const { theme } = useTheme();
   return <div className={cn('border-b sticky top-0 z-20 border-[var(--glass-border)]', theme==='white'? 'bg-[var(--app-page-bg)]/90':'bg-[var(--tiko-page-bg)]/80', 'backdrop-blur')}>
     <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
-      <div className="flex items-center gap-3"><HoloMiniLogo /><h1 className="text-xl font-black tracking-tight select-none" style={{ background: 'var(--semantic-brandGradient,linear-gradient(135deg,#00CFFF 0%,#8B5CF6 55%,#FF00CC 100%))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>TIKO</h1><p className="ml-2 text-sm font-semibold tracking-wide" style={{ color:'var(--semantic-interactive,#00CFFF)' }}>Sync Your Sound. Unlock Your Vibe.</p></div>
+      <div className="flex items-center gap-3"><HoloMiniLogo /><h1 className="text-xl font-black tracking-tight select-none" style={{ background: 'var(--semantic-brandGradient,linear-gradient(135deg,#00CFFF 0%,#8B5CF6 55%,#FF00CC 100%))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>TIKO</h1><p className="ml-2 text-sm font-semibold tracking-wide" style={{ color:'var(--semantic-interactive,#00CFFF)' }}>Sync Your Sound. Unlock Your Vibe.</p><span className="text-[10px] px-2 py-1 rounded-full bg-white/5 border border-white/10 opacity-70" title="UI Revision">{DASHBOARD_UI_REV}</span></div>
       <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)]"><MapPin size={14} className="text-[var(--tiko-interactive)]" /><span className="font-medium">{currentLocation}</span></div>
     </div>
   </div>;
@@ -258,20 +283,26 @@ function EventBreakdown({ meta }){
 }
 
 // Empty state diagnostics component
-function DiagnosticsEmptyState({ adaptive }){
+function DebugPanel({ adaptive }){
   const [debugData,setDebugData]=useState(null);
   const [loading,setLoading]=useState(false);
-  const run= async()=>{ try{ setLoading(true); const r=await fetch(`/api/events/recommendations?limit=5${adaptive?'&adaptive=1':''}&debug=1`); const j=await r.json(); setDebugData(j); } finally { setLoading(false);} };
+  const run= async()=>{ try{ setLoading(true); const r=await fetch(`/api/events/recommendations?limit=8${adaptive?'&adaptive=1':''}&debug=1`); const j=await r.json(); setDebugData(j); } finally { setLoading(false);} };
   return <div className="text-xs space-y-2 p-4 rounded-xl bg-white/5 border border-white/10">
-    <div className="font-semibold">No events matched</div>
-    <div className="opacity-70">Use diagnostics to see upstream status & normalization.</div>
-    <div><Button onClick={run} disabled={loading} className="rounded-full px-4 py-1 text-xs">{loading?'Running…':'Run diagnostics'}</Button></div>
+    <div className="flex items-center justify-between"><div className="font-semibold">Diagnostics & Debug</div><Button variant="outline" className="rounded-full px-3 py-1 text-[10px]" disabled={loading} onClick={run}>{loading?'Running…':'Run'}</Button></div>
+    <div className="opacity-60">Inspect upstream fetch health, normalization logs, reasoning for empty results, and adaptive scoring signals.</div>
     {debugData && <div className="space-y-1">
       {debugData.reason && <div className="opacity-80">Reason: <span className="font-mono">{debugData.reason}</span></div>}
-      {debugData.debug?.normalizationLogs && <div className="max-h-40 overflow-auto font-mono bg-black/30 rounded p-2 text-[10px]">{JSON.stringify(debugData.debug.normalizationLogs,null,2)}</div>}
+      {debugData.debug?.normalizationLogs && <div className="max-h-48 overflow-auto font-mono bg-black/30 rounded p-2 text-[10px]">{JSON.stringify(debugData.debug.normalizationLogs,null,2)}</div>}
     </div>}
+    {!debugData && <div className="text-[10px] opacity-50">Run to populate details.</div>}
   </div>;
 }
+
+function NoEventsNotice({ onShowDebug }){ return <div className="text-xs space-y-2 p-4 rounded-xl bg-white/5 border border-white/10">
+  <div className="font-semibold">No events matched your current filters.</div>
+  <div className="opacity-70">Try lowering the match score slider, broadening location scope (coming soon), or adjusting search terms.</div>
+  <div><Button variant="outline" className="rounded-full px-4 py-1 text-xs" onClick={onShowDebug}>Open Diagnostics</Button></div>
+</div>; }
 
 // ---------- Events Sections ----------
 function EventsSections({ must, weekend, upcoming, expanded, openSection, slice, incGroup, groupVisible, EventCard }){
@@ -295,21 +326,35 @@ function FilterBar({ activeFilters, toggleFilter, savedCount }){
   const filters=['favourites','edm-only'];
   return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `interested${savedCount? ' ('+savedCount+')':''}`: f.replace('-', ' '); return <Button key={f} variant={activeFilters.includes(f)? undefined:'outline'} onClick={()=> toggleFilter(f)} className="rounded-full px-4 capitalize">{label}</Button>; })}</div>;
 }
-function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo, mustSeeThreshold, onFetchLogs, loadingLogs }){
-  return <div className="flex items-center justify-between">
-    <h2 className="text-2xl font-bold">Events Matching Your Vibe</h2>
-    <div className="flex items-center gap-2">
+function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo, mustSeeThreshold, mustSeeTopPercent, setMustSeeTopPercent, minMatchScore, setMinMatchScore, isAdmin, showDebug, setShowDebug, onFetchLogs, loadingLogs }){
+  return <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+    <h2 className="text-2xl font-bold bg-clip-text text-transparent" style={{background:'linear-gradient(135deg,#00CFFF 0%,#8B5CF6 55%,#FF00CC 100%)'}}>Events Matching Your Vibe</h2>
+    <div className="flex flex-wrap items-center gap-2">
       {adaptiveEnabled && <Badge className="bg-cyan-100 text-cyan-700 dark:bg-cyan-600/20 dark:text-cyan-300 border-cyan-400/40" title="Adaptive scoring active">Adaptive</Badge>}
       <Badge className="bg-green-100 text-green-700 border-0">{loading? 'Loading':'Real Data'}</Badge>
-      {mustSeeThreshold!=null && <Badge className="bg-white/5 border-0 text-[var(--semantic-textSecondary,#b3b3b3)]" title="Dynamic 85th percentile threshold (min 70)">Must≥{mustSeeThreshold}</Badge>}
+      {mustSeeThreshold!=null && <Badge className="bg-white/5 border-0 text-[10px]" title="Top X% of events qualify as Must See">Top {mustSeeTopPercent}% ≥{mustSeeThreshold}</Badge>}
+      <div className="flex flex-wrap gap-2 items-stretch bg-[rgba(255,255,255,0.04)] rounded-xl px-3 py-2 border border-white/10" style={{background:'linear-gradient(90deg,rgba(0,207,255,0.08),rgba(139,92,246,0.08),rgba(255,0,204,0.08))'}}>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] opacity-70">Match ≥</span>
+          <div className="flex items-center gap-2">
+            <input aria-label="Minimum match score" type="range" min={0} max={100} step={5} value={minMatchScore} onChange={e=> setMinMatchScore(Number(e.target.value))} onDoubleClick={()=> setMinMatchScore(50)} className="match-range w-40" />
+            <span className="text-[11px] font-semibold w-6 tabular-nums text-cyan-300 text-center">{minMatchScore}</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 pl-3 border-l border-white/10">
+          <span className="text-[10px] opacity-70">Must Top %</span>
+          <input aria-label="Must See Top Percent" type="number" min={5} max={60} step={5} value={mustSeeTopPercent} onChange={e=> setMustSeeTopPercent(Math.min(60,Math.max(5,Number(e.target.value)||15)))} className="w-14 bg-black/20 dark:bg-white/10 rounded px-2 py-1 text-[11px] outline-none focus:ring-1 ring-cyan-400" />
+        </div>
+      </div>
       {edmUsage && edmUsage.ok && edmUsage.enabled && edmUsage.usage && <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 border-purple-400/40" title={`EDMtrain usage hour ${edmUsage.usage.hourly.used}/${edmUsage.usage.hourly.limit}`}>EDM {edmUsage.usage.hourly.used}/{edmUsage.usage.hourly.limit}</Badge>}
-      {edmUsage && <Button variant="outline" className="rounded-full px-4 py-1 text-xs" disabled={loadingLogs} onClick={onFetchLogs}>{loadingLogs? 'Logs…':'Fetch Logs'}</Button>}
+      {isAdmin && edmUsage && <Button variant="outline" className="rounded-full px-4 py-1 text-xs" disabled={loadingLogs} onClick={onFetchLogs}>{loadingLogs? 'Logs…':'Logs'}</Button>}
       <Button variant={localMode? undefined:'outline'} className="rounded-full px-4 py-1 text-xs" onClick={()=>{ if(!localMode){ if(navigator.geolocation){ navigator.geolocation.getCurrentPosition(pos=>{ setGeo({lat:+pos.coords.latitude.toFixed(4), lon:+pos.coords.longitude.toFixed(4)}); setLocalMode(true); },()=> setLocalMode(false),{timeout:5000}); } else setLocalMode(false);} else setLocalMode(false); }}>{localMode? 'Local On':'Local Off'}</Button>
+      <Button variant={showDebug? undefined:'outline'} className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDebug(s=>!s)}>{showDebug? 'Hide Debug':'Debug'}</Button>
     </div>
   </div>;
 }
 
-function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opacity-60 text-[10px] flex flex-wrap gap-2 items-center"><span>Source build:</span>{buildInfo && <span className="font-mono">{buildInfo.commit?.slice(0,7)} • {buildInfo.timestamp}</span>}{buildError && <span className="text-red-400">{buildError}</span>}{!buildInfo && !buildError && <span>loading…</span>}</div>; }
+function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opacity-60 text-[10px] flex flex-wrap gap-2 items-center"><span>Source build:</span>{buildInfo && <span className="font-mono">{buildInfo.commit?.slice(0,7)} • {buildInfo.timestamp}</span>}{buildError && <span className="text-red-400">{buildError}</span>}{!buildInfo && !buildError && <span>loading…</span>}<span className="opacity-40">• {DASHBOARD_UI_REV}</span></div>; }
 
 // ---------- Music Taste Panel ----------
 function MusicTastePanel(){
@@ -334,14 +379,31 @@ function MusicTastePanel(){
       {weekly && <Card><CardContent><h3 className="font-semibold mb-2">Weekly Deltas</h3><div className="grid md:grid-cols-2 gap-3 text-xs"><div><div className="font-semibold mb-1">Genres</div><ul className="space-y-1">{weekly.topGenres?.slice(0,5).map(g=> <li key={g.name} className="flex justify-between"><span>{g.name}</span><span className={g.delta>0? 'text-green-400': g.delta<0? 'text-red-400':'opacity-60'}>{g.delta>0? '+':''}{g.delta}</span></li>) || <li className="opacity-60">—</li>}</ul></div><div><div className="font-semibold mb-1">Characteristics</div><ul className="space-y-1">{weekly.soundCharacteristics?.slice(0,5).map(c=> <li key={c.key} className="flex justify-between"><span>{c.key}</span><span className={c.delta>0? 'text-green-400': c.delta<0? 'text-red-400':'opacity-60'}>{c.delta>0? '+':''}{c.delta}</span></li>) || <li className="opacity-60">—</li>}</ul></div></div><div className="mt-2 text-[10px] opacity-60">Derived from last profile build (0 = no change placeholder).</div></CardContent></Card>}
     </>}
     {!loading && !error && !taste && <Card><CardContent>No taste data yet.</CardContent></Card>}
+    {/* Relocated Manual Adjustments from Profile tab to here per user request */}
+    <ManualAdjustmentsPanel />
   </div>;
 }
 
+// Global range styling for match slider
+// (scoped via jsx global to avoid leaking unexpected styles)
+if (typeof window !== 'undefined') {
+  // no-op placeholder to satisfy lint (dynamic style below)
+}
+
+export const DashboardPageStyles = () => (
+  <style jsx global>{`
+    input.match-range { appearance:none; -webkit-appearance:none; height:6px; border-radius:999px; background:linear-gradient(90deg,#00CFFF,#8B5CF6,#FF00CC); outline:none; cursor:pointer; }
+    input.match-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:16px; height:16px; border-radius:50%; background:#fff; border:2px solid #8B5CF6; box-shadow:0 0 0 2px rgba(0,0,0,0.25); transition:all .2s; }
+    input.match-range:active::-webkit-slider-thumb { transform:scale(1.1); border-color:#FF00CC; }
+    input.match-range::-moz-range-thumb { width:16px; height:16px; border-radius:50%; background:#fff; border:2px solid #8B5CF6; box-shadow:0 0 0 2px rgba(0,0,0,0.25); transition:all .2s; }
+    input.match-range:active::-moz-range-thumb { transform:scale(1.1); border-color:#FF00CC; }
+  `}</style>
+);
+
 // ---------- Profile / Provenance / KPIs ----------
-function ProfilePanel({ theme, openAddModal }){
+function ProfilePanel({ theme, openAddModal, isAdmin }){
   const { data:session } = useSession();
   const [showDeep,setShowDeep]=useState(false);
-  const isAdmin = session?.user?.email && (session.user.email.toLowerCase().includes('furqanz') || session.user.email.toLowerCase()===process.env.NEXT_PUBLIC_ADMIN_EMAIL?.toLowerCase());
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Profile Settings</h2>
     <Card><CardContent className="space-y-3 text-sm">
@@ -353,13 +415,71 @@ function ProfilePanel({ theme, openAddModal }){
         </div>
         <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=>!s)}>{showDeep? 'Hide':'Taste'}</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
-        {isAdmin && <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Admin</Button>}
+        {isAdmin && <div className="flex gap-2">
+          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
+          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
+        </div>}
       </div>
       {showDeep && <ProvenanceDeepDive />}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
-    <ManualAdjustmentsPanel />
+    <ProfileScoreSummary />
   </div>;
+}
+
+// ---------- Profile Score Summary (base + manual + weekly boosts) ----------
+function ProfileScoreSummary(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
+  const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try { setLoading(true); const [t,m]=await Promise.all([
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
+  const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
+  // Normalize weekly object into {genre: change}
+  let weeklyMap = {};
+  if(Array.isArray(weekly)){ weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; }); } else if(weekly && typeof weekly==='object') {
+    for(const [k,v] of Object.entries(weekly)) weeklyMap[k] = (v && (v.change||v.delta)) || 0;
+  }
+  // Base genres with weights
+  const baseGenres = Array.isArray(taste?.genrePreferences)
+    ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
+    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base: (g.weight||g.score||g.value||0) })) : []);
+  // Merge boosts
+  const rows = baseGenres.slice(0,25).map(g=>{
+    const manualBoost = manualAdj[g.name]?.toFixed ? manualAdj[g.name] : manualAdj[g.name] || 0;
+    const weeklyBoost = weeklyMap[g.name] || 0; // already in percentage points (assumption)
+    const basePct = Math.round((g.base<=1? g.base*100: g.base));
+    const manualPct = Math.round((manualBoost<=1? manualBoost*100: manualBoost));
+    const weeklyPct = Math.round((weeklyBoost<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost));
+    const finalPct = basePct + manualPct + (weeklyPct>0? weeklyPct:0);
+    return { ...g, basePct, manualPct, weeklyPct, finalPct };
+  });
+  // Sort by final contribution and take top 5
+  const topRows = rows.sort((a,b)=> b.finalPct - a.finalPct).slice(0,5);
+  return <Card><CardContent className="space-y-3 text-sm">
+    <div className="flex items-center justify-between"><h3 className="font-semibold">Effective Genre Weights (Top 5)</h3>{loading && <span className="text-[10px] opacity-50">Loading…</span>}</div>
+    {error && <div className="text-xs text-red-400">Failed to load: {error}</div>}
+    {!loading && !error && topRows.length>0 && <div className="text-xs overflow-auto max-h-72">
+      <table className="w-full text-left border-separate" style={{borderSpacing:'0 4px'}}>
+        <thead>
+          <tr className="text-[10px] uppercase opacity-60"><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr>
+        </thead>
+        <tbody>
+          {topRows.map(r=> <tr key={r.name} className="bg-white/5 hover:bg-white/10">
+            <td className="py-1 px-2 font-medium">{r.name}</td>
+            <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
+            <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
+            <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
+            <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
+          </tr>)}
+        </tbody>
+      </table>
+      <div className="mt-2 text-[10px] opacity-60">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay). Showing top 5 by final weight.</div>
+    </div>}
+    {!loading && !error && topRows.length===0 && <div className="text-[10px] opacity-60">No genre weighting data available.</div>}
+  </CardContent></Card>;
 }
 
 function KPIAndAccountActions(){
