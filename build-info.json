@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T20:53:21",
-  "unixEpoch": 1759798402,
+  "timestamp": "2025-10-06T21:23:36",
+  "unixEpoch": 1759800216,
   "branch": "deploy/staging",
-  "commit": "c323a665",
-  "commitMessage": "feat(theme): centralized semantic theme tokens + partial dashboard refactor",
+  "commit": "c8d444c3",
+  "commitMessage": "feat(eventcard): provenance badge + manual delta + component color tiers",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
