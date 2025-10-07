@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T21:23:36",
-  "unixEpoch": 1759800216,
+  "timestamp": "2025-10-06T21:55:35",
+  "unixEpoch": 1759802136,
   "branch": "deploy/staging",
-  "commit": "c8d444c3",
-  "commitMessage": "feat(eventcard): provenance badge + manual delta + component color tiers",
+  "commit": "9137676e",
+  "commitMessage": "feat(eventcard): layout + ring color + manual contribution calc + genre match pct",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
