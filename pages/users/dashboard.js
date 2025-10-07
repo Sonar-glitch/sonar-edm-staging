@@ -16,81 +16,11 @@ const Badge = ({ className='', children }) => <span className={cn('inline-flex i
 const Button = ({ className='', variant, children, ...props }) => (
   <button className={cn('inline-flex items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors', variant==='outline' ? 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)] text-inherit' : 'bg-[#111827] text-white border-[#111827] hover:opacity-90', className)} {...props}>{children}</button>
 );
-const Input = ({ className='', ...props }) => <input className={cn('border rounded-md px-3 py-2 w-full border-gray-300 dark:border-[rgba(255,255,255,0.16)] bg-white dark:bg-[#131322] text-inherit', className)} {...props} />;
-
-// ---------- Tabs (minimal) ----------
-const TabsContext = React.createContext(null);
-function Tabs({ defaultValue, children }) { const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
-function TabsList({ className='', children }) { return <div className={cn('flex w-full gap-2', className)}>{children}</div>; }
-function TabsTrigger({ value, className='', children, ...props }) { const ctx=useContext(TabsContext); const active=ctx?.value===value; return <button onClick={()=>ctx?.setValue(value)} data-state={active?'active':'inactive'} className={cn('px-3 py-2 rounded-md border text-sm', active? 'bg-[rgba(0,255,255,0.12)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]' : 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)]', className)} {...props}>{children}</button>; }
-function TabsContent({ value, className='', children }) { const ctx=useContext(TabsContext); if(ctx?.value!==value) return null; return <div className={className}>{children}</div>; }
-
-// ---------- Icons (placeholder squares) ----------
-const makeIcon = (label) => ({ size=16, className='' }) => <span aria-label={label} className={cn('inline-block align-middle', className)} style={{ width:size, height:size, background:'currentColor', borderRadius:3 }} />;
-const Music = makeIcon('Music');
-const Users = makeIcon('Users');
-const Headphones = makeIcon('Headphones');
-const MapPin = makeIcon('MapPin');
-const CaretDown = makeIcon('CaretDown');
-const CaretRight = makeIcon('CaretRight');
-
-// ---------- Misc Hooks ----------
-function useKV(key, initialValue) {
-  const [val,setVal]=useState(()=>{ if (typeof window==='undefined') return initialValue; try { const raw=localStorage.getItem(key); return raw!=null? JSON.parse(raw): initialValue; } catch { return initialValue; } });
-  useEffect(()=>{ if(typeof window==='undefined') return; try { localStorage.setItem(key, JSON.stringify(val)); } catch {} },[key,val]);
-  return [val,setVal];
-}
-
-const HoloMiniLogo = ({ size=24, className='' }) => <div className={cn('rounded-xl shadow-md flex items-center justify-center select-none', className)} style={{ width:size, height:size, background:'radial-gradient(100% 100% at 30% 30%, rgba(0,255,255,0.95) 0%, rgba(139,92,246,0.8) 55%, rgba(255,0,204,0.85) 100%)', boxShadow:'0 6px 22px rgba(0,0,0,0.35), inset 0 0 18px rgba(0,255,255,0.25)' }} aria-hidden><span style={{ fontSize:size*0.5, color:'#0B0B12', fontWeight:800, lineHeight:1 }}>♪</span></div>;
-
-// ---------- Dashboard Page ----------
-export default function DashboardPage(){
-  const { status } = useSession();
-  const router = useRouter();
-  useEffect(()=>{ if (status==='unauthenticated') router.replace('/login'); },[status,router]);
-  const { theme } = useTheme();
-  // add modal state
-  const [showAddModal,setShowAddModal]=useState(false);
-  // Hardened admin flag (server authoritative)
-  const [isAdmin,setIsAdmin]=useState(false);
-  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/status'); if(!r.ok) return; const j=await r.json(); if(!dead) setIsAdmin(!!j.isAdmin); } catch{/*silent*/} })(); return ()=>{dead=true}; },[status]);
-
-  // Persistent state
-  const [currentLocation] = useKV('user-location','Toronto, ON');
-  const [musicProfile] = useKV('music-profile',{ topGenres:[], streamingServices:[] });
-
-  // Events state
-  const [events,setEvents]=useState([]);
-  const [loadingEvents,setLoadingEvents]=useState(false);
-  const [eventsError,setEventsError]=useState(null);
-  const [adaptiveEnabled] = useState(true);
-  const [localMode,setLocalMode]=useState(false);
-  const [geo,setGeo]=useState(null);
-  const [savedIds,setSavedIds]=useState(new Set());
-  const [savingInterest,setSavingInterest]=useState(null);
-  // reload flag after new event submission
-  const [reloadEvents,setReloadEvents]=useState(0);
-
-  const [searchQuery,setSearchQuery]=useState('');
-  const [activeFilters,setActiveFilters]=useKV('dash-activeFilters',['all']);
-  const [expandedSections,setExpandedSections]=useKV('dash-expandedSections',{ must:true, weekend:true, upcoming:false });
-  const [openBreakdowns,setOpenBreakdowns]=useState(new Set());
-  const toggleBreakdown=(id)=> setOpenBreakdowns(prev=>{ const n=new Set(prev); n.has(id)? n.delete(id): n.add(id); return n; });
-
-  // Build info & EDM usage (lightweight)
-  const [buildInfo,setBuildInfo]=useState(null);
-  const [buildError,setBuildError]=useState(null);
-  const [edmUsage,setEdmUsage]=useState(null);
-  const [edmLogs,setEdmLogs]=useState(null); // recent edmtrain fetch logs for admins
-  const [loadingEdmLogs,setLoadingEdmLogs]=useState(false);
-
-  // --- Fetch events ---
-  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try { setLoadingEvents(true); setEventsError(null); let url=`/api/events/recommendations?limit=50${adaptiveEnabled?'&adaptive=1':''}`; if(localMode && geo?.lat!=null && geo?.lon!=null) url+=`&lat=${geo.lat}&lon=${geo.lon}`; const r=await fetch(url); if(!r.ok) throw new Error('events '+r.status); const j=await r.json(); const now=Date.now(); const parsed=(j.events||[]).map(e=>{ const d=new Date(e.date || Date.now()); return { id:e.id, artist:e.name||e.title||'Unknown', artists:Array.isArray(e.artists)? e.artists.map(a=> a?.name||a).filter(Boolean): [e.name||e.title].filter(Boolean), date:d.toLocaleDateString(undefined,{month:'short',day:'numeric'}), dateISO:d.toISOString(), time:d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}), venue:e.venue, genres:e.genres||[e.primaryGenre||'Electronic'], price: typeof e.price==='number'? `$${e.price}`: (e.price||'TBA'), vibe:e.vibe||'high-energy', eventType:e.eventType||'dj set', venueType:e.venueType||'club', adaptiveScore:e.adaptiveScore, adaptiveMeta:e.adaptiveMeta, daysAway: Math.floor((d.getTime()-now)/(1000*60*60*24)), provider:e.provider||e.sourceProvider }; }); if(!dead) setEvents(parsed); } catch(e){ if(!dead) setEventsError(e.message);} finally { if(!dead) setLoadingEvents(false);} })(); return ()=>{dead=true}; },[status,adaptiveEnabled,localMode,geo?.lat,geo?.lon,reloadEvents]);
-
-  // Geolocation attempt
-  useEffect(()=>{ if(status!=='authenticated') return; if(geo) return; if(!navigator.geolocation) return; navigator.geolocation.getCurrentPosition(p=> setGeo({lat:+p.coords.latitude.toFixed(4), lon:+p.coords.longitude.toFixed(4)}),()=>{}, {timeout:4000}); },[status,geo]);
-
-  // Saved favourites
+  return <div className="space-y-4">
+    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Music Taste</h2>
+    <Card><CardContent className="text-xs opacity-70">Detailed taste distribution now lives under Profile &gt; Taste for unified context. Adjust manual boosts below.</CardContent></Card>
+    <ManualAdjustmentsPanel />
+  </div>;
   useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/favourites'); if(!r.ok) return; const j=await r.json(); const ids = Array.isArray(j.favourites)? j.favourites.map(f=> String(f.eventId||f._id)).filter(Boolean): []; if(!dead) setSavedIds(new Set(ids)); } catch{} })(); return ()=>{dead=true}; },[status]);
 
   // Build info & EDM usage
@@ -452,6 +382,7 @@ export const DashboardPageStyles = () => (
 // ---------- Profile / Provenance / KPIs ----------
 function ProfilePanel({ theme, openAddModal, isAdmin }){
   const { data:session } = useSession();
+  const [showDeep,setShowDeep]=useState(false);
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Profile Settings</h2>
     <Card><CardContent className="space-y-3 text-sm">
@@ -461,14 +392,80 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <div className="font-semibold">{session?.user?.name||'—'}</div>
           <div className="text-xs opacity-80">{session?.user?.email||'—'}</div>
         </div>
+        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=> !s)}>{showDeep? 'Hide':'Taste'}</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
         </div>}
       </div>
+      {showDeep && <TasteDeepPanel />}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
+  </div>;
+}
+
+// Collapsible taste deep panel inside Profile (merged distribution + characteristics + sources)
+function TasteDeepPanel(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null); const [showAll,setShowAll]=useState(false);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,m]=await Promise.all([
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
+  const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
+  let weeklyMap={}; if(Array.isArray(weekly)){ weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; }); } else if(weekly && typeof weekly==='object'){ for(const [k,v] of Object.entries(weekly)) weeklyMap[k]=(v && (v.change||v.delta))||0; }
+  const baseGenres = Array.isArray(taste?.genrePreferences)
+    ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
+    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base:(g.weight||g.score||g.value||0) })) : []);
+  const rows = baseGenres.slice(0,50).map(g=>{ const manualBoost=manualAdj[g.name]||0; const weeklyBoost=weeklyMap[g.name]||0; const basePct=Math.round((g.base<=1? g.base*100:g.base)); const manualPct=Math.round((manualBoost<=1? manualBoost*100:manualBoost)); const weeklyPct=Math.round((Math.abs(weeklyBoost)<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost)); const finalPct=basePct+manualPct+(weeklyPct>0?weeklyPct:0); return {...g, basePct, manualPct, weeklyPct, finalPct}; }).sort((a,b)=> b.finalPct-a.finalPct);
+  const topRows = rows.slice(0,5);
+  let characteristics=[]; if(taste?.soundCharacteristics && typeof taste.soundCharacteristics==='object' && !Array.isArray(taste.soundCharacteristics)){ characteristics=Object.entries(taste.soundCharacteristics).map(([k,v])=>({name:k,value:(v&&typeof v==='object')?(v.value??v.score??null):v})); }
+  characteristics = characteristics.filter(c=> typeof c.value==='number').slice(0,8);
+  const dataSources = Object.entries(taste?.dataSources||{}).slice(0,8);
+  const baseTotal = rows.reduce((s,r)=> s+r.basePct,0);
+  const manualTotalPos = rows.reduce((s,r)=> s+Math.max(0,r.manualPct),0);
+  const weeklyTotalPos = rows.reduce((s,r)=> s+Math.max(0,r.weeklyPct),0);
+  const weeklyTotalNeg = rows.reduce((s,r)=> s+(r.weeklyPct<0? r.weeklyPct:0),0);
+  const boostedCount = Object.keys(manualAdj).length;
+  const summaryLine = `Base Σ ${baseTotal}% | Manual +${manualTotalPos}% (${boostedCount} boosted) | Weekly +${weeklyTotalPos}%${weeklyTotalNeg? ' '+weeklyTotalNeg+'%':''} | Top Final = ${topRows[0]? topRows[0].finalPct+'%':'—'}`;
+  return <div className="space-y-3">
+    {loading && <div className="text-[10px] opacity-60">Loading taste…</div>}
+    {error && <div className="text-[10px] text-red-400">{error}</div>}
+    {!loading && !error && taste && <>
+      <div className="text-[10px] font-mono bg-black/20 rounded px-2 py-1 overflow-x-auto" title="Distribution KPIs">{summaryLine}</div>
+      <div className="space-y-2">
+        <div className="text-xs font-semibold flex items-center justify-between"><span>Effective Genre Weights {showAll? '(Full List)':'(Top 5)'}</span>{rows.length>5 && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20">{showAll? 'Collapse':'Show All ('+rows.length+')'}</button>}</div>
+        <div className="text-[11px] overflow-auto max-h-60 border border-white/10 rounded-md">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-black/40 backdrop-blur"><tr className="text-[10px] uppercase opacity-70"><th className="py-1 px-2">#</th><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr></thead>
+            <tbody>
+              {(showAll? rows: topRows).map((r,i)=> <tr key={r.name} className="odd:bg-white/5 even:bg-white/[0.03] hover:bg-white/10">
+                <td className="py-1 px-2 text-[10px] opacity-60 tabular-nums">{i+1}</td>
+                <td className="py-1 px-2 font-medium whitespace-nowrap">{r.name}</td>
+                <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
+                <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
+                <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
+                <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="grid md:grid-cols-2 gap-4 pt-2 text-xs">
+        <div className="space-y-1">
+          <div className="text-[10px] uppercase opacity-60">Characteristics</div>
+          {characteristics.map(c=>{ const pct=c.value<=1? Math.round(c.value*100):Math.round(c.value); return <div key={c.name} className="flex justify-between"><span>{c.name}</span><span className="font-semibold text-indigo-300">{pct}%</span></div>; })}
+          {characteristics.length===0 && <div className="opacity-40">None</div>}
+        </div>
+        <div className="space-y-1">
+          <div className="text-[10px] uppercase opacity-60">Data Sources</div>
+          {dataSources.map(([k,meta])=> <div key={k} className="flex justify-between"><span>{k}</span><span className={meta.isRealData? 'text-green-400':'text-yellow-300'}>{meta.isRealData? 'real':'demo'}</span></div>)}
+          {dataSources.length===0 && <div className="opacity-40">None</div>}
+        </div>
+      </div>
+      <div className="text-[10px] opacity-60 leading-relaxed">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay). Final column excludes negative weekly decay for now. KPI roll-up exposes distribution health.</div>
+    </>}
   </div>;
 }
 
