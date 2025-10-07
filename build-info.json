@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T21:55:35",
-  "unixEpoch": 1759802136,
+  "timestamp": "2025-10-06T21:58:55",
+  "unixEpoch": 1759802335,
   "branch": "deploy/staging",
-  "commit": "9137676e",
-  "commitMessage": "feat(eventcard): layout + ring color + manual contribution calc + genre match pct",
+  "commit": "0ebb0d15",
+  "commitMessage": "fix(eventcard): revert header corruption & restore working components",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
