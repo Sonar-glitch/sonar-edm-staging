@@ -418,12 +418,13 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
         </div>}
       </div>
+      {/* Deep dive shows raw taste sources; we always show Effective Weights right after for merged KPI view */}
       {showDeep && <ProvenanceDeepDive />}
-      {/* Integrated Effective Genre Weights (Top 5) inline, keeps wider coverage of existing taste sources */}
-      <EffectiveGenreWeights />
+      <div className="mt-2">
+        <EffectiveGenreWeights />
+      </div>
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
-    <ProfileScoreSummary />
   </div>;
 }
 
@@ -507,59 +508,6 @@ function EffectiveGenreWeights(){
 }
 
 // ---------- Profile Score Summary (base + manual + weekly boosts) ----------
-function ProfileScoreSummary(){
-  const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
-  const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try { setLoading(true); const [t,m]=await Promise.all([
-    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
-  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
-  const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
-  // Normalize weekly object into {genre: change}
-  let weeklyMap = {};
-  if(Array.isArray(weekly)){ weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; }); } else if(weekly && typeof weekly==='object') {
-    for(const [k,v] of Object.entries(weekly)) weeklyMap[k] = (v && (v.change||v.delta)) || 0;
-  }
-  // Base genres with weights
-  const baseGenres = Array.isArray(taste?.genrePreferences)
-    ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
-    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base: (g.weight||g.score||g.value||0) })) : []);
-  // Merge boosts
-  const rows = baseGenres.slice(0,25).map(g=>{
-    const manualBoost = manualAdj[g.name]?.toFixed ? manualAdj[g.name] : manualAdj[g.name] || 0;
-    const weeklyBoost = weeklyMap[g.name] || 0; // already in percentage points (assumption)
-    const basePct = Math.round((g.base<=1? g.base*100: g.base));
-    const manualPct = Math.round((manualBoost<=1? manualBoost*100: manualBoost));
-    const weeklyPct = Math.round((weeklyBoost<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost));
-    const finalPct = basePct + manualPct + (weeklyPct>0? weeklyPct:0);
-    return { ...g, basePct, manualPct, weeklyPct, finalPct };
-  });
-  // Sort by final contribution and take top 5
-  const topRows = rows.sort((a,b)=> b.finalPct - a.finalPct).slice(0,5);
-  return <Card><CardContent className="space-y-3 text-sm">
-    <div className="flex items-center justify-between"><h3 className="font-semibold">Effective Genre Weights (Top 5)</h3>{loading && <span className="text-[10px] opacity-50">Loading…</span>}</div>
-    {error && <div className="text-xs text-red-400">Failed to load: {error}</div>}
-    {!loading && !error && topRows.length>0 && <div className="text-xs overflow-auto max-h-72">
-      <table className="w-full text-left border-separate" style={{borderSpacing:'0 4px'}}>
-        <thead>
-          <tr className="text-[10px] uppercase opacity-60"><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr>
-        </thead>
-        <tbody>
-          {topRows.map(r=> <tr key={r.name} className="bg-white/5 hover:bg-white/10">
-            <td className="py-1 px-2 font-medium">{r.name}</td>
-            <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
-            <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
-            <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
-            <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
-          </tr>)}
-        </tbody>
-      </table>
-      <div className="mt-2 text-[10px] opacity-60">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay). Showing top 5 by final weight.</div>
-    </div>}
-    {!loading && !error && topRows.length===0 && <div className="text-[10px] opacity-60">No genre weighting data available.</div>}
-  </CardContent></Card>;
-}
 
 function KPIAndAccountActions(){
   return <div className="space-y-4">
