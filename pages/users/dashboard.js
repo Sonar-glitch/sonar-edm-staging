@@ -5,7 +5,7 @@ import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-07a';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-07b';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -125,25 +125,24 @@ export default function DashboardPage(){
   const toggleInterest= async (evt)=>{ const id=String(evt.id); if(!id) return; setSavingInterest(id); const has=savedIds.has(id); const next=new Set(savedIds); try { if(has){ const r=await fetch(`/api/user/favourites?eventId=${encodeURIComponent(id)}`,{method:'DELETE'}); if(!r.ok) throw new Error('rm'); next.delete(id);} else { const r=await fetch('/api/user/favourites',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({eventId:id})}); if(!r.ok) throw new Error('add'); next.add(id);} setSavedIds(next); } catch { /* silent */ } finally { setSavingInterest(null);} };
 
   const openSection=(key)=> setExpandedSections(s=> ({...s, [key]: !s[key]}));
-
-  // Stable auth gate: always render a root container to avoid SSR/CSR mismatch.
-  const isAuthed = status==='authenticated';
-  if(!isAuthed){
-    return <div className={cn('min-h-screen flex items-center justify-center text-sm', theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]')}>
-      <div className="flex flex-col items-center gap-3 opacity-80">
-        <HoloMiniLogo size={40} />
-        <div className="font-semibold">{status==='loading'? 'Restoring session…':'Redirecting to login…'}</div>
-        <div className="text-[10px] tracking-wide uppercase">UI {DASHBOARD_UI_REV}</div>
-      </div>
-    </div>;
-  }
-  const rootBg = theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]';
-
-  // Taste profile for overlaps & KPIs
+  // Taste profile hooks MUST be declared before any conditional return to preserve consistent hook order (fixes React error #310).
   const [tasteProfile,setTasteProfile]=useState(null);
   useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/taste-profile'); if(r.ok){ const j=await r.json(); if(!dead) setTasteProfile(j);} } catch{/*silent*/} })(); return ()=>{dead=true}; },[status]);
   const userTopGenres = useMemo(()=>{ const raw=(tasteProfile?.topGenres||tasteProfile?.genres)||[]; return raw.map(g=> (g?.name||g)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
+
+  // Stable auth gate AFTER hooks
+  const isAuthed = status==='authenticated';
+  if(!isAuthed){
+    return <div className={cn('min-h-screen flex items-center justify-center text-sm', theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]')} data-ui-rev={DASHBOARD_UI_REV}>
+      <div className="flex flex-col items-center gap-3 opacity-80">
+        <HoloMiniLogo size={40} />
+        <div className="font-semibold">{status==='loading'? 'Restoring session…':'Redirecting to login…'}</div>
+        <div className="text-[10px] tracking-wide uppercase" data-ui-rev={DASHBOARD_UI_REV}>UI {DASHBOARD_UI_REV}</div>
+      </div>
+    </div>;
+  }
+  const rootBg = theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]';
 
   // ---------- Event Card ----------
   const EventCard = ({ event }) => {
@@ -170,18 +169,13 @@ export default function DashboardPage(){
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xl font-bold">{event.artist}</h3>
               {score!=null && <Badge className="bg-[#10353f] text-cyan-200 border-cyan-500/30 cursor-pointer" title="Adaptive score (click for breakdown)" onClick={()=> toggleBreakdown(event.id)}>{score}%</Badge>}
-              {manualPts!=null && manualPts!==0 && <Badge className="bg-[#3f1035] text-pink-200 border-pink-500/30" title="Manual adjustments net contribution already included in score">+{manualPts} pts</Badge>}
+              {/* Manual adjustment badge removed to simplify card per spec */}
               {(genreOverlap!=null || artistOverlap!=null) && <Badge className="bg-[#1d2438] text-indigo-200 border-indigo-400/30" title="Taste overlap">Genres {genreOverlap??0}% • Artists {artistOverlap??0}%</Badge>}
             </div>
             <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}{provider && <span className="opacity-60"> • {provider}</span>}</div>
             <div className="flex items-center gap-2 flex-wrap">{(event.genres||[]).slice(0,2).map(g=> <Badge key={g} className="bg-orange-100 text-orange-700 border-0">{g}</Badge>)}</div>
             <div className="text-lg font-bold text-blue-600">{event.price==='TBA'? 'Free': event.price}</div>
-            {comp && <div className="grid grid-cols-5 gap-1 pt-1">
-              {Object.entries(comp).slice(0,5).map(([k,v])=>{ const pct=Math.round((v.overall||0)*100); return <div key={k} className="flex flex-col items-center rounded-md p-1" style={{background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.06)'}} title={`${k.replace(/_/g,' ')} score ${(v.overall||0).toFixed(2)} conf ${(v.confidence||0).toFixed(2)}`}>
-                <span className="text-[10px] capitalize truncate max-w-[46px] opacity-70">{k.split('_')[0]}</span>
-                <span className="text-xs font-semibold" style={{color: componentColor(v.overall||0)}}>{pct}</span>
-              </div>; })}
-            </div>}
+            {/* Component mini-bars removed for lean card view */}
           </div>
           <div className="flex flex-col items-center">
             <div className="relative w-20 h-20 cursor-pointer" onClick={()=> toggleBreakdown(event.id)}>
@@ -205,7 +199,7 @@ export default function DashboardPage(){
   // Replace original return block (wrap with modal state)
   // removed legacy addEventModalOpen state (using showAddModal)
 
-  return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)}>
+  return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)} data-ui-rev={DASHBOARD_UI_REV}>
     <DashboardPageStyles />
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
@@ -252,7 +246,7 @@ export default function DashboardPage(){
 // ---------- Header ----------
 function Header({ currentLocation }){
   const { theme } = useTheme();
-  return <div className={cn('border-b sticky top-0 z-20 border-[var(--glass-border)]', theme==='white'? 'bg-[var(--app-page-bg)]/90':'bg-[var(--tiko-page-bg)]/80', 'backdrop-blur')}>
+  return <div className={cn('border-b sticky top-0 z-20 border-[var(--glass-border)]', theme==='white'? 'bg-[var(--app-page-bg)]/90':'bg-[var(--tiko-page-bg)]/80', 'backdrop-blur')} data-ui-rev={DASHBOARD_UI_REV}>
     <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
       <div className="flex items-center gap-3"><HoloMiniLogo /><h1 className="text-xl font-black tracking-tight select-none" style={{ background: 'var(--semantic-brandGradient,linear-gradient(135deg,#00CFFF 0%,#8B5CF6 55%,#FF00CC 100%))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>TIKO</h1><p className="ml-2 text-sm font-semibold tracking-wide" style={{ color:'var(--semantic-interactive,#00CFFF)' }}>Sync Your Sound. Unlock Your Vibe.</p><span className="text-[10px] px-2 py-1 rounded-full bg-white/5 border border-white/10 opacity-70" title="UI Revision">{DASHBOARD_UI_REV}</span></div>
       <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)]"><MapPin size={14} className="text-[var(--tiko-interactive)]" /><span className="font-medium">{currentLocation}</span></div>
