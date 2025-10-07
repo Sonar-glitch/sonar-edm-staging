@@ -419,9 +419,60 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
         </div>}
       </div>
       {showDeep && <ProvenanceDeepDive />}
+      {/* Integrated Effective Genre Weights (Top 5) inline, keeps wider coverage of existing taste sources */}
+      <EffectiveGenreWeights />
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
     <ProfileScoreSummary />
+  </div>;
+}
+
+// Inline Effective Genre Weights table (separate from legacy summary for verification)
+function EffectiveGenreWeights(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
+  const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try { const [t,m]=await Promise.all([
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
+  const weekly = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
+  let weeklyMap = {};
+  if(Array.isArray(weekly)){ weekly.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; }); } else if(weekly && typeof weekly==='object') { for(const [k,v] of Object.entries(weekly)) weeklyMap[k] = (v && (v.change||v.delta)) || 0; }
+  const baseGenres = Array.isArray(taste?.genrePreferences)
+    ? taste.genrePreferences.map(g=> ({ name:g.name, base:(g.weight||0) }))
+    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base: (g.weight||g.score||g.value||0) })) : []);
+  const rows = baseGenres.slice(0,50).map(g=>{
+    const manualBoost = manualAdj[g.name] || 0;
+    const weeklyBoost = weeklyMap[g.name] || 0;
+    const basePct = Math.round((g.base<=1? g.base*100: g.base));
+    const manualPct = Math.round((manualBoost<=1? manualBoost*100: manualBoost));
+    const weeklyPct = Math.round((Math.abs(weeklyBoost)<=1 && weeklyBoost!==0? weeklyBoost*100: weeklyBoost));
+    const finalPct = basePct + manualPct + (weeklyPct>0? weeklyPct:0); // negative weekly shown but not subtracted yet (future decay)
+    return { ...g, basePct, manualPct, weeklyPct, finalPct };
+  });
+  const topRows = rows.sort((a,b)=> b.finalPct - a.finalPct).slice(0,5);
+  return <div className="space-y-2">
+    <div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Effective Genre Weights (Top 5)</h3>{loading && <span className="text-[10px] opacity-50">Loading…</span>}</div>
+    {error && <div className="text-[10px] text-red-400">Failed to load: {error}</div>}
+    {!loading && !error && topRows.length>0 && <div className="text-[11px] overflow-auto">
+      <table className="w-full text-left border-separate" style={{borderSpacing:'0 4px'}}>
+        <thead>
+          <tr className="text-[10px] uppercase opacity-60"><th className="py-1 px-2">Genre</th><th className="py-1 px-2">Base</th><th className="py-1 px-2">Manual</th><th className="py-1 px-2">Weekly</th><th className="py-1 px-2">Final</th></tr>
+        </thead>
+        <tbody>
+          {topRows.map(r=> <tr key={r.name} className="bg-white/5 hover:bg-white/10">
+            <td className="py-1 px-2 font-medium">{r.name}</td>
+            <td className="py-1 px-2 tabular-nums">{r.basePct}%</td>
+            <td className="py-1 px-2 tabular-nums text-cyan-300">{r.manualPct? '+'+r.manualPct+'%':'—'}</td>
+            <td className="py-1 px-2 tabular-nums text-emerald-300">{r.weeklyPct>0? '+'+r.weeklyPct+'%': (r.weeklyPct<0? r.weeklyPct+'%':'—')}</td>
+            <td className="py-1 px-2 tabular-nums font-semibold text-pink-300">{r.finalPct}%</td>
+          </tr>)}
+        </tbody>
+      </table>
+      <div className="mt-1 text-[10px] opacity-60">Precedence: Manual boosts override baseline; Weekly positive deltas add on; negatives displayed (planned future decay). Showing top 5 by final weight.</div>
+    </div>}
+    {!loading && !error && topRows.length===0 && <div className="text-[10px] opacity-50">No genre weighting data.</div>}
   </div>;
 }
 
