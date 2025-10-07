@@ -131,6 +131,20 @@ export default function DashboardPage(){
   const userTopGenres = useMemo(()=>{ const raw=(tasteProfile?.topGenres||tasteProfile?.genres)||[]; return raw.map(g=> (g?.name||g)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
 
+  // KPI data useMemo was previously inline inside JSX (profile tab) AFTER the unauth early return,
+  // causing a hook order change post-login (React error #310). We lift it here so it runs on every render.
+  const kpiData = useMemo(()=>{
+    const total=events.length;
+    const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{});
+    const distinctProviders = Object.keys(providerCounts).length;
+    const uniqueIds = new Set(events.map(e=> e.id)).size;
+    const duplicates = total - uniqueIds;
+    const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp;
+    let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); }
+    const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null);
+    return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion};
+  },[events,tasteProfile,buildInfo]);
+
   // Stable auth gate AFTER hooks
   const isAuthed = status==='authenticated';
   if(!isAuthed){
@@ -226,17 +240,7 @@ export default function DashboardPage(){
           {isAdmin && <BuildFooter buildInfo={buildInfo} buildError={buildError} />}
         </TabsContent>
         <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel /></TabsContent>
-  <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} isAdmin={isAdmin} /><KPIAndAccountActions kpiData={useMemo(()=>{
-          const total=events.length;
-            const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{});
-            const distinctProviders = Object.keys(providerCounts).length;
-            const uniqueIds = new Set(events.map(e=> e.id)).size;
-            const duplicates = total - uniqueIds;
-            const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp;
-            let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); }
-            const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null);
-            return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion};
-        },[events,tasteProfile,buildInfo])} /></TabsContent>
+        <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} isAdmin={isAdmin} /><KPIAndAccountActions kpiData={kpiData} /></TabsContent>
       </Tabs>
     </div>
   {showAddModal && <AddEventModal onClose={()=> setShowAddModal(false)} onSubmitted={()=>{ setShowAddModal(false); setReloadEvents(v=> v+1); }} />}
