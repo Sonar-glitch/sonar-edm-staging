@@ -46,6 +46,8 @@ export default function DashboardPage(){
   const router = useRouter();
   useEffect(()=>{ if (status==='unauthenticated') router.replace('/login'); },[status,router]);
   const { theme } = useTheme();
+  // add modal state
+  const [showAddModal,setShowAddModal]=useState(false);
 
   // Persistent state
   const [currentLocation] = useKV('user-location','Toronto, ON');
@@ -60,6 +62,8 @@ export default function DashboardPage(){
   const [geo,setGeo]=useState(null);
   const [savedIds,setSavedIds]=useState(new Set());
   const [savingInterest,setSavingInterest]=useState(null);
+  // reload flag after new event submission
+  const [reloadEvents,setReloadEvents]=useState(0);
 
   const [searchQuery,setSearchQuery]=useState('');
   const [activeFilters,setActiveFilters]=useKV('dash-activeFilters',['all']);
@@ -71,9 +75,11 @@ export default function DashboardPage(){
   const [buildInfo,setBuildInfo]=useState(null);
   const [buildError,setBuildError]=useState(null);
   const [edmUsage,setEdmUsage]=useState(null);
+  const [edmLogs,setEdmLogs]=useState(null); // recent edmtrain fetch logs for admins
+  const [loadingEdmLogs,setLoadingEdmLogs]=useState(false);
 
   // --- Fetch events ---
-  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try { setLoadingEvents(true); setEventsError(null); let url=`/api/events/recommendations?limit=50${adaptiveEnabled?'&adaptive=1':''}`; if(localMode && geo?.lat!=null && geo?.lon!=null) url+=`&lat=${geo.lat}&lon=${geo.lon}`; const r=await fetch(url); if(!r.ok) throw new Error('events '+r.status); const j=await r.json(); const now=Date.now(); const parsed=(j.events||[]).map(e=>{ const d=new Date(e.date || Date.now()); return { id:e.id, artist:e.name||e.title||'Unknown', artists:Array.isArray(e.artists)? e.artists.map(a=> a?.name||a).filter(Boolean): [e.name||e.title].filter(Boolean), date:d.toLocaleDateString(undefined,{month:'short',day:'numeric'}), dateISO:d.toISOString(), time:d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}), venue:e.venue, genres:e.genres||[e.primaryGenre||'Electronic'], price: typeof e.price==='number'? `$${e.price}`: (e.price||'TBA'), vibe:e.vibe||'high-energy', eventType:e.eventType||'dj set', venueType:e.venueType||'club', adaptiveScore:e.adaptiveScore, adaptiveMeta:e.adaptiveMeta, daysAway: Math.floor((d.getTime()-now)/(1000*60*60*24)), provider:e.provider||e.sourceProvider }; }); if(!dead) setEvents(parsed); } catch(e){ if(!dead) setEventsError(e.message);} finally { if(!dead) setLoadingEvents(false);} })(); return ()=>{dead=true}; },[status,adaptiveEnabled,localMode,geo?.lat,geo?.lon]);
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try { setLoadingEvents(true); setEventsError(null); let url=`/api/events/recommendations?limit=50${adaptiveEnabled?'&adaptive=1':''}`; if(localMode && geo?.lat!=null && geo?.lon!=null) url+=`&lat=${geo.lat}&lon=${geo.lon}`; const r=await fetch(url); if(!r.ok) throw new Error('events '+r.status); const j=await r.json(); const now=Date.now(); const parsed=(j.events||[]).map(e=>{ const d=new Date(e.date || Date.now()); return { id:e.id, artist:e.name||e.title||'Unknown', artists:Array.isArray(e.artists)? e.artists.map(a=> a?.name||a).filter(Boolean): [e.name||e.title].filter(Boolean), date:d.toLocaleDateString(undefined,{month:'short',day:'numeric'}), dateISO:d.toISOString(), time:d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}), venue:e.venue, genres:e.genres||[e.primaryGenre||'Electronic'], price: typeof e.price==='number'? `$${e.price}`: (e.price||'TBA'), vibe:e.vibe||'high-energy', eventType:e.eventType||'dj set', venueType:e.venueType||'club', adaptiveScore:e.adaptiveScore, adaptiveMeta:e.adaptiveMeta, daysAway: Math.floor((d.getTime()-now)/(1000*60*60*24)), provider:e.provider||e.sourceProvider }; }); if(!dead) setEvents(parsed); } catch(e){ if(!dead) setEventsError(e.message);} finally { if(!dead) setLoadingEvents(false);} })(); return ()=>{dead=true}; },[status,adaptiveEnabled,localMode,geo?.lat,geo?.lon,reloadEvents]);
 
   // Geolocation attempt
   useEffect(()=>{ if(status!=='authenticated') return; if(geo) return; if(!navigator.geolocation) return; navigator.geolocation.getCurrentPosition(p=> setGeo({lat:+p.coords.latitude.toFixed(4), lon:+p.coords.longitude.toFixed(4)}),()=>{}, {timeout:4000}); },[status,geo]);
@@ -177,6 +183,9 @@ export default function DashboardPage(){
     </Card>;
   };
 
+  // Replace original return block (wrap with modal state)
+  // removed legacy addEventModalOpen state (using showAddModal)
+
   return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)}>
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
@@ -188,16 +197,17 @@ export default function DashboardPage(){
         </TabsList>
         <TabsContent value="events" className="space-y-4 mt-4">
           <SearchBar query={searchQuery} setQuery={setSearchQuery} />
-          <QuickAddCTA />
+          <QuickAddCTA onOpen={()=> setShowAddModal(true)} />
           <FilterBar activeFilters={activeFilters} toggleFilter={toggleFilter} savedCount={savedIds.size} />
-          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo} mustSeeThreshold={mustSeeThreshold} />
+          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo} mustSeeThreshold={mustSeeThreshold} loadingLogs={loadingEdmLogs} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=80'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j); } } finally { setLoadingEdmLogs(false);} }} />
+          {edmLogs && <div className="text-[10px] font-mono bg-black/30 rounded p-2 max-h-60 overflow-auto space-y-1"><div className="opacity-60 mb-1">Recent EDMtrain Logs (latest first)</div>{(edmLogs.logs||[]).map(l=> <div key={l.ts+'-'+l.action}>{new Date(l.ts).toISOString()} {l.action} {l.source||''} {l.reason||''} {l.error? ('ERR='+l.error): ''}</div>)}{!edmLogs.logs?.length && <div className="opacity-50">No logs.</div>}</div>}
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
-          {(!loadingEvents && !eventsError && filteredEvents.length===0) && <div className="text-sm opacity-70 pl-1">No events matched.</div>}
+          {(!loadingEvents && !eventsError && filteredEvents.length===0) && <DiagnosticsEmptyState adaptive={adaptiveEnabled} />}
           <BuildFooter buildInfo={buildInfo} buildError={buildError} />
         </TabsContent>
         <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel /></TabsContent>
-        <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} /><DataProvenancePanel /><KPIAndAccountActions kpiData={useMemo(()=>{
+  <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} /><KPIAndAccountActions kpiData={useMemo(()=>{
           const total=events.length;
             const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{});
             const distinctProviders = Object.keys(providerCounts).length;
@@ -210,6 +220,7 @@ export default function DashboardPage(){
         },[events,tasteProfile,buildInfo])} /></TabsContent>
       </Tabs>
     </div>
+  {showAddModal && <AddEventModal onClose={()=> setShowAddModal(false)} onSubmitted={()=>{ setShowAddModal(false); setReloadEvents(v=> v+1); }} />}
   </div>;
 }
 
@@ -226,16 +237,39 @@ function Header({ currentLocation }){
 
 // ---------- Event Breakdown (inline) ----------
 function EventBreakdown({ meta }){
+  const basePct = meta.base_score!=null? Math.round(meta.base_score*100): null;
+  const finalPct = meta.final_score!=null? Math.round(meta.final_score*100): null;
   return <div className="mt-5 border-t border-white/10 pt-4 space-y-3 text-sm">
-    <div className="font-medium flex items-center justify-between"><span>Score Breakdown</span><span className="text-xs opacity-60 truncate max-w-[240px]">{meta.explanation}</span></div>
+    <div className="font-medium flex items-center justify-between flex-wrap gap-2"><span>Score Breakdown</span><span className="text-xs opacity-60 truncate max-w-[260px]">{meta.explanation}</span></div>
+    <div className="flex items-center gap-3 text-xs bg-white/5 rounded px-3 py-2">
+      <div className="flex flex-col"><span className="uppercase tracking-wide opacity-60 text-[10px]">Base</span><span className="font-semibold text-cyan-300">{basePct!=null? basePct: '—'}%</span></div>
+      <span className="opacity-40">→</span>
+      <div className="flex flex-col"><span className="uppercase tracking-wide opacity-60 text-[10px]">Final</span><span className="font-semibold text-pink-300">{finalPct!=null? finalPct: '—'}%</span></div>
+      {meta.niche?.is_niche && <div className="text-[10px] px-2 py-1 rounded bg-fuchsia-600/20 text-fuchsia-300">Niche +{Math.round(((meta.final_score||0)-(meta.base_score||0))*100)} pts</div>}
+      {meta.penaltiesApplied?.total_penalty>0 && <div className="text-[10px] px-2 py-1 rounded bg-yellow-500/20 text-yellow-300">Penalty -{Math.round(meta.penaltiesApplied.total_penalty*100)}%</div>}
+    </div>
     <div className="grid gap-2">
       {Object.entries(meta.components || {}).map(([k,v])=>{ const w= meta.adaptiveWeights?.[k] ?? 0; const pct=Math.round((v.overall||0)*100); return <div key={k} className="flex items-center justify-between bg-white/5 rounded px-2 py-1 text-xs">
         <div className="flex flex-col"><span className="uppercase tracking-wide opacity-70 text-[10px]">{k.replace(/_/g,' ')}</span><span className="text-[10px] opacity-50">conf {(v.confidence||0).toFixed(2)} • w {w.toFixed(2)}</span></div>
         <div className="text-sm font-semibold">{pct}</div>
       </div>; })}
     </div>
-    {meta.penaltiesApplied?.total_penalty>0 && <div className="text-[10px] opacity-70">Penalties {Math.round(meta.penaltiesApplied.total_penalty*100)}%</div>}
-    {meta.niche?.is_niche && <div className="text-[10px] opacity-70">Niche boost factor {(meta.niche.nicheFactor||0).toFixed(2)}</div>}
+  </div>;
+}
+
+// Empty state diagnostics component
+function DiagnosticsEmptyState({ adaptive }){
+  const [debugData,setDebugData]=useState(null);
+  const [loading,setLoading]=useState(false);
+  const run= async()=>{ try{ setLoading(true); const r=await fetch(`/api/events/recommendations?limit=5${adaptive?'&adaptive=1':''}&debug=1`); const j=await r.json(); setDebugData(j); } finally { setLoading(false);} };
+  return <div className="text-xs space-y-2 p-4 rounded-xl bg-white/5 border border-white/10">
+    <div className="font-semibold">No events matched</div>
+    <div className="opacity-70">Use diagnostics to see upstream status & normalization.</div>
+    <div><Button onClick={run} disabled={loading} className="rounded-full px-4 py-1 text-xs">{loading?'Running…':'Run diagnostics'}</Button></div>
+    {debugData && <div className="space-y-1">
+      {debugData.reason && <div className="opacity-80">Reason: <span className="font-mono">{debugData.reason}</span></div>}
+      {debugData.debug?.normalizationLogs && <div className="max-h-40 overflow-auto font-mono bg-black/30 rounded p-2 text-[10px]">{JSON.stringify(debugData.debug.normalizationLogs,null,2)}</div>}
+    </div>}
   </div>;
 }
 
@@ -256,12 +290,12 @@ function EventsSections({ must, weekend, upcoming, expanded, openSection, slice,
 
 // ---------- Search / Filters / Headers ----------
 function SearchBar({ query, setQuery }){ return <div className="relative"><Input placeholder="Search events, artists…" value={query} onChange={e=> setQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><Music size={18} /></div></div>; }
-function QuickAddCTA(){ return <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">Missing an event? </span><span className="opacity-75">Share the link.</span></div><Button className="rounded-full px-4 py-1 text-sm h-8">Add event</Button></CardContent></Card>; }
+function QuickAddCTA({ onOpen }){ return <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">Missing an event? </span><span className="opacity-75">Share the link.</span></div><Button className="rounded-full px-4 py-1 text-sm h-8" onClick={onOpen}>Add event</Button></CardContent></Card>; }
 function FilterBar({ activeFilters, toggleFilter, savedCount }){
   const filters=['favourites','edm-only'];
   return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `interested${savedCount? ' ('+savedCount+')':''}`: f.replace('-', ' '); return <Button key={f} variant={activeFilters.includes(f)? undefined:'outline'} onClick={()=> toggleFilter(f)} className="rounded-full px-4 capitalize">{label}</Button>; })}</div>;
 }
-function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo, mustSeeThreshold }){
+function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo, mustSeeThreshold, onFetchLogs, loadingLogs }){
   return <div className="flex items-center justify-between">
     <h2 className="text-2xl font-bold">Events Matching Your Vibe</h2>
     <div className="flex items-center gap-2">
@@ -269,6 +303,7 @@ function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalM
       <Badge className="bg-green-100 text-green-700 border-0">{loading? 'Loading':'Real Data'}</Badge>
       {mustSeeThreshold!=null && <Badge className="bg-white/5 border-0 text-[var(--semantic-textSecondary,#b3b3b3)]" title="Dynamic 85th percentile threshold (min 70)">Must≥{mustSeeThreshold}</Badge>}
       {edmUsage && edmUsage.ok && edmUsage.enabled && edmUsage.usage && <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 border-purple-400/40" title={`EDMtrain usage hour ${edmUsage.usage.hourly.used}/${edmUsage.usage.hourly.limit}`}>EDM {edmUsage.usage.hourly.used}/{edmUsage.usage.hourly.limit}</Badge>}
+      {edmUsage && <Button variant="outline" className="rounded-full px-4 py-1 text-xs" disabled={loadingLogs} onClick={onFetchLogs}>{loadingLogs? 'Logs…':'Fetch Logs'}</Button>}
       <Button variant={localMode? undefined:'outline'} className="rounded-full px-4 py-1 text-xs" onClick={()=>{ if(!localMode){ if(navigator.geolocation){ navigator.geolocation.getCurrentPosition(pos=>{ setGeo({lat:+pos.coords.latitude.toFixed(4), lon:+pos.coords.longitude.toFixed(4)}); setLocalMode(true); },()=> setLocalMode(false),{timeout:5000}); } else setLocalMode(false);} else setLocalMode(false); }}>{localMode? 'Local On':'Local Off'}</Button>
     </div>
   </div>;
@@ -278,60 +313,63 @@ function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opa
 
 // ---------- Music Taste Panel ----------
 function MusicTastePanel(){
-  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); setError(null); const eps=['/api/user/taste-profile','/api/spotify/user-taste']; for(const ep of eps){ try{ const r=await fetch(ep); if(!r.ok) continue; const j=await r.json(); if(dead) return; setTaste(j); break;} catch{}} } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); setError(null); const tReq=fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null); const mReq=fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null); const [t,m]=await Promise.all([tReq,mReq]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const arr = (v)=> Array.isArray(v)? v: v && typeof v==='object'? Object.values(v): [];
-  const topGenres = arr(taste?.topGenres || taste?.genres).slice(0,12);
-  const topArtists = arr(taste?.topArtists || taste?.artists).slice(0,10);
+  const derivedGenres = (()=>{ if(Array.isArray(taste?.topGenres) && taste.topGenres.length) return taste.topGenres.map(g=> g.name||g.genre||g); if(Array.isArray(taste?.genrePreferences)) return [...taste.genrePreferences].sort((a,b)=> (b.weight||0)-(a.weight||0)).map(g=> g.name).slice(0,12); return []; })();
+  const topGenres = derivedGenres.slice(0,12);
+  const boostedArtists = Object.keys(manual?.manual_adjustments?.boosted_artists||{});
+  const topArtists = (Array.isArray(taste?.topArtists) && taste.topArtists.length? taste.topArtists.map(a=> a.name||a.artist||a): boostedArtists).slice(0,10);
   let characteristics=[]; if(taste?.soundCharacteristics && typeof taste.soundCharacteristics==='object' && !Array.isArray(taste.soundCharacteristics)){ characteristics=Object.entries(taste.soundCharacteristics).map(([k,v])=> ({name:k, value:(v&&typeof v==='object')? (v.value??v.score??null): v})); } else { characteristics=arr(taste?.characteristics).map(c=> ({ name: c?.name||c?.metric||'metric', value: c?.value ?? c?.score ?? null })); }
-  characteristics = characteristics.filter(c=>c.name).slice(0,8);
+  characteristics = characteristics.filter(c=>c.name && typeof c.value==='number').slice(0,8);
+  const weekly = taste?.weeklyDeltas;
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Your Music Taste & Preferences</h2>
     {loading && <div className="grid gap-3">{Array.from({length:3}).map((_,i)=><Card key={i}><CardContent className="animate-pulse space-y-3"><div className="h-4 bg-white/10 rounded w-24" /><div className="h-3 bg-white/10 rounded w-3/4" /><div className="h-4 bg-white/10 rounded w-1/2" /></CardContent></Card>)}</div>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
     {!loading && !error && taste && <>
-      <Card><CardContent><h3 className="font-semibold mb-2">Top Genres</h3><div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const label=g?.name||g; return <Badge key={label} className="bg-[rgba(0,255,255,0.1)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{label}</Badge>; })}{topGenres.length===0 && <div className="text-xs opacity-70">No genres.</div>}</div></CardContent></Card>
-      <Card><CardContent><h3 className="font-semibold mb-2">Top Artists</h3><ol className="list-decimal ml-5 space-y-1 text-sm opacity-90">{topArtists.map(a=>{ const label=a?.name||a?.artist||a; return <li key={label}>{label}</li>; })}{topArtists.length===0 && <div className="text-xs opacity-70">No artists.</div>}</ol></CardContent></Card>
-      <Card><CardContent><h3 className="font-semibold mb-2">Characteristics</h3><div className="grid grid-cols-2 gap-2 text-sm">{characteristics.map(c=>{ const pct = typeof c.value==='number' && c.value<=1? Math.round(c.value*100): (typeof c.value==='number'? Math.round(c.value): null); return <div key={c.name} className="flex justify-between bg-black/10 dark:bg:white/5 rounded-md px-2 py-1"><span>{c.name}</span><span className="font-semibold">{pct!=null? pct+'%':''}</span></div>; })}{characteristics.length===0 && <div className="text-xs opacity-70">No metrics.</div>}</div></CardContent></Card>
+      <Card><CardContent><h3 className="font-semibold mb-2">Top Genres</h3><div className="flex flex-wrap gap-2">{topGenres.map(label=> <Badge key={label} className="bg-[rgba(0,255,255,0.1)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{label}</Badge>)}{topGenres.length===0 && <div className="text-xs opacity-70">No genres.</div>}</div></CardContent></Card>
+      <Card><CardContent><h3 className="font-semibold mb-2">Top Artists</h3><ol className="list-decimal ml-5 space-y-1 text-sm opacity-90">{topArtists.map(label=> <li key={label}>{label}</li>)}{topArtists.length===0 && <div className="text-xs opacity-70">No artists.</div>}</ol></CardContent></Card>
+      <Card><CardContent><h3 className="font-semibold mb-2">Characteristics</h3><div className="grid grid-cols-2 gap-2 text-sm">{characteristics.map(c=>{ const pct = c.value<=1? Math.round(c.value*100): Math.round(c.value); return <div key={c.name} className="flex justify-between bg-black/10 dark:bg:white/5 rounded-md px-2 py-1"><span>{c.name}</span><span className="font-semibold">{pct}%</span></div>; })}{characteristics.length===0 && <div className="text-xs opacity-70">No metrics.</div>}</div></CardContent></Card>
+      {weekly && <Card><CardContent><h3 className="font-semibold mb-2">Weekly Deltas</h3><div className="grid md:grid-cols-2 gap-3 text-xs"><div><div className="font-semibold mb-1">Genres</div><ul className="space-y-1">{weekly.topGenres?.slice(0,5).map(g=> <li key={g.name} className="flex justify-between"><span>{g.name}</span><span className={g.delta>0? 'text-green-400': g.delta<0? 'text-red-400':'opacity-60'}>{g.delta>0? '+':''}{g.delta}</span></li>) || <li className="opacity-60">—</li>}</ul></div><div><div className="font-semibold mb-1">Characteristics</div><ul className="space-y-1">{weekly.soundCharacteristics?.slice(0,5).map(c=> <li key={c.key} className="flex justify-between"><span>{c.key}</span><span className={c.delta>0? 'text-green-400': c.delta<0? 'text-red-400':'opacity-60'}>{c.delta>0? '+':''}{c.delta}</span></li>) || <li className="opacity-60">—</li>}</ul></div></div><div className="mt-2 text-[10px] opacity-60">Derived from last profile build (0 = no change placeholder).</div></CardContent></Card>}
     </>}
     {!loading && !error && !taste && <Card><CardContent>No taste data yet.</CardContent></Card>}
   </div>;
 }
 
 // ---------- Profile / Provenance / KPIs ----------
-function ProfilePanel({ theme }){
+function ProfilePanel({ theme, openAddModal }){
   const { data:session } = useSession();
-  const { changeTheme } = useTheme();
-  const [updating,setUpdating]=useState(false);
-  const themes=['black','dark','neon','purple','white'];
-  const apply=(t)=>{ setUpdating(true); changeTheme(t); setTimeout(()=> setUpdating(false),400); };
+  const [showDeep,setShowDeep]=useState(false);
+  const isAdmin = session?.user?.email && (session.user.email.toLowerCase().includes('furqanz') || session.user.email.toLowerCase()===process.env.NEXT_PUBLIC_ADMIN_EMAIL?.toLowerCase());
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Profile Settings</h2>
-    <Card><CardContent className="space-y-2 text-sm"><div><span className="font-semibold">User:</span> {session?.user?.name||'—'}</div><div><span className="font-semibold">Email:</span> {session?.user?.email||'—'}</div><div><span className="font-semibold">Theme:</span> <span className="uppercase tracking-wide">{theme}</span></div></CardContent></Card>
-    <Card><CardContent><h3 className="font-semibold mb-2">Appearance</h3><div className="flex flex-wrap gap-2">{themes.map(t=> <Button key={t} onClick={()=>apply(t)} variant={t===theme? undefined:'outline'} className="rounded-full px-4 py-1 text-xs">{t}</Button>)}</div>{updating && <div className="text-xs mt-2 opacity-70">Applying…</div>}</CardContent></Card>
+    <Card><CardContent className="space-y-3 text-sm">
+      <div className="flex items-center gap-3">
+        <div className="relative w-14 h-14 rounded-full bg-gradient-to-br from-cyan-400 to-fuchsia-500 flex items-center justify-center font-bold text-lg cursor-pointer" title="Change avatar (placeholder)" onClick={()=>alert('Avatar update coming soon')}>{(session?.user?.name||'U')?.slice(0,2).toUpperCase()}</div>
+        <div className="flex-1">
+          <div className="font-semibold">{session?.user?.name||'—'}</div>
+          <div className="text-xs opacity-80">{session?.user?.email||'—'}</div>
+        </div>
+        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=>!s)}>{showDeep? 'Hide':'Taste'}</Button>
+        <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
+        {isAdmin && <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Admin</Button>}
+      </div>
+      {showDeep && <ProvenanceDeepDive />}
+      <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
+    </CardContent></Card>
     <ManualAdjustmentsPanel />
   </div>;
 }
 
-function KPIAndAccountActions({ kpiData }){
+function KPIAndAccountActions(){
   return <div className="space-y-4">
-    <Card><CardContent><h3 className="font-semibold mb-2">Account Connections</h3><div className="flex flex-wrap gap-2 text-xs">{['Spotify','Apple Music','SoundCloud'].map(s=> <Badge key={s} className="bg-[rgba(0,255,255,0.08)] border-[rgba(0,255,255,0.25)] text-[#00FFFF]">{s}: <span className="opacity-70 ml-1">Not connected</span></Badge>)}</div><div className="mt-3 flex flex-wrap gap-2"><Button className="rounded-full px-4 py-1 text-xs">Connect Spotify</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Connect SoundCloud</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Connect Apple Music</Button></div></CardContent></Card>
-    <Card><CardContent><h3 className="font-semibold mb-2">KPIs & Indicators</h3><ul className="text-xs space-y-1 opacity-80 list-disc ml-5">
-      <li>Source coverage: <span className="font-semibold">{kpiData?.sourceCoverage? `${kpiData.sourceCoverage.distinct} providers / ${kpiData.sourceCoverage.total} events`:'—'}</span></li>
-      <li>Personalization freshness: <span className="font-semibold">{kpiData?.personalizationFreshnessHours!=null? `${kpiData.personalizationFreshnessHours}h`:'—'}</span></li>
-      <li>Event dedupe quality: <span className="font-semibold">{kpiData?.dedupeQuality? `${kpiData.dedupeQuality.unique}/${kpiData.dedupeQuality.total} unique (${kpiData.dedupeQuality.duplicates} dup)`:'—'}</span></li>
-      <li>Scoring model version: <span className="font-semibold">{kpiData?.modelVersion||'—'}</span></li>
-    </ul><div className="mt-2 text-[10px] opacity-60">Dynamic metrics derived client-side.</div></CardContent></Card>
-    <Card><CardContent><h3 className="font-semibold mb-2">Account Actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Manage Settings</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Sign Out</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">End Session</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Delete Account</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Admin Controls</Button></div><div className="mt-2 text-[10px] opacity-60">(Inactive placeholders)</div></CardContent></Card>
+    <Card><CardContent><h3 className="font-semibold mb-2">Account Connections</h3><div className="text-xs opacity-70">Integration UI pending — previous badges were placeholders.</div></CardContent></Card>
+    <Card><CardContent><h3 className="font-semibold mb-2">Account Actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Sign Out</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Delete Account</Button></div><div className="mt-2 text-[10px] opacity-60">KPIs will move to admin tooling.</div></CardContent></Card>
   </div>;
 }
 
-function DataProvenancePanel(){
-  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [t,m]=await Promise.all([ fetch('/api/user/taste-profile').then(r=> r.ok? r.json(): null).catch(()=>null), fetch('/api/user/manual-adjustments').then(r=> r.ok? r.json(): null).catch(()=>null) ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const genrePrefs = taste?.genrePreferences?.length || 0; const interactionGenres= taste?.interaction_stats?.recency_genre_counts ? Object.keys(taste.interaction_stats.recency_genre_counts).length: 0; const manualCounts = manual?.counts || {};
-  return <Card><CardContent className="space-y-2 text-xs"><h3 className="font-semibold mb-1">Data Provenance</h3>{loading && <div className="opacity-60">Loading…</div>}{error && <div className="text-red-400">{error}</div>}{!loading && !error && <div className="grid grid-cols-2 gap-2">{[['Genres',genrePrefs],['Interaction Genres',interactionGenres],['Boosted Genres',manualCounts.boosted_genres||0],['Disliked Genres',manualCounts.disliked_genres||0],['Boosted Artists',manualCounts.boosted_artists||0],['Disliked Artists',manualCounts.disliked_artists||0]].map(([k,v])=> <div key={k} className="bg-black/10 dark:bg-white/5 rounded p-2 flex flex-col"><span className="opacity-60">{k}</span><span className="font-semibold text-sm">{v}</span></div>)}</div>}<div className="text-[10px] opacity-50">Counts power adaptive weight confidence.</div></CardContent></Card>;
-}
+// (DataProvenancePanel removed – will reappear in admin / diagnostics view.)
 
 // ---------- Manual Adjustments ----------
 function ManualAdjustmentsPanel(){
@@ -344,5 +382,84 @@ function ManualAdjustmentsPanel(){
 }
 function AdjustmentBucket({ cfg, data, updateBucket }){ const entries=Object.entries(data?.[cfg.key]||{}); return <div className="space-y-2"><div className="flex items-center justify-between"><h4 className="font-semibold text-sm" style={{color:cfg.accent}}>{cfg.label}</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=>{ entries.forEach(([k])=> updateBucket(cfg.key,k,null)); }}>clear</button></div>{entries.length===0 && <div className="text-[10px] opacity-50">None</div>}<div className="space-y-1">{entries.map(([k,v])=> <div key={k} className="flex items-center gap-2 text-xs"><span className="w-28 truncate" title={k}>{k}</span><input type="range" min={0} max={1} step={0.05} value={v} onChange={e=> updateBucket(cfg.key,k,Number(e.target.value))} className="flex-1" /><span className="w-8 text-right tabular-nums">{Math.round(v*100)}</span><button onClick={()=> updateBucket(cfg.key,k,null)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">✕</button></div>)}</div><AddEntryForm bucket={cfg.key} onAdd={(name)=> updateBucket(cfg.key,name,1)} placeholder={cfg.label.includes('Genres')?'Add genre':'Add artist'} /></div>; }
 function AddEntryForm({ bucket, onAdd, placeholder }){ const [val,setVal]=useState(''); return <form onSubmit={e=>{ e.preventDefault(); const k=val.trim().toLowerCase(); if(k){ onAdd(k); setVal(''); } }} className="flex items-center gap-2 mt-1"><input value={val} onChange={e=> setVal(e.target.value)} placeholder={placeholder} className="flex-1 bg-black/20 dark:bg-white/10 rounded px-2 py-1 text-xs outline-none" /><button type="submit" className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20">Add</button></form>; }
+
+// ---------- Provenance Deep Dive ----------
+function ProvenanceDeepDive(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,m]=await Promise.all([
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  if(loading) return <div className="text-[10px] opacity-60">Loading taste…</div>;
+  if(error) return <div className="text-[10px] text-red-400">{error}</div>;
+  if(!taste) return <div className="text-[10px] opacity-60">No taste data.</div>;
+  const genrePrefs = (taste.genrePreferences||[]).slice(0,25);
+  const manualAdj = manual?.manual_adjustments||{};
+  return <div className="space-y-3 text-xs">
+    <div className="font-semibold">Music Profile Deep Dive</div>
+    <div className="grid md:grid-cols-2 gap-3">
+      <div className="space-y-1">
+        <div className="text-[10px] uppercase opacity-60">Top Genres (weighted)</div>
+        <ul className="space-y-0.5 max-h-48 overflow-auto pr-1">{genrePrefs.map(g=> <li key={g.name} className="flex justify-between"><span>{g.name}</span><span className="opacity-70">{Math.round((g.weight||0)*100)}%</span></li>)}</ul>
+      </div>
+      <div className="space-y-2">
+        <div className="text-[10px] uppercase opacity-60">Manual Boosts</div>
+        {Object.entries(manualAdj.boosted_genres||{}).length===0 && Object.entries(manualAdj.boosted_artists||{}).length===0 && <div className="opacity-50">None</div>}
+        {Object.entries(manualAdj.boosted_genres||{}).map(([k,v])=> <div key={k} className="flex justify-between"><span>{k}</span><span className="text-cyan-300">+{Math.round(v*100)}%</span></div>)}
+        {Object.entries(manualAdj.boosted_artists||{}).map(([k,v])=> <div key={k} className="flex justify-between"><span>{k}</span><span className="text-cyan-300">+{Math.round(v*100)}%</span></div>)}
+      </div>
+    </div>
+    <div className="grid md:grid-cols-2 gap-3">
+      <div>
+        <div className="text-[10px] uppercase opacity-60 mb-1">Characteristics</div>
+        <ul className="space-y-0.5">{Object.entries(taste.soundCharacteristics||{}).filter(([k,v])=> typeof v==='number').map(([k,v])=> <li key={k} className="flex justify-between"><span>{k}</span><span>{Math.round((v<=1?v*100:v))}%</span></li>)}</ul>
+      </div>
+      <div>
+        <div className="text-[10px] uppercase opacity-60 mb-1">Data Sources</div>
+        <ul className="space-y-0.5 max-h-40 overflow-auto pr-1">{Object.entries(taste.dataSources||{}).map(([k,meta])=> <li key={k} className="flex justify-between"><span>{k}</span><span className={meta.isRealData? 'text-green-400':'text-yellow-300'}>{meta.isRealData? 'real':'demo'}</span></li>)}</ul>
+      </div>
+    </div>
+  </div>;
+}
+
+// ---------- Add Event Modal ----------
+function AddEventModal({ onClose, onSubmitted }){
+  const [step,setStep]=useState(0);
+  const [link,setLink]=useState('');
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState(null);
+  const [meta,setMeta]=useState(null);
+  const [form,setForm]=useState({ title:'', date:'', venueName:'', city:'', ticketUrl:'', artists:'', genres:'' });
+  const [submitted,setSubmitted]=useState(false);
+  const validate=()=> link.startsWith('http://') || link.startsWith('https://');
+  const scrape= async()=>{ if(!validate()) return setError('Enter a valid URL'); setError(null); setLoading(true); try{ const r=await fetch('/api/events/validate-link?url='+encodeURIComponent(link)); if(r.ok){ const j=await r.json(); setMeta(j); setForm(f=>({ ...f, title:j?.title||f.title, ticketUrl: link })); setStep(1);} else setError('Validation failed'); } catch(e){ setError(e.message);} finally { setLoading(false);} };
+  const submit= async()=>{ setError(null); setLoading(true); try{ const payload={ ...form, artists: form.artists.split(',').map(s=>s.trim()).filter(Boolean), genres: form.genres.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean) }; const r=await fetch('/api/events/submit',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}); if(r.ok){ setSubmitted(true); setTimeout(()=>{ onSubmitted(); },600); } else { const j=await r.json().catch(()=>({})); setError(j.error||'Submit failed'); } } catch(e){ setError(e.message);} finally { setLoading(false);} };
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur">
+    <div className="w-full max-w-lg bg-[#0f1624] border border-white/10 rounded-2xl p-6 space-y-4 relative">
+      <button onClick={onClose} className="absolute top-2 right-2 text-xs opacity-60 hover:opacity-100">✕</button>
+      {step===0 && <div className="space-y-4">
+        <h3 className="text-lg font-semibold">Submit an Event</h3>
+        <p className="text-xs opacity-70">Paste a ticket or official event link. We’ll validate & prefill details.</p>
+        <Input value={link} onChange={e=> setLink(e.target.value)} placeholder="https://..." />
+        {error && <div className="text-xs text-red-400">{error}</div>}
+        <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose} className="rounded-full px-4 py-1 text-xs">Cancel</Button><Button disabled={loading} onClick={scrape} className="rounded-full px-4 py-1 text-xs">{loading?'Checking…':'Validate'}</Button></div>
+      </div>}
+      {step===1 && <div className="space-y-4">
+        <h3 className="text-lg font-semibold">Event Details</h3>
+        <div className="grid gap-2 text-xs">
+          <Input placeholder="Title" value={form.title} onChange={e=> setForm(f=>({...f,title:e.target.value}))} />
+          <Input placeholder="Date (YYYY-MM-DD)" value={form.date} onChange={e=> setForm(f=>({...f,date:e.target.value}))} />
+            <Input placeholder="Venue Name" value={form.venueName} onChange={e=> setForm(f=>({...f,venueName:e.target.value}))} />
+          <Input placeholder="City" value={form.city} onChange={e=> setForm(f=>({...f,city:e.target.value}))} />
+          <Input placeholder="Artists (comma separated)" value={form.artists} onChange={e=> setForm(f=>({...f,artists:e.target.value}))} />
+          <Input placeholder="Genres (comma separated)" value={form.genres} onChange={e=> setForm(f=>({...f,genres:e.target.value}))} />
+        </div>
+        {error && <div className="text-xs text-red-400">{error}</div>}
+  <div className="flex justify-between items-center"><Button variant="outline" onClick={()=> setStep(0)} className="rounded-full px-4 py-1 text-xs" disabled={submitted}>Back</Button><div className="flex gap-2"><Button variant="outline" onClick={onClose} className="rounded-full px-4 py-1 text-xs" disabled={submitted}>Cancel</Button><Button disabled={loading||submitted} onClick={submit} className="rounded-full px-4 py-1 text-xs">{submitted? 'Saved ✓': (loading?'Submitting…':'Submit')}</Button></div></div>
+        {meta && <div className="text-[10px] opacity-50 font-mono overflow-auto max-h-24">{JSON.stringify(meta.details||meta,null,2)}</div>}
+      </div>}
+    </div>
+  </div>;
+}
 
 // End of restored dashboard implementation

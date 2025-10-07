@@ -37,6 +37,17 @@ let hourlyCount = 0;
 let dailyWindowStart = Date.now();
 let dailyCount = 0;
 
+// Lightweight in-memory ring buffer for recent request logs (not persisted)
+const MAX_LOGS = 250; // keep it modest to avoid memory bloat
+const recentLogs = [];
+function pushLog(entry){
+  try {
+    const line = { ts: Date.now(), ...entry };
+    recentLogs.push(line);
+    if (recentLogs.length > MAX_LOGS) recentLogs.splice(0, recentLogs.length - MAX_LOGS);
+  } catch {}
+}
+
 // In-memory cache: key -> { ts, data }
 const memCache = new Map();
 // In-flight dedupe: key -> promise
@@ -113,18 +124,20 @@ async function fetchWithBudget(params){
   const key = buildKey(params);
   // Serve from fresh cache
   const cached = memCache.get(key);
-  if (cached && (Date.now() - cached.ts) < FRESH_TTL_MS){ return { data: cached.data, source:'memory-fresh' }; }
+  if (cached && (Date.now() - cached.ts) < FRESH_TTL_MS){ pushLog({ key, action:'serve', source:'memory-fresh' }); return { data: cached.data, source:'memory-fresh' }; }
 
   const budget = checkBudget();
   if (!budget.allowed){
     // Attempt stale fallback
     if (cached){
-      console.warn('[edmtrain] in-process cap reached serving memory stale', { reason:budget.reason, key, ageMs: Date.now()-cached.ts });
+      const age = Date.now()-cached.ts; console.warn('[edmtrain] in-process cap reached serving memory stale', { reason:budget.reason, key, ageMs: age });
+      pushLog({ key, action:'serve', source:'memory-stale', reason:budget.reason, ageMs: age });
       return { data: cached.data, source:'memory-stale', stale:true, reason:budget.reason };
     }
     const disk = loadPersistent(key);
     if (disk && (Date.now() - disk.ts) < STALE_MAX_MS){
       console.warn('[edmtrain] in-process cap reached serving disk stale', { reason:budget.reason, key, ageMs: Date.now()-disk.ts });
+      pushLog({ key, action:'serve', source:'disk-stale', reason:budget.reason, ageMs: Date.now()-disk.ts });
       return { data: disk.data, source:'disk-stale', stale:true, reason:budget.reason };
     }
     throw new Error(`edmtrain budget exceeded (${budget.reason}) and no stale cache`);
@@ -158,6 +171,7 @@ async function fetchWithBudget(params){
           }
         }
 
+        const started = Date.now();
         const json = await rawFetch(params);
   minuteCount++; hourlyCount++; dailyCount++;
         const wrapped = { ts: Date.now(), data: json };
@@ -167,9 +181,11 @@ async function fetchWithBudget(params){
         if (providerUsage) {
           providerUsage.incrementProviderUsage('edmtrain').catch(e => console.warn('⚠️ edmtrain usage increment failed:', e.message));
         }
+        pushLog({ key, action:'fetch', source:'network', ms: Date.now()-started, size: Array.isArray(json?.data)? json.data.length: (json?.events?.length||0) });
         return { data: json, source:'network', attempts: attempt+1 };
       } catch(e){
         lastErr = e; attempt++;
+        pushLog({ key, action:'error', error: e.message, status: e.status, attempt });
         if (e.status === 429){ await delay(500 * attempt + Math.random()*250); continue; }
         if (attempt < 3){ await delay(400 * attempt); continue; }
         break;
@@ -179,6 +195,7 @@ async function fetchWithBudget(params){
     const stale = memCache.get(key) || loadPersistent(key);
     if (stale){
       console.warn('[edmtrain] network failed serving stale-after-error', { key, error:lastErr?.message });
+      pushLog({ key, action:'serve', source:'stale-after-error', error:lastErr?.message });
       return { data: stale.data, source:'stale-after-error', stale:true, error:lastErr?.message }; }
     throw lastErr || new Error('edmtrain unknown failure');
   })().finally(()=>{ inflight.delete(key); });
@@ -204,8 +221,11 @@ function getUsage(){
     hourly: { used: hourlyCount, limit: HOURLY_LIMIT, resetInMs: (hourlyWindowStart + 60*60*1000) - now },
     daily: { used: dailyCount, limit: DAILY_LIMIT, resetInMs: (dailyWindowStart + 24*60*60*1000) - now },
     cache: { size: memCache.size, entries: cacheEntries.slice(0,50) },
-    config: { freshTtlMs: FRESH_TTL_MS, staleMaxMs: STALE_MAX_MS }
+    config: { freshTtlMs: FRESH_TTL_MS, staleMaxMs: STALE_MAX_MS },
+    recentLogs: [...recentLogs].reverse().slice(0,100)
   };
 }
 
-module.exports = { fetchEvents, getUsage, _internal:{ memCache, checkBudget, buildKey } };
+function getRecentLogs(limit=100){ return [...recentLogs].reverse().slice(0,limit); }
+
+module.exports = { fetchEvents, getUsage, getRecentLogs, _internal:{ memCache, checkBudget, buildKey } };

@@ -21,8 +21,8 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: "Not authenticated" });
     }
     
-    // Determine which API endpoint to use based on availability
-    let apiEndpoint = '/api/events'; // Default to the index.js handler
+  // Determine which API endpoint to use based on availability
+  let apiEndpoint = '/api/events'; // Default to the index.js handler
     
     // Check if correlated-events endpoint exists by trying to require it
     try {
@@ -34,8 +34,14 @@ export default async function handler(req, res) {
     }
     
     // Forward the request to the determined API endpoint
-    const apiUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}${apiEndpoint}`;
-    console.log(`Forwarding request to ${apiUrl}`);
+  // Derive base URL robustly (Heroku / production may not have NEXTAUTH_URL set)
+  const inferredProto = req.headers['x-forwarded-proto'] || (process.env.VERCEL ? 'https' : 'http');
+  const host = req.headers.host || 'localhost:3000';
+  const envBase = process.env.NEXTAUTH_URL;
+  // Avoid using a localhost base on production hosts
+  let baseUrl = envBase && !/localhost/i.test(envBase) ? envBase.replace(/\/$/,'') : `${inferredProto}://${host}`;
+  const apiUrl = `${baseUrl}${apiEndpoint}`;
+  console.log(`Forwarding request to ${apiUrl} (adaptive=${req.query.adaptive})`);
     
     // Geo/local discovery: allow lat, lon, radiusKm – they'll be logged and later influence practical constraints weighting.
     const { lat, lon, radiusKm } = req.query;
@@ -57,7 +63,9 @@ export default async function handler(req, res) {
     });
     
     // Get the response data
-    const data = await response.json();
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { raw:text }; }
     console.log("API response structure:", Object.keys(data));
     
     // Check if the response has the correct event structure
@@ -80,6 +88,7 @@ export default async function handler(req, res) {
     }
     
     // Normalize event structure for frontend compatibility
+    const normalizationLogs = [];
     const normalizedEvents = events.map(event => {
       const genres = Array.isArray(event.genres) ? event.genres.filter(Boolean) : [];
       const artists = Array.isArray(event.artists) ? event.artists.filter(Boolean) : (Array.isArray(event.performers) ? event.performers.map(p=>p.name||p).filter(Boolean) : []);
@@ -94,7 +103,7 @@ export default async function handler(req, res) {
         event?.tickets?.purchaseUrl,
         event?.tickets?.ticketUrl
       ].filter(u=> typeof u==='string' && u.trim());
-      return {
+      const norm = {
         id: event.id || event._id || `evt_${Math.random().toString(36).slice(2,11)}`,
         name: event.name || event.title || 'Unnamed Event',
         venue: event.venue?.name || event.venue || 'Unknown Venue',
@@ -110,6 +119,10 @@ export default async function handler(req, res) {
         geo: event.geo || null,
         sourceProvider: event.sourceProvider || event.provider || null
       };
+      if (req.query.debug==='1') {
+        normalizationLogs.push({ originalKeys:Object.keys(event), derived:{ id:norm.id, genresCount:genres.length, artistsCount:artists.length, urls:urls.length } });
+      }
+      return norm;
     });
     
     console.log(`Normalized ${normalizedEvents.length} events`);
@@ -117,7 +130,7 @@ export default async function handler(req, res) {
     // If no events after normalization, provide fallbacks
     if (normalizedEvents.length === 0) {
       console.log("No events found after normalization – returning empty (no artificial fallbacks)");
-      return res.status(200).json({ events: [], count: 0, source: 'empty', adaptive: req.query.adaptive==='1', localDiscovery: !!(lat&&lon) });
+      return res.status(200).json({ events: [], count: 0, source: 'empty', reason: 'upstream_returned_no_events', adaptive: req.query.adaptive==='1', localDiscovery: !!(lat&&lon), debug: req.query.debug==='1'? { normalizationLogs } : undefined });
     }
     
     if (req.query.adaptive === '1') {
@@ -152,7 +165,8 @@ export default async function handler(req, res) {
         count: enriched.length,
         source: data.source || apiEndpoint,
         localDiscovery: !!(lat && lon),
-        adaptive: true
+        adaptive: true,
+        debug: req.query.debug==='1'? { normalizationLogs } : undefined
       });
     }
 
@@ -162,14 +176,15 @@ export default async function handler(req, res) {
       count: normalizedEvents.length,
       source: data.source || apiEndpoint,
       adaptive: false,
-      localDiscovery: !!(lat && lon)
+      localDiscovery: !!(lat && lon),
+      debug: req.query.debug==='1'? { normalizationLogs } : undefined
     });
     
   } catch (error) {
-    console.error("API Bridge Error:", error);
+  console.error("API Bridge Error:", error);
     
     // Provide fallback events even on error
-    const fallbackEvents = [
+    let fallbackEvents = [
       {
         id: 'fb-1',
         name: 'Techno Dreamscape',
@@ -191,12 +206,29 @@ export default async function handler(req, res) {
         matchScore: 85
       }
     ];
+
+    // If adaptive requested attempt to enrich fallback so UI isn't all 0%
+    try {
+      if (req.query.adaptive === '1'){
+        // Minimal pseudo user taste fetch (best effort)
+        let userTasteProfile = {};
+        try {
+          const tRes = await fetch(`${process.env.NEXTAUTH_URL || `${req.headers['x-forwarded-proto']||'http'}://${req.headers.host}`}/api/user/taste-profile`, { headers:{ Cookie: req.headers.cookie||'' }});
+          if (tRes.ok) userTasteProfile = await tRes.json();
+        } catch {}
+        fallbackEvents = fallbackEvents.map(ev => {
+          const scored = scoreEvent(userTasteProfile, { id:ev.id, primaryGenre: ev.primaryGenre, genres:[ev.primaryGenre], artists:[], price:ev.price, location:ev.location, date:ev.date });
+          return { ...ev, adaptiveScore: Math.round(scored.final_score*100), adaptiveMeta: scored };
+        });
+      }
+    } catch (enrichErr){ console.warn('Failed to enrich fallback events adaptively', enrichErr.message); }
     
     return res.status(200).json({
       events: fallbackEvents,
       count: fallbackEvents.length,
       source: 'error-fallback',
-      error: error.message
+      error: error.message,
+      adaptive: req.query.adaptive === '1'
     });
   }
 }

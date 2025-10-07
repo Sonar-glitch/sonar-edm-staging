@@ -173,7 +173,7 @@ export function scoreEvent(userTasteProfile, event){
   const adaptiveWeights = adaptWeights(components);
 
   if (exclusion.should_exclude){
-    return { final_score:0, components, adaptiveWeights, exclusion, penaltiesApplied: penalties, niche: { is_niche:false }, explanation:'Excluded by hard rule' };
+    return { base_score:0, final_score:0, components, adaptiveWeights, exclusion, penaltiesApplied: penalties, niche: { is_niche:false }, explanation:'Excluded by hard rule' };
   }
 
   // Apply soft penalties to affected components (music + manual)
@@ -191,5 +191,5 @@ export function scoreEvent(userTasteProfile, event){
   const niche = assessNiche(userTasteProfile, event, components);
   const boosted = applyNicheBoost(baseScore, niche, userTasteProfile?.discovery_profile?.explorer_score ?? 0.3);
   const explanation = `Base:${baseScore.toFixed(2)}${niche.is_niche? ' nicheBoost→'+boosted.toFixed(2):''}`;
-  return { final_score: boosted, components, adaptiveWeights, exclusion, penaltiesApplied: penalties, niche, explanation };
+  return { base_score: baseScore, final_score: boosted, components, adaptiveWeights, exclusion, penaltiesApplied: penalties, niche, explanation };
 }
