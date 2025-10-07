@@ -17,17 +17,8 @@ const Badge = ({ className = '', children }) => (
   <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md border border-gray-200 dark:border-[rgba(255,255,255,0.12)]', className)}>{children}</span>
 );
 const Button = ({ className = '', variant, children, ...props }) => (
-    // Manual influence delta: display relative contribution of manual component to weighted sum
-    let manualDeltaPct = null;
-    if (comp && event?.adaptiveMeta?.adaptiveWeights) {
-      const w = event.adaptiveMeta.adaptiveWeights;
-      let denom = 0;
-      Object.entries(w).forEach(([k,val])=>{ const c=comp[k]; if (val>0 && c?.overall!=null) denom += c.overall * val; });
-      if (denom>0 && comp.manual_adjustments?.overall!=null && w.manual_adjustments) {
-        manualDeltaPct = Math.round( (comp.manual_adjustments.overall * w.manual_adjustments / denom) * 100 );
-        if (manualDeltaPct===0) manualDeltaPct = null; // suppress zero
-      }
-    }
+  <button className={cn('inline-flex items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors', variant === 'outline' ? 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)] text-inherit' : 'bg-[#111827] text-white border-[#111827] hover:opacity-90', className)} {...props}>{children}</button>
+);
 
 const TabsContext = React.createContext(null);
 function Tabs({ defaultValue, children }) { const [value, setValue] = useState(defaultValue); return <TabsContext.Provider value={{ value, setValue }}>{children}</TabsContext.Provider>; }
@@ -36,7 +27,6 @@ function TabsTrigger({ value, className = '', children, ...props }) { const ctx 
 function TabsContent({ value, children, className='' }) { const ctx = useContext(TabsContext); if (ctx?.value !== value) return null; return <div className={className}>{children}</div>; }
 
 const HoloMiniLogo = ({ size = 24, className = '' }) => (
-    const genreMatchPct = comp?.music_similarity?.genreScore!=null ? Math.round(comp.music_similarity.genreScore*100) : null;
   <div className={cn('rounded-xl shadow-md flex items-center justify-center select-none', className)} style={{ width: size, height: size, background: 'radial-gradient(100% 100% at 30% 30%, rgba(0,255,255,0.95) 0%, rgba(139,92,246,0.8) 55%, rgba(255,0,204,0.85) 100%)', boxShadow: '0 6px 22px rgba(0,0,0,0.35), inset 0 0 18px rgba(0,255,255,0.25)' }} aria-hidden>
     <span style={{ fontSize: size * 0.5, color: '#0B0B12', fontWeight: 800, lineHeight: 1 }}>♪</span>
   </div>
@@ -45,29 +35,23 @@ const HoloMiniLogo = ({ size = 24, className = '' }) => (
 function useKV(key, initialValue) {
   const [val, setVal] = useState(() => {
     if (typeof window === 'undefined') return initialValue;
+    try { const raw = window.localStorage.getItem(key); return raw != null ? JSON.parse(raw) : initialValue; } catch { return initialValue; }
   });
-              {manualDeltaPct!=null && <Badge className="bg-pink-600/15 text-pink-300 border-pink-500/40" title="Manual adjustments contribution">Manual +{manualDeltaPct}%</Badge>}
+  useEffect(() => { if (typeof window === 'undefined') return; try { window.localStorage.setItem(key, JSON.stringify(val)); } catch {} }, [key, val]);
+  return [val, setVal];
 }
-            <div className="opacity-75 text-sm font-medium flex items-center gap-2">
-              <span>{event.date}</span>
-              <span>•</span>
-              <span>{event.time}</span>
-              <span>•</span>
-              <span className="truncate" title={event.venue}>{event.venue}</span>
-            </div>
 const makeIcon = (label) => ({ size = 16, className = '' }) => <span aria-label={label} className={cn('inline-block align-middle', className)} style={{ width: size, height: size, background: 'currentColor', borderRadius: 3 }} />;
-              {(event.genres||[]).slice(0,2).map(genre => <Badge key={genre} className="bg-orange-100 text-orange-700 border-0">{genre}{genreMatchPct!=null && <span className="ml-1 text-[10px] font-semibold text-black/70">{genreMatchPct}%</span>}</Badge>)}
 const Users = makeIcon('Users');
 const Headphones = makeIcon('Headphones');
 const MapPin = makeIcon('MapPin');
-            {/* Component mini-grid removed from default view per feedback; now only in expanded breakdown */}
+// (component mini-grid removed from default view; handled later in EventCard breakdown)
   useEffect(()=>{ if (status==='unauthenticated') router.replace('/login'); }, [status, router]);
 
   // Theme integration
   const { theme } = useTheme();
 
   const [currentLocation] = useKV('user-location', 'Toronto, ON');
-                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all')} stroke={realVibeMatch>=66? 'rgba(255,0,204,0.85)': realVibeMatch>=33? 'rgba(0,207,255,0.75)':'rgba(139,92,246,0.65)'} strokeLinecap="round" filter="url(#glow)" />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(realVibeMatch/100)*201.06} 201.06`} className={cn('transition-all')} stroke={realVibeMatch>=66? 'rgba(255,0,204,0.85)': realVibeMatch>=33? 'rgba(0,207,255,0.75)':'rgba(139,92,246,0.65)'} strokeLinecap="round" />
   const [activeFilters, setActiveFilters] = useState(['all']);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedSections, setExpandedSections] = useState({ 'must-see': true, tonight: true, 'coming-soon': false });
