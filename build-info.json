@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-06T19:48:12",
-  "unixEpoch": 1759794492,
+  "timestamp": "2025-10-06T20:35:24",
+  "unixEpoch": 1759797325,
   "branch": "deploy/staging",
-  "commit": "01a8e776",
-  "commitMessage": "feat(adaptive-ui): pass2 inline breakdown + adaptive-only groups + interaction stats endpoint",
+  "commit": "12a242f9",
+  "commitMessage": "feat(events+manual-adjust): richer normalization + inferred suggestions",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
