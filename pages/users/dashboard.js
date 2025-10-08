@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08j';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08k';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -526,12 +526,18 @@ function ManualAdjustmentsPanel(){
 
 // ---------- Taste Combined Panel (new) ----------
 function TasteCombinedPanel(){
-  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [c,p]=await Promise.all([
-    fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
-    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
-  ]); if(dead) return; setData(c); setTp(p); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const tracksAnalyzed = tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
+  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
+  const loadAll= async()=>{
+    const [c,p,a]=await Promise.all([
+      fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
+      fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+      fetch('/api/user/audio-status').then(r=> r.ok?r.json():null)
+    ]); setData(c); setTp(p); setAudioStatus(a);
+  };
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
+  const freshness = audioStatus?.freshness; const demoMode = tp?.demoMode || audioStatus?.demoMode; const sourceLabel = demoMode? 'demo':'real';
+  const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
@@ -546,10 +552,12 @@ function TasteCombinedPanel(){
     {!loading && !error && data && <>
       <Card><CardContent className="space-y-2 text-[11px]">
         <div className="font-mono flex flex-wrap gap-3 items-center">
-          <span className="px-2 py-1 bg-black/30 rounded">Tracks Analyzed {tracksAnalyzed}</span>
-          <span className="px-2 py-1 bg-black/30 rounded">Genre Source {genreSource}</span>
+          <span className="px-2 py-1 bg-black/30 rounded" title={`Audio profile ${freshness||'unknown'}`}>Tracks {tracksAnalyzed}{freshness? ` • ${freshness}`:''}</span>
+          {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data (no real Spotify + Essentia analysis yet)">demo</span>}
           <span className="px-2 py-1 bg-black/30 rounded">Genres {data.meta.totalGenres}</span>
           <span className="px-2 py-1 bg-black/30 rounded">Artists {data.meta.totalArtists}</span>
+          <span className="px-2 py-1 bg-black/30 rounded" title="Aggregate genre source composition">Source {sourceLabel}</span>
+          <button onClick={rebuild} disabled={rebuilding} className="px-2 py-1 rounded bg-[#123] disabled:opacity-40 text-[10px] font-semibold border border-cyan-600/40">{rebuilding? 'Rebuilding…':'Rebuild Audio'}</button>
         </div>
         <div className="opacity-60">Formula: Final = Base + Weekly + Manual ± Interest (override replaces) → clamp → normalize.</div>
       </CardContent></Card>

@@ -171,6 +171,7 @@ export default async function handler(req, res) {
         recentActivity: { added: [], removed: [], liked: [] },
         playlists: [],
         lastUpdated: existingProfile.profileBuiltAt || new Date(),
+        demoMode: false,
       };
 
       const manualDoc = await manualDocPromise;
@@ -376,6 +377,7 @@ export default async function handler(req, res) {
                   recentActivity: { added: [], removed: [], liked: [] },
                   playlists: [],
                   lastUpdated: new Date(),
+                  demoMode: false,
                 };
 
                 const manualDoc = await manualDocPromise;
@@ -413,7 +415,7 @@ export default async function handler(req, res) {
     // FALLBACK: Return demo data if Essentia analysis fails
     console.log(`🔄 Using fallback profile for user: ${userId}`);
     const manualDoc = await db.collection('user_manual_adjustments').findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
-    const fallbackProfile = { ...getFallbackTasteProfile(userId), email: normalizedEmail };
+  const fallbackProfile = { ...getFallbackTasteProfile(userId), email: normalizedEmail, demoMode: true };
     if (manualDoc?.manual_adjustments) fallbackProfile.manual_adjustments = manualDoc.manual_adjustments;
     return res.status(200).json(fallbackProfile);
 

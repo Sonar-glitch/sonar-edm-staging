@@ -5,7 +5,15 @@ import { connectToDatabase } from '../../../lib/mongodb';
 export default async function handler(req,res){
   try{
     const session = await getServerSession(req,res,authOptions);
-    if(!session?.user?.email) return res.status(401).json({ error:'Unauthorized' });
+    if(!session?.user?.email){
+      // If direct browser navigation (html request) send redirect to login; else JSON 401
+      const accept = req.headers['accept']||'';
+      if(/text\/html/.test(accept)){
+        res.writeHead(302, { Location: '/login?next='+ encodeURIComponent('/users/profile') });
+        return res.end();
+      }
+      return res.status(401).json({ ok:false, auth:false, error:'Unauthorized' });
+    }
     const userId = session.user.id || session.user.email;
     const email = (session.user.email||'').toLowerCase();
     const { db } = await connectToDatabase();
@@ -16,8 +24,10 @@ export default async function handler(req,res){
     const ageHrs = builtAt ? ((now - builtAt.getTime())/3600000).toFixed(2) : null;
     const tracks = sound?.tracksAnalyzed || sound?.trackCount || sound?.soundCharacteristicsSummary?.tracksAnalyzed || 0;
     const freshness = builtAt ? ((now - builtAt.getTime()) < 21600000 ? 'fresh' : 'stale') : 'absent';
+    const source = tracks>0? 'real':'fallback';
     return res.status(200).json({
       ok:true,
+      auth:true,
       userId,
       tracksAnalyzed: tracks,
       profileAgeHours: ageHrs,
@@ -25,6 +35,8 @@ export default async function handler(req,res){
       hasGenres: !!(sound?.genrePreferences?.length || sound?.topGenres?.length),
       soundCharacteristicsSummary: sound?.soundCharacteristicsSummary || null,
       tasteProfilePresent: !!taste,
+      source,
+      demoMode: source==='fallback',
       advice: tracks===0 ? 'Call /api/user/taste-profile?force=1 after confirming Spotify connection.' : null
     });
   }catch(e){
