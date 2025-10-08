@@ -4,6 +4,7 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]";
 import { scoreEvent } from "../../../utils/adaptiveScoring";
+import { normalizeLocationObject, filterByHierarchicalLocation } from "../../../lib/locationRules";
 
 // Set unlimited response size
 export const config = {
@@ -87,7 +88,7 @@ export default async function handler(req, res) {
       console.log("Could not find events array in response:", data);
     }
     
-    // Normalize event structure for frontend compatibility
+  // Normalize event structure for frontend compatibility & attach location codes
     const normalizationLogs = [];
     const normalizedEvents = events.map(event => {
       const genres = Array.isArray(event.genres) ? event.genres.filter(Boolean) : [];
@@ -103,12 +104,20 @@ export default async function handler(req, res) {
         event?.tickets?.purchaseUrl,
         event?.tickets?.ticketUrl
       ].filter(u=> typeof u==='string' && u.trim());
+      // Build location normalization candidate (support various source shapes)
+      const rawLoc = event.location || event.venue?.location || {
+        city: event.city || event.venue?.city || event.venue?.cityName,
+        state: event.state || event.venue?.state || event.venue?.stateCode || event.region,
+        country: event.country || event.venue?.country || event.countryCode
+      };
+      const locCodes = normalizeLocationObject(rawLoc);
       const norm = {
         id: event.id || event._id || `evt_${Math.random().toString(36).slice(2,11)}`,
         name: event.name || event.title || 'Unnamed Event',
         artist: event.artist || event.name || event.title || null,
         venue: event.venue?.name || event.venue || 'Unknown Venue',
         location: event.venue?.location || event.location || null,
+        locationCodes: locCodes,
         date: event.date || event.dateISO || event.dates?.start?.dateTime || new Date(Date.now() + 14*24*60*60*1000).toISOString(),
         dateISO: event.dateISO || event.date || event.dates?.start?.dateTime || null,
         price: event.price || (event.priceRanges ? event.priceRanges[0]?.min : 0) || 0,
@@ -127,12 +136,48 @@ export default async function handler(req, res) {
       return norm;
     });
     
-    console.log(`Normalized ${normalizedEvents.length} events`);
+    console.log(`Normalized ${normalizedEvents.length} events (location-coded)`);
+
+    // Hierarchical location filtering based on user profile (if available)
+    let userLocationTarget = null;
+    try {
+      // Lightweight user profile fetch for location codes (reuse taste-profile or dedicated endpoint if exists)
+      const profileRes = await fetch(`${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/user/profile`, { headers:{ 'Cookie': req.headers.cookie||'' } });
+      if (profileRes.ok) {
+        const profile = await profileRes.json();
+        if (profile?.profileLocation) {
+          const pl = profile.profileLocation;
+          userLocationTarget = {
+            cityCode: pl.cityCode || '',
+            stateCode: pl.stateCode || '',
+            countryCode: pl.countryCode || ''
+          };
+        } else if (profile?.location) {
+          const locNorm = normalizeLocationObject(profile.location);
+          userLocationTarget = {
+            cityCode: locNorm.cityCode,
+            stateCode: locNorm.stateCode,
+            countryCode: locNorm.countryCode
+          };
+        }
+      }
+    } catch (e) {
+      if (req.query.debug==='1') console.log('Location profile fetch failed (non-fatal):', e.message);
+    }
+
+    let locFilterMeta = null;
+    let filteredEvents = normalizedEvents;
+    if (userLocationTarget && req.query.disableLocationCodes !== '1') {
+      const { kept, tierCounts, expanded } = filterByHierarchicalLocation(normalizedEvents, userLocationTarget, 12);
+      filteredEvents = kept;
+      locFilterMeta = { target: userLocationTarget, tierCounts, expanded, totalBefore: normalizedEvents.length, totalAfter: kept.length };
+      if (req.query.debug==='1') console.log('Location hierarchical filtering meta:', locFilterMeta);
+    }
     
     // If no events after normalization, provide fallbacks
-    if (normalizedEvents.length === 0) {
+    if (filteredEvents.length === 0) {
       console.log("No events found after normalization – returning empty (no artificial fallbacks)");
-      return res.status(200).json({ events: [], count: 0, source: 'empty', reason: 'upstream_returned_no_events', adaptive: req.query.adaptive==='1', localDiscovery: !!(lat&&lon), debug: req.query.debug==='1'? { normalizationLogs } : undefined });
+      return res.status(200).json({ events: [], count: 0, source: 'empty', reason: 'no_events_after_location_filter', adaptive: req.query.adaptive==='1', localDiscovery: !!(lat&&lon), locationFiltering: locFilterMeta, debug: req.query.debug==='1'? { normalizationLogs } : undefined });
     }
     
     if (req.query.adaptive === '1') {
@@ -145,7 +190,7 @@ export default async function handler(req, res) {
         if (tasteRes.ok) userTasteProfile = await tasteRes.json();
       } catch (e) { console.log('Adaptive: taste profile fetch failed', e.message); }
 
-      const enriched = normalizedEvents.map(ev => {
+      const enriched = filteredEvents.map(ev => {
         const scored = scoreEvent(userTasteProfile, {
           id: ev.id,
             primaryGenre: ev.primaryGenre,
@@ -159,6 +204,8 @@ export default async function handler(req, res) {
         if (lat && lon) {
           scored.practical_constraints.geo_context = { request: { lat, lon, radiusKm: radiusKm || null } };
         }
+        // Attach location match tier (already computed earlier) for transparency
+        if (ev.__locTier) scored.practical_constraints.location_tier = ev.__locTier;
         return { ...ev, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
       });
       console.log(`API returning ${enriched.length} events with adaptive scoring`);
@@ -168,13 +215,14 @@ export default async function handler(req, res) {
         source: data.source || apiEndpoint,
         localDiscovery: !!(lat && lon),
         adaptive: true,
+        locationFiltering: locFilterMeta,
         debug: req.query.debug==='1'? { normalizationLogs } : undefined
       });
     }
 
-    console.log(`API returning ${normalizedEvents.length} normalized events (legacy scoring)`);
+    console.log(`API returning ${filteredEvents.length} normalized events (legacy scoring + location filter)`);
     // Provide a basic adaptiveScore alias so frontend filters (minMatchScore) still function, mapping legacy matchScore if present.
-    const withScore = normalizedEvents.map(e=> ({
+    const withScore = filteredEvents.map(e=> ({
       ...e,
       adaptiveScore: e.adaptiveScore != null ? e.adaptiveScore : (e.matchScore != null ? e.matchScore : (e.correlationScore || 0))
     }));
@@ -184,6 +232,7 @@ export default async function handler(req, res) {
       source: data.source || apiEndpoint,
       adaptive: false,
       localDiscovery: !!(lat && lon),
+      locationFiltering: locFilterMeta,
       debug: req.query.debug==='1'? { normalizationLogs } : undefined
     });
     
