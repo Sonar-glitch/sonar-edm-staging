@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/router';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
+import { Music, Headphones, Users, MapPin, CaretDown, CaretRight } from 'phosphor-react';
+
+// Placeholder logo (fallback if real component not present)
+const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
 export const DASHBOARD_UI_REV = 'dash-rev-2025-10-07b';
@@ -16,68 +19,84 @@ const Badge = ({ className='', children }) => <span className={cn('inline-flex i
 const Button = ({ className='', variant, children, ...props }) => (
   <button className={cn('inline-flex items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors', variant==='outline' ? 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)] text-inherit' : 'bg-[#111827] text-white border-[#111827] hover:opacity-90', className)} {...props}>{children}</button>
 );
-  return <div className="space-y-4">
-    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Music Taste</h2>
-    <Card><CardContent className="text-xs opacity-70">Detailed taste distribution now lives under Profile &gt; Taste for unified context. Adjust manual boosts below.</CardContent></Card>
-    <ManualAdjustmentsPanel />
-  </div>;
-  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/favourites'); if(!r.ok) return; const j=await r.json(); const ids = Array.isArray(j.favourites)? j.favourites.map(f=> String(f.eventId||f._id)).filter(Boolean): []; if(!dead) setSavedIds(new Set(ids)); } catch{} })(); return ()=>{dead=true}; },[status]);
 
-  // Build info & EDM usage
+// Simple persistent key/value hook (localStorage backed)
+function useKV(key, initial){
+  const [val,setVal]=useState(()=>{ if(typeof window==='undefined') return initial; try{ const s=localStorage.getItem(key); return s!=null? JSON.parse(s): initial; } catch { return initial; } });
+  useEffect(()=>{ try{ localStorage.setItem(key, JSON.stringify(val)); } catch{} },[key,val]);
+  return [val,setVal];
+}
+
+// Lightweight Tabs implementation
+const TabsContext = React.createContext(null);
+function Tabs({ defaultValue, children }){ const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
+function TabsList({ children, className='' }){ return <div className={className}>{children}</div>; }
+function TabsTrigger({ value, children, className='' }){ const ctx=useContext(TabsContext); const active=ctx.value===value; return <button onClick={()=> ctx.setValue(value)} className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border transition-colors', active? 'bg-white/10 border-white/30':'bg-transparent border-white/10 hover:bg-white/5', className)}>{children}</button>; }
+function TabsContent({ value, children, className='' }){ const ctx=useContext(TabsContext); if(ctx.value!==value) return null; return <div className={className}>{children}</div>; }
+
+// Basic Input component
+const Input = ({ className='', ...props }) => <input {...props} className={cn('border rounded px-3 py-2 bg-white/5 border-white/10 focus:outline-none focus:ring-1 ring-cyan-400 text-sm', className)} />;
+
+// Main Dashboard component (restored after accidental corruption)
+export default function Dashboard(){
+  const { data:session, status } = useSession();
+  const { theme } = useTheme();
+  const [events,setEvents]=useState([]);
+  const [loadingEvents,setLoadingEvents]=useState(true);
+  const [eventsError,setEventsError]=useState(null);
+  const [reloadEvents,setReloadEvents]=useState(0);
+  const [searchQuery,setSearchQuery]=useKV('dash-search','');
+  const [activeFilters,setActiveFilters]=useKV('dash-filters',['all']);
+  const [savedIds,setSavedIds]=useState(new Set());
+  const [savingInterest,setSavingInterest]=useState(null);
+  const [openBreakdowns,setOpenBreakdowns]=useState(new Set());
+  const [expandedSections,setExpandedSections]=useKV('dash-expanded',{ must:true, weekend:true, upcoming:true });
+  const [buildInfo,setBuildInfo]=useState(null); const [buildError,setBuildError]=useState(null);
+  const [edmUsage,setEdmUsage]=useState(null); const [edmLogs,setEdmLogs]=useState(null); const [loadingEdmLogs,setLoadingEdmLogs]=useState(false);
+  const [isAdmin,setIsAdmin]=useState(false);
+  const [localMode,setLocalMode]=useKV('dash-localMode',false); const [geo,setGeo]=useState(null);
+  const [showAddModal,setShowAddModal]=useState(false);
+  const adaptiveEnabled = true; // adaptive-only system per spec
+
+  // Fetch events (basic placeholder - assumes API endpoint exists)
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ setLoadingEvents(true); setEventsError(null); const r=await fetch('/api/events/recommendations?limit=120&adaptive=1'); if(!r.ok) throw new Error('events '+r.status); const j=await r.json(); if(!dead) setEvents(Array.isArray(j.events)? j.events: (Array.isArray(j)? j: [])); } catch(e){ if(!dead) setEventsError(e.message);} finally { if(!dead) setLoadingEvents(false);} })(); return ()=>{dead=true}; },[status,reloadEvents]);
+
+  // Favourites
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/favourites'); if(!r.ok) return; const j=await r.json(); const ids = Array.isArray(j.favourites)? j.favourites.map(f=> String(f.eventId||f._id)).filter(Boolean): []; if(!dead) setSavedIds(new Set(ids)); } catch{} })(); return ()=>{dead=true}; },[status]);
+  // Build info & edm usage & admin
   useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/build-info'); if(r.ok){ const j=await r.json(); if(!dead) setBuildInfo(j);} else if(!dead) setBuildError('build-info '+r.status); } catch(e){ if(!dead) setBuildError(e.message);} })(); return ()=>{dead=true}; },[status]);
-  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/edmtrain-usage'); if(!r.ok){ if(r.status!==403) throw new Error('edm '+r.status); return; } const j=await r.json(); if(!dead) setEdmUsage(j);} catch(e){ /* ignore for non-admin */ } })(); return ()=>{dead=true}; },[status]);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/status'); if(r.ok){ const j=await r.json(); if(!dead) setIsAdmin(!!j.isAdmin || !!j.ok); } } catch{} })(); return ()=>{dead=true}; },[]);
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/edmtrain-usage'); if(!r.ok){ if(r.status!==403) throw new Error('edm '+r.status); return; } const j=await r.json(); if(!dead) setEdmUsage(j);} catch(e){ /* ignore */ } })(); return ()=>{dead=true}; },[status]);
 
   const toggleFilter=(f)=>{ if(f==='all') return setActiveFilters(['all']); setActiveFilters(prev=>{ const base=prev.filter(x=> x!=='all'); if(base.includes(f)){ const next=base.filter(x=> x!==f); return next.length? next:['all']; } return [...base,f]; }); };
-
-  // Filtering
-  // Match score minimum slider (default 50)
+  const toggleBreakdown=(id)=> setOpenBreakdowns(s=>{ const n=new Set(s); n.has(id)? n.delete(id): n.add(id); return n; });
   const [minMatchScore,setMinMatchScore]=useKV('dash-minMatchScore',50);
-  // Must See Top X% selector (default 15%)
   const [mustSeeTopPercent,setMustSeeTopPercent]=useKV('dash-mustSeeTopPercent',15);
-  // Debug panel visibility
   const [showDebug,setShowDebug]=useKV('dash-showDebug',false);
 
   const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const matches=(ev.artist||'').toLowerCase().includes(q) || (ev.venue||'').toLowerCase().includes(q); if(!matches) return false; if((ev.adaptiveScore||0) < (minMatchScore||0)) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
-
-  // Grouping via Top X% approach instead of percentile threshold
   const sorted=[...filteredEvents].sort((a,b)=>(b.adaptiveScore||0)-(a.adaptiveScore||0));
-  const topCount = Math.max(1, Math.round(sorted.length * (mustSeeTopPercent/100))); // at least one if events exist
+  const topCount = Math.max(1, Math.round(sorted.length * (mustSeeTopPercent/100)));
   const must = sorted.slice(0, topCount);
   const rest = sorted.slice(topCount);
-  const mustSeeThreshold = must.length? (must[must.length-1].adaptiveScore||0): null; // lowest score in must
+  const mustSeeThreshold = must.length? (must[must.length-1].adaptiveScore||0): null;
   const now=new Date(); const dow=now.getDay(); const friOffset=(5-dow+7)%7; const friday=new Date(now.getFullYear(),now.getMonth(),now.getDate()+friOffset); const sunday=new Date(friday.getFullYear(),friday.getMonth(),friday.getDate()+2,23,59,59);
   const weekend = rest.filter(e=>{ try{ const d=new Date(e.dateISO); return d>=friday && d<=sunday; } catch { return false; } });
   const upcoming = rest.filter(e=> !weekend.includes(e));
   const [groupVisible,setGroupVisible]=useKV('dash-groupVisible',{ must:5, weekend:5, upcoming:5 });
   const incGroup=(g,total)=> setGroupVisible(v=> ({...v, [g]: Math.min(total, v[g]+5)}));
   const slice=(g,arr)=> arr.slice(0, groupVisible[g]);
-
   const toggleInterest= async (evt)=>{ const id=String(evt.id); if(!id) return; setSavingInterest(id); const has=savedIds.has(id); const next=new Set(savedIds); try { if(has){ const r=await fetch(`/api/user/favourites?eventId=${encodeURIComponent(id)}`,{method:'DELETE'}); if(!r.ok) throw new Error('rm'); next.delete(id);} else { const r=await fetch('/api/user/favourites',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({eventId:id})}); if(!r.ok) throw new Error('add'); next.add(id);} setSavedIds(next); } catch { /* silent */ } finally { setSavingInterest(null);} };
-
   const openSection=(key)=> setExpandedSections(s=> ({...s, [key]: !s[key]}));
-  // Taste profile hooks MUST be declared before any conditional return to preserve consistent hook order (fixes React error #310).
+
+  // Taste profile hooks early for stable order
   const [tasteProfile,setTasteProfile]=useState(null);
-  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/taste-profile'); if(r.ok){ const j=await r.json(); if(!dead) setTasteProfile(j);} } catch{/*silent*/} })(); return ()=>{dead=true}; },[status]);
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/user/taste-profile'); if(r.ok){ const j=await r.json(); if(!dead) setTasteProfile(j);} } catch{} })(); return ()=>{dead=true}; },[status]);
   const userTopGenres = useMemo(()=>{ const raw=(tasteProfile?.topGenres||tasteProfile?.genres)||[]; return raw.map(g=> (g?.name||g)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
+  const kpiData = useMemo(()=>{ const total=events.length; const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{}); const distinctProviders = Object.keys(providerCounts).length; const uniqueIds = new Set(events.map(e=> e.id)).size; const duplicates = total - uniqueIds; const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp; let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); } const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null); return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion}; },[events,tasteProfile,buildInfo]);
 
-  // KPI data useMemo was previously inline inside JSX (profile tab) AFTER the unauth early return,
-  // causing a hook order change post-login (React error #310). We lift it here so it runs on every render.
-  const kpiData = useMemo(()=>{
-    const total=events.length;
-    const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{});
-    const distinctProviders = Object.keys(providerCounts).length;
-    const uniqueIds = new Set(events.map(e=> e.id)).size;
-    const duplicates = total - uniqueIds;
-    const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp;
-    let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); }
-    const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null);
-    return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion};
-  },[events,tasteProfile,buildInfo]);
-
-  // Stable auth gate AFTER hooks
-  const isAuthed = status==='authenticated';
-  if(!isAuthed){
+  if(status!=='authenticated'){
     return <div className={cn('min-h-screen flex items-center justify-center text-sm', theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]')} data-ui-rev={DASHBOARD_UI_REV}>
       <div className="flex flex-col items-center gap-3 opacity-80">
         <HoloMiniLogo size={40} />
@@ -87,6 +106,7 @@ const Button = ({ className='', variant, children, ...props }) => (
     </div>;
   }
   const rootBg = theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]';
+  const currentLocation = geo? `${geo.lat},${geo.lon}`:'Auto';
 
   // ---------- Event Card ----------
   const EventCard = ({ event }) => {
