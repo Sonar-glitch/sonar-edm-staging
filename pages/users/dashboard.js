@@ -21,7 +21,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08b';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08c';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -66,6 +66,7 @@ export default function Dashboard(){
   const [expandedSections,setExpandedSections]=useKV('dash-expanded',{ must:true, weekend:true, upcoming:true });
   const [buildInfo,setBuildInfo]=useState(null); const [buildError,setBuildError]=useState(null);
   const [edmUsage,setEdmUsage]=useState(null); const [edmLogs,setEdmLogs]=useState(null); const [loadingEdmLogs,setLoadingEdmLogs]=useState(false);
+  const [edmToggle,setEdmToggle]=useState(null); const [loadingToggle,setLoadingToggle]=useState(false); const [toggling,setToggling]=useState(false);
   const [isAdmin,setIsAdmin]=useState(false);
   const [localMode,setLocalMode]=useKV('dash-localMode',false); const [geo,setGeo]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
@@ -80,6 +81,8 @@ export default function Dashboard(){
   useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/build-info'); if(r.ok){ const j=await r.json(); if(!dead) setBuildInfo(j);} else if(!dead) setBuildError('build-info '+r.status); } catch(e){ if(!dead) setBuildError(e.message);} })(); return ()=>{dead=true}; },[status]);
   useEffect(()=>{ let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/status'); if(r.ok){ const j=await r.json(); if(!dead) setIsAdmin(!!j.isAdmin || !!j.ok); } } catch{} })(); return ()=>{dead=true}; },[]);
   useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ const r=await fetch('/api/admin/edmtrain-usage'); if(!r.ok){ if(r.status!==403) throw new Error('edm '+r.status); return; } const j=await r.json(); if(!dead) setEdmUsage(j);} catch(e){ /* ignore */ } })(); return ()=>{dead=true}; },[status]);
+  // EDMtrain runtime toggle status
+  useEffect(()=>{ if(status!=='authenticated') return; let dead=false; (async()=>{ try{ setLoadingToggle(true); const r=await fetch('/api/admin/edmtrain-toggle'); if(r.ok){ const j=await r.json(); if(!dead) setEdmToggle(j); } } finally { if(!dead) setLoadingToggle(false);} })(); return ()=>{dead=true}; },[status,reloadEvents]);
 
   const toggleFilter=(f)=>{ if(f==='all') return setActiveFilters(['all']); setActiveFilters(prev=>{ const base=prev.filter(x=> x!=='all'); if(base.includes(f)){ const next=base.filter(x=> x!==f); return next.length? next:['all']; } return [...base,f]; }); };
   const toggleBreakdown=(id)=> setOpenBreakdowns(s=>{ const n=new Set(s); n.has(id)? n.delete(id): n.add(id); return n; });
@@ -195,6 +198,7 @@ export default function Dashboard(){
             isAdmin={isAdmin} showDebug={showDebug} setShowDebug={setShowDebug}
             loadingLogs={loadingEdmLogs} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=80'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j); } } finally { setLoadingEdmLogs(false);} }} />
           {edmLogs && <div className="text-[10px] font-mono bg-black/30 rounded p-2 max-h-60 overflow-auto space-y-1"><div className="opacity-60 mb-1">Recent EDMtrain Logs (latest first)</div>{(edmLogs.logs||[]).map(l=> <div key={l.ts+'-'+l.action}>{new Date(l.ts).toISOString()} {l.action} {l.source||''} {l.reason||''} {l.error? ('ERR='+l.error): ''}</div>)}{!edmLogs.logs?.length && <div className="opacity-50">No logs.</div>}</div>}
+          {isAdmin && <AdminEDMControl edmUsage={edmUsage} edmToggle={edmToggle} loadingToggle={loadingToggle} toggling={toggling} setToggling={setToggling} refreshToggle={async()=>{ try{ setLoadingToggle(true); const r=await fetch('/api/admin/edmtrain-toggle'); if(r.ok){ const j=await r.json(); setEdmToggle(j);} } finally { setLoadingToggle(false);} }} onFlip={async(next)=>{ if(toggling) return; setToggling(true); try { const r=await fetch('/api/admin/edmtrain-toggle',{ method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ enabled: next })}); if(r.ok){ const j=await r.json(); setEdmToggle(j); } } finally { setToggling(false);} }} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=50'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j);} } finally { setLoadingEdmLogs(false);} }} />}
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
           {(!loadingEvents && !eventsError && filteredEvents.length===0) && <NoEventsNotice onShowDebug={()=> setShowDebug(true)} />}
@@ -598,3 +602,32 @@ function AddEventModal({ onClose, onSubmitted }){
 // Ensure default export (in case of future refactors keeping both pattern)
 // (No-op re-export to satisfy any import variations)
 export const DashboardPage = Dashboard;
+
+// ---------- Admin EDMtrain Control Panel ----------
+function AdminEDMControl({ edmUsage, edmToggle, loadingToggle, toggling, setToggling, refreshToggle, onFlip, onFetchLogs }){
+  const effectiveEnabled = edmToggle?.enabled; // runtime doc value
+  const envGate = edmToggle?.envEnabled; // true means env allows it
+  const hardDisabled = effectiveEnabled===false || envGate===false ? true : false;
+  const statusColor = (!envGate? 'bg-red-600/30 text-red-300': (effectiveEnabled? 'bg-emerald-600/30 text-emerald-300':'bg-yellow-600/30 text-yellow-300'));
+  const statusLabel = !envGate? 'ENV OFF' : (effectiveEnabled? 'ENABLED':'DISABLED');
+  const usageStr = edmUsage?.usage? `${edmUsage.usage.hourly.used}/${edmUsage.usage.hourly.limit}`: '—';
+  return <div className="mt-4 p-4 rounded-xl bg-white/5 border border-white/10 space-y-3 text-[11px]">
+    <div className="flex items-center justify-between flex-wrap gap-2">
+      <div className="flex items-center gap-2 font-semibold">EDMtrain Ingestion Control <span className={"px-2 py-0.5 rounded text-[10px] font-mono "+statusColor}>{statusLabel}</span></div>
+      <div className="flex items-center gap-2">
+        <button disabled={toggling||loadingToggle} onClick={()=> onFlip(!effectiveEnabled)} className="text-[10px] px-3 py-1 rounded-full font-semibold bg-gradient-to-r from-cyan-600 to-fuchsia-600 disabled:opacity-40">{toggling? 'Applying…': (effectiveEnabled? 'Disable Runtime':'Enable Runtime')}</button>
+        <button disabled={loadingToggle} onClick={refreshToggle} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-40">Refresh</button>
+        <button onClick={onFetchLogs} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20">Logs</button>
+      </div>
+    </div>
+    <div className="grid md:grid-cols-4 gap-3">
+      <InfoBlock label="Runtime" value={statusLabel} note={!envGate? 'env gate blocking':'toggle doc'} />
+      <InfoBlock label="Hourly Usage" value={usageStr} note={edmUsage?.usage? 'used/limit':'n/a'} />
+      <InfoBlock label="Env Gate" value={envGate? 'true':'false'} note="process.env" />
+      <InfoBlock label="UI Rev" value={DASHBOARD_UI_REV} note="dashboard" />
+    </div>
+    {edmToggle && <div className="font-mono text-[10px] opacity-70 overflow-x-auto max-h-32 bg-black/30 rounded p-2">{JSON.stringify(edmToggle,null,2)}</div>}
+    <div className="text-[10px] opacity-60 leading-relaxed">Runtime toggle flips DB document consumed by worker loop mid-city. If immediate stop required, scale edmtrain dyno to 0 (hard kill). Env gate must also be true for runtime enable to have effect. UI rev increment each deploy to visually confirm active build.</div>
+  </div>;
+}
+function InfoBlock({ label, value, note }){ return <div className="flex flex-col gap-1 bg-black/20 rounded p-2"><div className="text-[10px] uppercase opacity-50">{label}</div><div className="text-sm font-semibold leading-none">{value}</div>{note && <div className="text-[9px] opacity-40">{note}</div>}</div>; }
