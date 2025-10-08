@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useContext, useMemo } from 'react';
+import dynamic from 'next/dynamic';
+// Lazy load worker status panel (admin-only) to avoid impacting initial dashboard TTI
+const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerStatusPanel'), { ssr:false, loading:()=> <div className="text-[10px] opacity-60">Loading worker telemetry…</div> });
 import { useSession } from 'next-auth/react';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -199,6 +202,7 @@ export default function Dashboard(){
             loadingLogs={loadingEdmLogs} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=80'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j); } } finally { setLoadingEdmLogs(false);} }} />
           {edmLogs && <div className="text-[10px] font-mono bg-black/30 rounded p-2 max-h-60 overflow-auto space-y-1"><div className="opacity-60 mb-1">Recent EDMtrain Logs (latest first)</div>{(edmLogs.logs||[]).map(l=> <div key={l.ts+'-'+l.action}>{new Date(l.ts).toISOString()} {l.action} {l.source||''} {l.reason||''} {l.error? ('ERR='+l.error): ''}</div>)}{!edmLogs.logs?.length && <div className="opacity-50">No logs.</div>}</div>}
           {isAdmin && <AdminEDMControl edmUsage={edmUsage} edmToggle={edmToggle} loadingToggle={loadingToggle} toggling={toggling} setToggling={setToggling} refreshToggle={async()=>{ try{ setLoadingToggle(true); const r=await fetch('/api/admin/edmtrain-toggle'); if(r.ok){ const j=await r.json(); setEdmToggle(j);} } finally { setLoadingToggle(false);} }} onFlip={async(next)=>{ if(toggling) return; setToggling(true); try { const r=await fetch('/api/admin/edmtrain-toggle',{ method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ enabled: next })}); if(r.ok){ const j=await r.json(); setEdmToggle(j); } } finally { setToggling(false);} }} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=50'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j);} } finally { setLoadingEdmLogs(false);} }} />}
+          {isAdmin && <div className="mt-4"><DynamicWorkerStatusPanel /></div>}
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
           {(!loadingEvents && !eventsError && filteredEvents.length===0) && <NoEventsNotice onShowDebug={()=> setShowDebug(true)} />}

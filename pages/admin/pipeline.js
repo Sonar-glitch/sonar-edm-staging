@@ -575,6 +575,24 @@ export default function PipelineHealth() {
     return () => { ctrl.abort(); clearInterval(id); };
   }, []);
 
+  // --- Derived ingestion KPIs (mapping efficiency, dup suppression ratio, events/min) ---
+  const ingestionKPIs = (function(){
+    try {
+      const w = worker; if(!w || !Array.isArray(w.workers)) return null;
+      const now = Date.now();
+      return w.workers.map(ws=>{
+        const totalUpserts = (ws.upsertsSaved||0)+(ws.upsertsUpdated||0);
+        const raw = ws.rawSaved || 0;
+        const efficiency = raw>0 ? totalUpserts / raw : null;
+        const dupRatio = totalUpserts>0 ? (ws.duplicateKeyErrors||0)/ totalUpserts : null;
+        // crude events/min since start
+        const uptimeMin = ws.uptimeMinutes || (ws.updatedAt? ((now - new Date(ws.updatedAt).getTime())/60000): null);
+        const eventsPerMin = (uptimeMin && uptimeMin>0) ? totalUpserts / uptimeMin : null;
+        return { id: ws.id, efficiency, dupRatio, eventsPerMin, totalUpserts, raw, dup: ws.duplicateKeyErrors||0 };
+      });
+    } catch { return null; }
+  })();
+
   function HealthBadge({ health }) {
     if (!health) return null;
     return (
@@ -1171,6 +1189,27 @@ export default function PipelineHealth() {
                       <div>
                         <div className="text-sm font-semibold" style={{color:'#E6E6E6'}}>{c.city}</div>
                         <div className="text-xs" style={{color:'#9CA3AF'}}>{c.upcomingEvents} upcoming • status: {c.queueStatus} {typeof c.hoursSinceRequest==='number' ? `• ${c.hoursSinceRequest}h` : ''} {typeof c.lastCompletedHoursAgo==='number' ? `• last completed ${c.lastCompletedHoursAgo}h ago` : ''} {typeof c.recencyHoursAgo==='number' ? `• last upsert ${c.recencyHoursAgo}h ago` : ''}</div>
+                  {Array.isArray(worker?.workers) && ingestionKPIs && (
+                    <div className="mt-4">
+                      <div className="text-sm mb-1" style={{color:'#DADADA'}}>Ingestion KPIs</div>
+                      <div className="grid md:grid-cols-3 gap-3">
+                        {ingestionKPIs.map(k=> (
+                          <div key={k.id} className="p-3 rounded" style={{background:'#0b1220', border:'1px solid rgba(0,255,255,0.12)'}}>
+                            <div className="text-xs opacity-60 mb-1">{k.id}</div>
+                            <div className="text-[11px] flex flex-col gap-1">
+                              <div>Efficiency: {k.efficiency!=null? (k.efficiency*100).toFixed(1)+'%':'—'}</div>
+                              <div>Dup Ratio: {k.dupRatio!=null? (k.dupRatio*100).toFixed(2)+'%':'—'}</div>
+                              <div>Events/min: {k.eventsPerMin!=null? k.eventsPerMin.toFixed(2):'—'}</div>
+                              <div>Total Upserts: {k.totalUpserts}</div>
+                              <div>Raw Saved: {k.raw}</div>
+                              <div>Duplicate Keys: {k.dup}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-2 text-[10px] opacity-60">Efficiency = (saved+updated)/rawSaved • Dup Ratio = duplicateKeyErrors/totalUpserts • Events/min approximated over uptime.</div>
+                    </div>
+                  )}
                         {c.errorMessage && <div className="text-xs" style={{color:'#d39292'}}>error: {c.errorMessage}</div>}
                         {Array.isArray(data?.citySummary?.byCity?.[c.city]?.errors) && data.citySummary.byCity[c.city].errors.length>0 && (
                           <div className="text-xs mt-1" style={{color:'#9CA3AF'}}>
