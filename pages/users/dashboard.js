@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08f';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08g';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -528,37 +528,72 @@ function ManualAdjustmentsPanel(){
 
 // ---------- Taste Combined Panel (new) ----------
 function TasteCombinedPanel(){
-  const [data,setData]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [expanded,setExpanded]=useState({ genres:true, artists:false, sound:false });
-  const [manualCache,setManualCache]=useState({}); const [saving,setSaving]=useState(false); const saveDebounce=useRef(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/taste-combined'); if(!r.ok) throw new Error(''+r.status); const j=await r.json(); if(!dead) setData(j);} catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const toggle=(k)=> setExpanded(x=> ({...x,[k]:!x[k]}));
-  const scheduleSave=(patch)=>{ setManualCache(p=> ({...p,...patch})); if(saveDebounce.current) clearTimeout(saveDebounce.current); saveDebounce.current=setTimeout(async()=>{ const boosted_genres={}; const disliked_genres={}; for(const [name,val] of Object.entries(patch)){ if(val>0) boosted_genres[name]=val; else if(val<0) disliked_genres[name]=Math.abs(val); } setSaving(true); try { await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ boosted_genres:Object.keys(boosted_genres).length?boosted_genres:undefined, disliked_genres:Object.keys(disliked_genres).length?disliked_genres:undefined })}); const r=await fetch('/api/user/taste-combined'); if(r.ok){ const j=await r.json(); setData(j);} } finally { setSaving(false);} },700); };
-  const adjustGenre=(name,raw)=>{ const val=Number(raw); if(isNaN(val)) return; scheduleSave({ [name]: val/100 }); };
+  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [c,p]=await Promise.all([
+    fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setData(c); setTp(p); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const tracksAnalyzed = tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || 0;
+  const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
+  const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
+  const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
+  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): [];
+  const pct = v=> Math.round((v||0)*100);
+  const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
-    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Distribution Deep Dive (Combined)</h2>
-    {loading && <Card><CardContent className="text-xs opacity-60">Loading combined taste…</CardContent></Card>}
+    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Summary (All Sources)</h2>
+    {loading && <Card><CardContent className="text-xs opacity-60">Loading taste summary…</CardContent></Card>}
     {error && <Card><CardContent className="text-xs text-red-400">Failed: {error}</CardContent></Card>}
     {!loading && !error && data && <>
-      <Card><CardContent className="space-y-3 text-xs">
-        <div className="flex flex-wrap gap-3 items-center text-[10px] font-mono">
+      <Card><CardContent className="space-y-2 text-[11px]">
+        <div className="font-mono flex flex-wrap gap-3 items-center">
+          <span className="px-2 py-1 bg-black/30 rounded">Tracks Analyzed {tracksAnalyzed}</span>
+          <span className="px-2 py-1 bg-black/30 rounded">Genre Source {genreSource}</span>
           <span className="px-2 py-1 bg-black/30 rounded">Genres {data.meta.totalGenres}</span>
           <span className="px-2 py-1 bg-black/30 rounded">Artists {data.meta.totalArtists}</span>
-          <span className="px-2 py-1 bg-black/30 rounded">Norm {data.meta.normalization}</span>
-          {saving && <span className="text-yellow-300">saving…</span>}
         </div>
-        <div className="text-[10px] opacity-60 leading-relaxed">Each final score = base + weekly + manual +/- interest (+ override if present) then clamped & globally normalized. Manual edits have higher relative influence. Interest counts can reduce score when negative in future (support added). Overrides dominate if set.</div>
+        <div className="opacity-60">Formula: Final = Base + Weekly + Manual ± Interest (override replaces) → clamp → normalize.</div>
       </CardContent></Card>
-      <BreakdownSection title="Genres" open={expanded.genres} onToggle={()=>toggle('genres')}>
-        <div className="space-y-3">
-          {data.genres.slice(0,50).map(g=> <GenreCombinedRow key={g.name} g={g} interactive onAdjust={adjustGenre} />)}
+      <Card><CardContent className="space-y-3 text-[11px]">
+        <h3 className="font-semibold text-sm">Top 5 Genres</h3>
+        <div className="overflow-auto">
+          <table className="w-full text-left border-separate border-spacing-y-1">
+            <thead className="text-[10px] uppercase opacity-60">
+              <tr>
+                <th>#</th><th>Genre</th><th>Breakdown</th><th>Final %</th><th>Approx Tracks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topGenres.map((g,i)=>{ const base=pct(g.base); const wk=pct(g.weekly); const man=pct(g.manual); const intr=pct(g.interest); const fin=pct(g.final); const approx=approxCount(fin); return <tr key={g.name} className="align-top">
+                <td className="pr-2 font-mono">{i+1}</td>
+                <td className="pr-2 capitalize font-medium">{g.name}</td>
+                <td className="pr-2 font-mono leading-snug">{`base ${base}% ${base? '('+approxCount(base)+'t)':''}`}{wk? ` + wk ${wk}%` : ''}{man? ` + man ${man}%`:''}{intr? ` ${intr>0? '+':'-'} int ${Math.abs(intr)}%`:''}{g.override!=null? ` | ovr ${pct(g.override)}%`:''}</td>
+                <td className="pr-2 font-semibold text-pink-300 tabular-nums">{fin}%</td>
+                <td className="pr-2 tabular-nums">{approx}</td>
+              </tr>; })}
+            </tbody>
+          </table>
         </div>
-      </BreakdownSection>
-      <BreakdownSection title="Artists" open={expanded.artists} onToggle={()=>toggle('artists')}>
-        <div className="space-y-3">{data.artists.slice(0,40).map(a=> <ArtistCombinedRow key={a.name} a={a} />)}</div>
-      </BreakdownSection>
-      <BreakdownSection title="Sound Characteristics" open={expanded.sound} onToggle={()=>toggle('sound')}>
-        <div className="grid sm:grid-cols-2 gap-3">{Object.entries(data.sound||{}).map(([k,v])=> <SoundRow key={k} kname={k} v={v} />)}</div>
-      </BreakdownSection>
+      </CardContent></Card>
+      <Card><CardContent className="space-y-3 text-[11px]">
+        <h3 className="font-semibold text-sm">Top 5 Artists</h3>
+        <table className="w-full text-left border-separate border-spacing-y-1">
+          <thead className="text-[10px] uppercase opacity-60"><tr><th>#</th><th>Artist</th><th>Breakdown</th><th>Final %</th></tr></thead>
+          <tbody>
+            {topArtists.map((a,i)=>{ const base=pct(a.base); const man=pct(a.manual); const intr=pct(a.interest); const fin=pct(a.final); return <tr key={a.name}><td className="pr-2 font-mono">{i+1}</td><td className="pr-2 capitalize font-medium">{a.name}</td><td className="pr-2 font-mono">{`base ${base}%`}{man? ` + man ${man}%`:''}{intr? ` ${intr>0? '+':'-'} int ${Math.abs(intr)}%`:''}</td><td className="pr-2 font-semibold text-pink-300 tabular-nums">{fin}%</td></tr>; })}
+          </tbody>
+        </table>
+      </CardContent></Card>
+      <Card><CardContent className="space-y-3 text-[11px]">
+        <h3 className="font-semibold text-sm">Top 5 Tracks</h3>
+        <table className="w-full text-left border-separate border-spacing-y-1">
+          <thead className="text-[10px] uppercase opacity-60"><tr><th>#</th><th>Track</th><th>Artist</th><th>Source</th></tr></thead>
+          <tbody>
+            {topTracks.map((t,i)=> <tr key={t.id||t.uri||t.name}><td className="pr-2 font-mono">{i+1}</td><td className="pr-2 truncate max-w-[180px]">{t.name||t.track||'unknown'}</td><td className="pr-2 truncate max-w-[140px]">{t.artist||t.artists?.[0]?.name||''}</td><td className="pr-2 opacity-60">spotify</td></tr>)}
+            {!topTracks.length && <tr><td colSpan={4} className="opacity-50">No track data.</td></tr>}
+          </tbody>
+        </table>
+      </CardContent></Card>
     </>}
   </div>;
 }
