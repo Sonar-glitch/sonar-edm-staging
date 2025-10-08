@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08c';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08d';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -457,39 +457,39 @@ function CompactGenreWeights({ title, includeManualPanel }){
 }
 
 function GenreWeightBar({ g, taste, interactive, onChange }){
+  // Restored layout: genre name + final %, bar with Base & Final markers aligned, summary row Manual / Δ underneath.
   const basePct = Math.round(g.base*100);
   const weeklyPct = Math.round(g.weekly*100);
   const manualPct = Math.round(g.manual*100);
   const finalPct = Math.round(g.final*100);
   const basePos = g.base*100; const finalPos = g.final*100; const manualPositive = g.manual>0;
-  // Manual overlay relative to base only (weekly not visualized)
-  let overlayLeft, overlayWidth; if(g.manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, (g.manual*100)); } else if(g.manual<0){ const reduced = basePos + (g.manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } else { overlayLeft=null; overlayWidth=0; }
+  let overlayLeft, overlayWidth; // Manual overlay segment
+  if(g.manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, (g.manual*100)); }
+  else if(g.manual<0){ const reduced = basePos + (g.manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; }
+  else { overlayLeft=null; overlayWidth=0; }
   const tooltip = `${g.name}: Base ${basePct}%${weeklyPct? ` | Weekly ${(weeklyPct>=0? '+'+weeklyPct: weeklyPct)}%`:''} | Manual ${(manualPct>=0? '+'+manualPct: manualPct)}% => Final ${finalPct}%`;
-  const dynamicMin=g.min; const dynamicMax=g.max;
-  const handlePos = basePos + (g.manual*100); // manual target position
+  const dynamicMin=g.min; const dynamicMax=g.max; const handlePos = basePos + (g.manual*100);
+  const deltaPct = finalPct - basePct;
   return <div className="space-y-1" title={tooltip}>
-    <div className="flex items-center justify-between text-sm font-semibold">
-      <div className="flex items-center gap-2"><span>{g.name}</span>{weeklyPct!==0 && <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">wk {weeklyPct>=0? '+'+weeklyPct: weeklyPct}%</span>}</div>
-      <span className="tabular-nums text-pink-300">{finalPct}%</span>
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-2 text-sm font-semibold"><span>{g.name}</span>{weeklyPct!==0 && <span className={weeklyPct>0? 'text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300':'text-[10px] px-1 rounded bg-red-500/20 text-red-300'}>wk {weeklyPct>=0? '+'+weeklyPct: weeklyPct}%</span>}</div>
+      <div className="text-pink-300 font-bold text-sm tabular-nums">{finalPct}%</div>
     </div>
-    <div className="relative h-8">
-      <div className="absolute inset-0 rounded-sm border border-white/20 bg-white/5" />
-      {/* Base fill */}
+    <div className="relative h-7 mt-0.5">
+      <div className="absolute inset-0 rounded-sm border border-white/15 bg-white/5" />
       <div className="absolute top-0 bottom-0 bg-white/12" style={{width: basePos+'%'}} />
-      {/* Manual overlay from base */}
-      {overlayLeft!=null && <div className={manualPositive? 'absolute top-0 bottom-0 bg-green-400/40':'absolute top-0 bottom-0 bg-red-500/40'} style={{left: overlayLeft+'%', width: overlayWidth+'%'}} />}
-      {/* Base & Final lines */}
+      {overlayLeft!=null && <div className={manualPositive? 'absolute top-0 bottom-0 bg-green-400/35':'absolute top-0 bottom-0 bg-red-500/35'} style={{left: overlayLeft+'%', width: overlayWidth+'%'}} />}
       <div className="absolute top-0 bottom-0 w-[2px] bg-white" style={{left: basePos+'%'}} />
       <div className="absolute top-0 bottom-0 w-[2px] bg-pink-400" style={{left: finalPos+'%'}} />
-      {/* Labels */}
-      <div className="absolute -top-4 text-[10px] font-semibold" style={{left:`calc(${basePos}% - 8px)`}}>Base</div>
-      <div className="absolute -top-4 text-[10px] font-semibold" style={{left:`calc(${finalPos}% - 10px)`, top:'-18px'}}>Final</div>
+      {/* Inline markers on single horizontal line */}
+      <div className="absolute -top-3 text-[9px] font-semibold tracking-wide" style={{left:`calc(${basePos}% - 8px)`}}>Base</div>
+      <div className="absolute -top-3 text-[9px] font-semibold tracking-wide text-pink-300" style={{left:`calc(${finalPos}% - 10px)`}}>Final</div>
       {interactive && <>
-        <input type="range" min={dynamicMin} max={dynamicMax} step={0.01} value={g.manual} onChange={e=> onChange(g.name, Number(e.target.value))} className="absolute w-full h-8 opacity-0 cursor-ew-resize" />
+        <input type="range" min={dynamicMin} max={dynamicMax} step={0.01} value={g.manual} onChange={e=> onChange(g.name, Number(e.target.value))} className="absolute w-full h-7 opacity-0 cursor-ew-resize" />
         <div className="absolute -top-1 w-3 h-3 rounded-full border border-white/70 bg-pink-400 shadow" style={{left:`calc(${handlePos}% - 6px)`}} />
       </>}
     </div>
-    <div className="flex justify-between text-[10px] opacity-60"><span>Manual {(manualPct>=0? '+'+manualPct: manualPct)}%</span><span>Δ {(finalPct-basePct)>=0? '+'+(finalPct-basePct):(finalPct-basePct)}%</span></div>
+    <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manualPct>=0? '+'+manualPct: manualPct)}%</span><span>Δ {deltaPct>=0? '+'+deltaPct: deltaPct}%</span></div>
   </div>;
 }
 
