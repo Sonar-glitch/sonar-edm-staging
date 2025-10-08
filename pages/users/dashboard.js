@@ -87,14 +87,14 @@ export default function Dashboard(){
   const [mustSeeTopPercent,setMustSeeTopPercent]=useKV('dash-mustSeeTopPercent',15);
   const [showDebug,setShowDebug]=useKV('dash-showDebug',false);
 
-  const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const matches=(ev.artist||'').toLowerCase().includes(q) || (ev.venue||'').toLowerCase().includes(q); if(!matches) return false; if((ev.adaptiveScore||0) < (minMatchScore||0)) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
+  const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const namePart=(ev.artist||ev.name||'').toLowerCase(); const venuePart=(ev.venue||'').toLowerCase(); const matches= namePart.includes(q) || venuePart.includes(q); if(!matches) return false; if((ev.adaptiveScore||0) < (minMatchScore||0)) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
   const sorted=[...filteredEvents].sort((a,b)=>(b.adaptiveScore||0)-(a.adaptiveScore||0));
   const topCount = Math.max(1, Math.round(sorted.length * (mustSeeTopPercent/100)));
   const must = sorted.slice(0, topCount);
   const rest = sorted.slice(topCount);
   const mustSeeThreshold = must.length? (must[must.length-1].adaptiveScore||0): null;
   const now=new Date(); const dow=now.getDay(); const friOffset=(5-dow+7)%7; const friday=new Date(now.getFullYear(),now.getMonth(),now.getDate()+friOffset); const sunday=new Date(friday.getFullYear(),friday.getMonth(),friday.getDate()+2,23,59,59);
-  const weekend = rest.filter(e=>{ try{ const d=new Date(e.dateISO); return d>=friday && d<=sunday; } catch { return false; } });
+  const weekend = rest.filter(e=>{ try{ const d=new Date(e.dateISO || e.date); return d>=friday && d<=sunday; } catch { return false; } });
   const upcoming = rest.filter(e=> !weekend.includes(e));
   const [groupVisible,setGroupVisible]=useKV('dash-groupVisible',{ must:5, weekend:5, upcoming:5 });
   const incGroup=(g,total)=> setGroupVisible(v=> ({...v, [g]: Math.min(total, v[g]+5)}));
@@ -144,12 +144,12 @@ export default function Dashboard(){
         <div className="flex items-start justify-between gap-6">
           <div className="flex-1 space-y-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-xl font-bold">{event.artist}</h3>
+              <h3 className="text-xl font-bold">{event.artist || event.name}</h3>
               {score!=null && <Badge className="bg-[#10353f] text-cyan-200 border-cyan-500/30 cursor-pointer" title="Adaptive score (click for breakdown)" onClick={()=> toggleBreakdown(event.id)}>{score}%</Badge>}
               {/* Manual adjustment badge removed to simplify card per spec */}
               {(genreOverlap!=null || artistOverlap!=null) && <Badge className="bg-[#1d2438] text-indigo-200 border-indigo-400/30" title="Taste overlap">Genres {genreOverlap??0}% • Artists {artistOverlap??0}%</Badge>}
             </div>
-            <div className="opacity-80 font-medium">{event.date} • {event.time} • {event.venue}{provider && <span className="opacity-60"> • {provider}</span>}</div>
+            <div className="opacity-80 font-medium">{(()=>{ try { const raw=event.dateISO||event.date; if(!raw) return 'Unknown date'; const d=new Date(raw); if(isNaN(d)) return raw; const ds=d.toLocaleDateString(undefined,{month:'short', day:'numeric'}); const ts=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}); return `${ds}${ts? ' • '+ts:''}`; } catch { return event.date||'Unknown date'; } })()} • {event.venue}{provider && <span className="opacity-60"> • {provider}</span>}</div>
             <div className="flex items-center gap-2 flex-wrap">{(event.genres||[]).slice(0,2).map(g=> <Badge key={g} className="bg-orange-100 text-orange-700 border-0">{g}</Badge>)}</div>
             <div className="text-lg font-bold text-blue-600">{event.price==='TBA'? 'Free': event.price}</div>
             {/* Component mini-bars removed for lean card view */}

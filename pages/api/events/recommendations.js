@@ -106,9 +106,11 @@ export default async function handler(req, res) {
       const norm = {
         id: event.id || event._id || `evt_${Math.random().toString(36).slice(2,11)}`,
         name: event.name || event.title || 'Unnamed Event',
+        artist: event.artist || event.name || event.title || null,
         venue: event.venue?.name || event.venue || 'Unknown Venue',
         location: event.venue?.location || event.location || null,
-        date: event.date || event.dates?.start?.dateTime || new Date(Date.now() + 14*24*60*60*1000).toISOString(),
+        date: event.date || event.dateISO || event.dates?.start?.dateTime || new Date(Date.now() + 14*24*60*60*1000).toISOString(),
+        dateISO: event.dateISO || event.date || event.dates?.start?.dateTime || null,
         price: event.price || (event.priceRanges ? event.priceRanges[0]?.min : 0) || 0,
         primaryGenre: event.primaryGenre || genres[0] || 'Electronic',
         genres,
@@ -171,9 +173,14 @@ export default async function handler(req, res) {
     }
 
     console.log(`API returning ${normalizedEvents.length} normalized events (legacy scoring)`);
+    // Provide a basic adaptiveScore alias so frontend filters (minMatchScore) still function, mapping legacy matchScore if present.
+    const withScore = normalizedEvents.map(e=> ({
+      ...e,
+      adaptiveScore: e.adaptiveScore != null ? e.adaptiveScore : (e.matchScore != null ? e.matchScore : (e.correlationScore || 0))
+    }));
     return res.status(200).json({
-      events: normalizedEvents,
-      count: normalizedEvents.length,
+      events: withScore,
+      count: withScore.length,
       source: data.source || apiEndpoint,
       adaptive: false,
       localDiscovery: !!(lat && lon),
