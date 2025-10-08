@@ -318,7 +318,7 @@ function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opa
 
 // ---------- Music Taste Panel ----------
 function MusicTastePanel(){
-  return <AdjustableGenreWeights />;
+  return <CompactGenreWeights title="Music Taste Profile" includeManualPanel />;
 }
 
 // Global range styling for match slider
@@ -365,93 +365,128 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
 
 // Collapsible taste deep panel inside Profile (merged distribution + characteristics + sources)
 function TasteDeepPanel(){
-  return <AdjustableGenreWeights deep />;
+  return <CompactGenreWeights title="Taste Distribution Deep Dive" />;
 }
 
-// ---------- Adjustable Genre Weights (interactive) ----------
-function AdjustableGenreWeights({ deep }){
+// ---------- Compact Genre Weights (restored) ----------
+function CompactGenreWeights({ title, includeManualPanel }){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null);
-  const [taste,setTaste]=useState(null); const [manualRaw,setManualRaw]=useState(null);
-  const [dirty,setDirty]=useState(false); const [saving,setSaving]=useState(false);
+  const [taste,setTaste]=useState(null); const [manual,setManual]=useState(null);
   const [showAll,setShowAll]=useState(false);
-  const [pending,setPending]=useState({}); // genre -> manual delta (-1..1)
-  const saveTimerRef = React.useRef(null);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [t,m]=await Promise.all([
-      fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-      fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
-    ]); if(dead) return; setTaste(t); setManualRaw(m?.manual_adjustments||{}); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+    fetch('/api/user/manual-adjustments').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; setTaste(t); setManual(m); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
 
-  // Build manual delta map (-1..1)
-  const manualMap = useMemo(()=>{ const map={}; if(manualRaw){ for(const [g,v] of Object.entries(manualRaw.boosted_genres||{})) map[g]=v; for(const [g,v] of Object.entries(manualRaw.disliked_genres||{})) map[g]=-(v); } return map; },[manualRaw]);
-
+  const manualAdj = manual?.manual_adjustments?.boosted_genres || {};
   const weeklyRaw = (taste?.weeklyDeltas && (taste.weeklyDeltas.genres || taste.weeklyDeltas.topGenres)) || {};
-  const weeklyMap={}; if(Array.isArray(weeklyRaw)) weeklyRaw.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=normWeight(g.delta||g.change||0); }); else if(weeklyRaw && typeof weeklyRaw==='object') for(const [k,v] of Object.entries(weeklyRaw)) weeklyMap[k]=normWeight(v?.delta||v?.change||0);
+  const weeklyMap={};
+  if(Array.isArray(weeklyRaw)) weeklyRaw.forEach(g=>{ if(g && g.name) weeklyMap[g.name]=g.delta||g.change||0; });
+  else if(weeklyRaw && typeof weeklyRaw==='object') for(const [k,v] of Object.entries(weeklyRaw)) weeklyMap[k]=(v && (v.delta||v.change))||0;
 
   const baseGenres = Array.isArray(taste?.genrePreferences)
-    ? taste.genrePreferences.map(g=> ({ name:g.name, base:normWeight(g.weight) }))
-    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base:normWeight(g.weight||g.score||g.value) })) : []);
+    ? taste.genrePreferences.map(g=> ({ name:g.name, base: normWeight(g.weight) }))
+    : (Array.isArray(taste?.topGenres)? taste.topGenres.map(g=> ({ name:(g.name||g.genre), base: normWeight(g.weight||g.score||g.value) })) : []);
 
-  const enrichedFull = baseGenres.map(g=>{ const weekly=weeklyMap[g.name]||0; const manual = (pending[g.name]!==undefined? pending[g.name]: (manualMap[g.name]||0)); const final = clamp01(g.base + weekly + manual); return { name:g.name, base:g.base, weekly, manual, final }; }).sort((a,b)=> b.final-a.final);
-  const enriched = showAll? enrichedFull : enrichedFull.slice(0, deep?10:5);
-  const coverage = Math.round(enriched.reduce((s,r)=> s+r.final,0)*100);
+  const enrichedFull = baseGenres.map(g=>{
+    const weekly = normWeight(weeklyMap[g.name]||0); // can be +/-
+    const manualBoost = normWeight(manualAdj[g.name]||0); // can be +/-
+    const final = clamp01(g.base + weekly + manualBoost);
+    return { name:g.name, base:g.base, weekly, manual: manualBoost, final };
+  }).sort((a,b)=> b.final - a.final);
+  const enriched = (showAll? enrichedFull: enrichedFull.slice(0,5));
 
-  const scheduleSave = ()=>{ if(saveTimerRef.current) clearTimeout(saveTimerRef.current); saveTimerRef.current=setTimeout(async()=>{ const boosted={}, disliked={}; Object.entries(pending).forEach(([g,v])=>{ if(v>0) boosted[g]=v; else if(v<0) disliked[g]=Math.abs(v); }); // preserve unchanged existing items not in pending
-      // Merge unaffected manualRaw values
-      if(manualRaw){ for(const [g,v] of Object.entries(manualRaw.boosted_genres||{})){ if(pending[g]===undefined) boosted[g]=v; } for(const [g,v] of Object.entries(manualRaw.disliked_genres||{})){ if(pending[g]===undefined) disliked[g]=v; } }
-      setSaving(true); try { const body={}; if(Object.keys(boosted).length) body.boosted_genres=boosted; if(Object.keys(disliked).length) body.disliked_genres=disliked; const r=await fetch('/api/user/manual-adjustments',{method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); setManualRaw(j.manual_adjustments||{}); setPending({}); setDirty(false);} } finally { setSaving(false);} }, 650); };
-
-  const updateManual=(genre,val)=>{ setPending(p=> ({...p, [genre]:val})); setDirty(true); scheduleSave(); };
+  const coverage = Math.round((showAll? enrichedFull: enriched).reduce((s,r)=> s+r.final,0)*100);
 
   return <div className="space-y-4">
-    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>{deep? 'Taste Distribution Deep Dive':'Music Taste Profile'}</h2>
+    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>{title}</h2>
     {loading && <Card><CardContent className="animate-pulse space-y-3 text-xs"><div className="h-4 bg-white/10 rounded w-40" /><div className="h-3 bg-white/10 rounded w-full" /></CardContent></Card>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
-    {!loading && !error && enrichedFull.length>0 && <Card><CardContent className="space-y-4">
+    {!loading && !error && enrichedFull.length>0 && <Card><CardContent className="space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="text-[10px] font-mono bg-black/30 rounded px-2 py-1 inline-flex items-center gap-2">{showAll? 'All':'Top'} Coverage ~ {coverage}% {dirty && <span className="text-yellow-300">(saving…{saving?'*':''})</span>}</div>
-        {enrichedFull.length>(deep?10:5) && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 border border-white/10">{showAll? 'Collapse':'Expand ('+enrichedFull.length+')'}</button>}
+        <div className="text-[10px] font-mono bg-black/30 rounded px-2 py-1 inline-block" title="Final coverage of displayed genres">{showAll? 'All' : 'Top5'} Coverage ~ {coverage}% (Base+Weekly+Manual)</div>
+        {enrichedFull.length>5 && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 border border-white/10 transition">{showAll? 'Collapse to Top 5' : 'Expand All ('+enrichedFull.length+')'}</button>}
       </div>
       <div className="space-y-5">
-        {enriched.map(g=> <GenreAdjustBar key={g.name} g={g} onChange={updateManual} />)}
+        {enriched.map(g=> <GenreWeightBar key={g.name} g={g} taste={taste} />)}
       </div>
-      <div className="text-[10px] opacity-60 leading-relaxed">Base clamped 0–100%. Manual slider adjusts ± around base (weekly already applied in final but hidden inside bar). Weekly delta shown inline if non-zero. Slider sets manual boost (positive) or dampen (negative). Auto-saves (650ms debounce).</div>
+      <div className="text-[10px] opacity-60 leading-relaxed">Formula: Base + Weekly + Manual = Final (clamped 0–100%). Precedence: Weekly modifies Base, then Manual applies last. Lines: Base (white), Weekly (emerald), Final (pink). Manual delta overlay: green (positive) or red (negative). Sparkline shows recent decay / weekly history if available; otherwise base→weekly→final snapshot. Label collision handled by vertical stacking.</div>
     </CardContent></Card>}
-    {!loading && !error && enrichedFull.length===0 && <Card><CardContent className="text-xs">No genre data yet.</CardContent></Card>}
+    {!loading && !error && enriched.length===0 && <Card><CardContent className="text-xs">No genre data yet.</CardContent></Card>}
+    {includeManualPanel && <ManualAdjustmentsPanel />}
   </div>;
 }
 
-function GenreAdjustBar({ g, onChange }){
+function GenreWeightBar({ g, taste }){
   const basePct = Math.round(g.base*100);
-  const finalPct = Math.round(g.final*100);
-  const manualPct = Math.round(g.manual*100);
   const weeklyPct = Math.round(g.weekly*100);
-  const basePos = basePct; // anchor
-  const finalPos = finalPct; // final after manual
+  const manualPct = Math.round(g.manual*100);
+  const finalPct = Math.round(g.final*100);
+  const basePos = g.base*100;
+  const weeklyPos = (g.base + g.weekly)*100; // anchor for manual
+  const finalPos = g.final*100;
   const manualPositive = g.manual>0;
-  const left = Math.min(basePos, finalPos);
-  const width = Math.abs(finalPos-basePos);
-  const tooltip = `${g.name}: Base ${basePct}% ${weeklyPct? `Weekly ${(weeklyPct>=0? '+'+weeklyPct: weeklyPct)}%`:' '} Manual ${(manualPct>=0? (manualPct? '+'+manualPct:'0'): manualPct)}% => Final ${finalPct}%`;
-  return <div className="space-y-1" title={tooltip}>
-    <div className="flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-2"><span>{g.name}</span>{weeklyPct!==0 && <span className="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300">wk {weeklyPct>=0? '+'+weeklyPct: weeklyPct}%</span>}</span><span className="tabular-nums text-pink-300">{finalPct}%</span></div>
-    <div className="relative h-7">
-      <div className="absolute inset-0 rounded-sm border border-white/15 bg-white/5" />
-      {/* Base fill */}
-      <div className="absolute top-0 bottom-0 bg-white/12" style={{width: basePos+'%'}} />
-      {/* Manual delta overlay (from base) */}
-      {g.manual!==0 && <div className={manualPositive? 'absolute top-0 bottom-0 bg-green-400/40':'absolute top-0 bottom-0 bg-red-500/40'} style={{left: left+'%', width: width+'%'}} />}
-      {/* Vertical base + final lines */}
-      <div className="absolute top-0 bottom-0 w-[2px] bg-white" style={{left: basePos+'%'}} />
-      <div className="absolute top-0 bottom-0 w-[2px] bg-pink-400" style={{left: finalPos+'%'}} />
-      {/* Labels with vertical separation */}
-      <div className="absolute -top-4 text-[10px] font-semibold" style={{left:`calc(${basePos}% - 10px)`}}>Base</div>
-      {g.manual!==0 && <div className="absolute -top-4 text-[10px] font-semibold" style={{left:`calc(${finalPos}% - 12px)`, top:'-18px'}}>Manual</div>}
-      {/* Slider overlay full width for +/- adjustment (-100 to +100 expressed as -1..1) */}
-      <input type="range" min={-1} max={1} step={0.05} value={g.manual} onChange={e=> onChange(g.name, Number(e.target.value))} className="absolute w-full h-7 opacity-0 cursor-ew-resize" />
-      {/* Visual handle at final position */}
-      <div className="absolute -top-1 w-3 h-3 rounded-full border border-white/70 bg-pink-400 shadow" style={{left:`calc(${finalPos}% - 6px)`}} />
+  const manualStart = manualPositive? weeklyPos : finalPos;
+  const manualWidth = manualPositive? (finalPos-weeklyPos) : (weeklyPos-finalPos);
+  const tooltip = `${g.name}: Base ${basePct}% + Weekly ${weeklyPct>=0? '+'+weeklyPct: weeklyPct}% + Manual ${manualPct>=0? '+'+manualPct: manualPct}% = Final ${finalPct}%`;
+  // History extraction for sparkline (look for nested histories)
+  const histRoot = taste?.genreHistory || taste?.weeklyHistory || null;
+  let history = [];
+  if(histRoot){
+    const h = histRoot[g.name];
+    if(Array.isArray(h)) history = h.map(v=> normWeight(v));
+  }
+  if(history.length<2){
+    // fallback synthetic snapshot
+    history = [g.base, clamp01(g.base+g.weekly), g.final];
+  }
+  // Downsample to max 12 points
+  if(history.length>12){ const step = Math.ceil(history.length/12); history = history.filter((_,i)=> i%step===0); }
+  const sparkVals = history.map(v=> clamp01(v));
+  // Label collision avoidance clusters
+  const linePositions = [
+    { key:'base', pos:basePos, label:`Base${basePct? ':'+basePct+'%':''}`, className:'text-[10px] font-semibold', color:'inherit' },
+    { key:'weekly', pos:weeklyPos, label:`Weekly${weeklyPct? ':'+(weeklyPct>=0? '+'+weeklyPct: weeklyPct)+'%':''}`, className:'text-[10px] font-semibold text-emerald-300', color:'#34d399' },
+    ...(g.manual!==0? [{ key:'manual', pos:finalPos, label:`Manual${manualPct? ':'+(manualPct>=0? '+'+manualPct: manualPct)+'%':''}`, className:'text-[10px] font-semibold', color: manualPositive? '#22c55e':'#ef4444' }]: [])
+  ].sort((a,b)=> a.pos-b.pos);
+  const clusters=[]; let current=[]; let lastPos=null; const threshold=3; // percent points
+  linePositions.forEach(lp=>{ if(lastPos==null || (lp.pos - lastPos) <= threshold){ current.push(lp); } else { clusters.push(current); current=[lp]; } lastPos=lp.pos; }); if(current.length) clusters.push(current);
+  const labelMap={}; clusters.forEach(cluster=>{ cluster.forEach((lp,i)=>{ labelMap[lp.key]={ offset:i }; }); });
+  return <div className="space-y-1" title={tooltip} aria-label={tooltip}>
+    <div className="flex items-baseline gap-2">
+      <div className="font-semibold text-sm">{g.name}: <span className="text-pink-300 tabular-nums">{finalPct}%</span></div>
     </div>
-    <div className="flex justify-between text-[10px] opacity-60"><span>Manual {(manualPct>=0? '+'+manualPct: manualPct)+'%'}</span><span>Δ {(finalPct-basePct)>=0? '+'+(finalPct-basePct): (finalPct-basePct)}%</span></div>
+    <div className="relative h-8 gw-bar">
+      <div className="absolute inset-0 rounded-sm border border-white/20 bg-white/5" />
+      {/* Base neutral fill */}
+      <div className="absolute top-0 bottom-0 bg-white/10 rounded-l-sm" style={{width: `${Math.max(0,Math.min(100, basePos))}%`}} />
+      {/* Weekly positive extension (between base and base+weekly if > base) */}
+      {g.weekly>0 && <div className="absolute top-0 bottom-0 bg-emerald-500/25" style={{left: `${basePos}%`, width: `${Math.max(0, weeklyPos-basePos)}%`}} />}
+      {/* Weekly negative contraction indicator */}
+      {g.weekly<0 && <div className="absolute top-0 bottom-0 bg-red-500/20" style={{left: `${weeklyPos}%`, width: `${Math.max(0, basePos-weeklyPos)}%`}} />}
+      {/* Manual overlay */}
+      {g.manual!==0 && <div className={`absolute top-0 bottom-0 ${manualPositive? 'bg-green-400/40':'bg-red-500/40'}`} style={{left: `${Math.max(0,manualStart)}%`, width: `${Math.max(0,manualWidth)}%`}} />}
+      {/* Lines */}
+      <div className="absolute top-0 bottom-0 w-[2px] bg-white/70" style={{left: `${basePos}%`}} />
+      <div className="absolute top-0 bottom-0 w-[2px] bg-emerald-400" style={{left: `${weeklyPos}%`}} />
+      <div className="absolute top-0 bottom-0 w-[2px] bg-pink-400" style={{left: `${finalPos}%`}} />
+      {/* Collision-aware labels */}
+      {linePositions.map(lp=>{ const off = labelMap[lp.key]?.offset||0; return <div key={lp.key} className={lp.className} style={{left:`calc(${lp.pos}% - 10px)`, position:'absolute', top:`-${(off+1)*10}px`}}>{lp.label}</div>; })}
+      {/* Sparkline overlay (right corner) */}
+      <div className="absolute right-1 bottom-1 w-24 h-6 opacity-80 pointer-events-none">
+        <Sparkline values={sparkVals} />
+      </div>
+    </div>
   </div>;
+}
+
+function Sparkline({ values }){
+  if(!values || values.length<2) return null; const w=96; const h=24; const max=1; const min=0; const pts = values.map((v,i)=>{ const x=(i/(values.length-1))*w; const y = h - ((v-min)/(max-min))*h; return `${x},${y}`; }).join(' ');
+  const last = values[values.length-1]; const color = last>=values[0]? '#34d399':'#f87171';
+  return <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full h-full">
+    <polyline fill="none" stroke="#4b5563" strokeWidth="1" points={pts} />
+    <polyline fill="none" stroke={color} strokeWidth="2" points={pts} />
+  </svg>;
 }
 
 function normWeight(x){ if(x==null) return 0; const n=Number(x); if(isNaN(n)) return 0; if(n>1||n<-1) return n/100; return n; }
