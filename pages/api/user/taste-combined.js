@@ -112,12 +112,22 @@ export default async function handler(req,res){
       topTracks = fullProfile.spotifyData.topTracks.items.slice(0,50).map(t=>({ id: t.id, name: t.name, artist: t.artists?.[0]?.name }));
     }
 
+    const tracksAnalyzed = (
+      tasteDoc?.soundCharacteristicsSummary?.tracksAnalyzed ||
+      tasteDoc?.soundCharacteristics?.tracksAnalyzed ||
+      tasteDoc?.tracksAnalyzed ||
+      tasteDoc?.trackCount ||
+      fullProfile?.tracksAnalyzed ||
+      fullProfile?.trackCount ||
+      (Array.isArray(topTracks)? topTracks.length:0)
+    ) || 0;
+
     return res.status(200).json({
       genres: genreRows.sort((a,b)=> b.final - a.final),
       artists: artistRows.sort((a,b)=> b.final - a.final),
       sound,
       topTracks,
-      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, normalization:'final_sum_1', interestScaling:'log_capped_0.18' }
+      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18' }
     });
   } catch(e){
     console.error('taste-combined error', e);

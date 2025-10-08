@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08i';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08j';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -531,7 +531,7 @@ function TasteCombinedPanel(){
     fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
     fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
   ]); if(dead) return; setData(c); setTp(p); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const tracksAnalyzed = tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || 0;
+  const tracksAnalyzed = tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);

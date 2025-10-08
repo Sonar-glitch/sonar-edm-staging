@@ -90,14 +90,15 @@ export default async function handler(req, res) {
     console.log(`🧠 Fetching Essentia-based taste profile for user: ${userId}`);
 
     // PHASE 1: Try to get existing Essentia user profile from database
-    const existingProfile = await db.collection('user_sound_profiles').findOne({
+    const force = (req.query.force === '1' || req.query.force === 'true');
+    const existingProfile = !force ? await db.collection('user_sound_profiles').findOne({
       $or: [
         { userId },
         { userId: session.user.id || null },
         { userId: normalizedEmail },
         { email: normalizedEmail }
       ]
-    });
+    }) : null;
     
     const isProfileFresh = existingProfile && 
       existingProfile.profileBuiltAt && 
@@ -107,7 +108,7 @@ export default async function handler(req, res) {
   const manualColl = db.collection('user_manual_adjustments');
   const manualDocPromise = manualColl.findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
 
-  if (existingProfile && isProfileFresh) {
+    if (!force && existingProfile && isProfileFresh) {
       console.log(`✅ Using cached Essentia profile for user: ${userId}`);
       
       // Format for frontend consumption
@@ -195,7 +196,7 @@ export default async function handler(req, res) {
     // PHASE 2: Build new Essentia profile if needed
     if (session.accessToken) {
       try {
-        console.log(`🎵 Building new Essentia user profile for: ${userId}`);
+  console.log(`🎵 Building new Essentia user profile for: ${userId}${force ? ' (force rebuild)' : ''}`);
         
         // Get user's top tracks (last 6 months for sound characteristics)
         const topTracksResponse = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', {
