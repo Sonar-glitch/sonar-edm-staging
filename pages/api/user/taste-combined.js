@@ -66,7 +66,7 @@ export default async function handler(req,res){
       let preFinal = base + weeklyDelta + manualNet + interestAdj;
       if(overridePct!=null) preFinal = overridePct; // overrides dominate
       const final = clamp01(preFinal);
-      genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, override: overridePct, final, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct } });
+      genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, interest_raw: interestCount, override: overridePct, final, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct, interest_raw: interestCount } });
     }
 
     // Normalize finals to sum 1 (only genres without explicit override? for simplicity: normalize all)
@@ -92,7 +92,7 @@ export default async function handler(req,res){
       const interestAdj = scaleInterest(interestCount);
       let preFinal = base + manualNet + interestAdj; // no weekly concept for artists currently
       const final = clamp01(preFinal);
-      artistRows.push({ name, base, manual: manualNet, interest: interestAdj, final, contributions:{ base, manual:manualNet, interest:interestAdj } });
+      artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
     }
     const sumArtist = artistRows.reduce((s,a)=> s + a.final, 0) || 1; artistRows.forEach(a=> a.weight = +(a.final / sumArtist).toFixed(4));
 
@@ -105,10 +105,18 @@ export default async function handler(req,res){
       sound[key]={ base, weekly:0, manual:0, interest:0, final:base, contributions:{ base } };
     }
 
+    // Top tracks (lightweight) - derive from tasteDoc or fullProfile if available
+    let topTracks = [];
+    if(Array.isArray(tasteDoc?.topTracks)) topTracks = tasteDoc.topTracks.slice(0,50).map(t=>({ id: t.id||t.trackId||t.uri, name: t.name||t.track||t.title, artist: t.artist||t.artists?.[0]?.name||t.artistName, weight: t.weight||t.score||undefined }));
+    else if(fullProfile?.spotifyData?.topTracks?.items?.length){
+      topTracks = fullProfile.spotifyData.topTracks.items.slice(0,50).map(t=>({ id: t.id, name: t.name, artist: t.artists?.[0]?.name }));
+    }
+
     return res.status(200).json({
       genres: genreRows.sort((a,b)=> b.final - a.final),
       artists: artistRows.sort((a,b)=> b.final - a.final),
       sound,
+      topTracks,
       meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, normalization:'final_sum_1', interestScaling:'log_capped_0.18' }
     });
   } catch(e){
