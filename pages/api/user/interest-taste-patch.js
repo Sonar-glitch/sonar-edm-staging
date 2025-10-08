@@ -32,7 +32,8 @@ export default async function handler(req, res) {
         if (!raw) continue;
         const key = String(raw).toLowerCase();
         bucket[key] = (bucket[key] || 0) + delta;
-        if (bucket[key] <= 0) delete bucket[key];
+        // Allow negative accumulation (explicit demotion). Hard floor at -50 to avoid runaway.
+        if (bucket[key] < -50) bucket[key] = -50;
       }
     };
 
@@ -52,9 +53,10 @@ export default async function handler(req, res) {
         if (!raw) continue;
         const key = String(raw).toLowerCase();
         interaction.recency_genre_counts[key] = (interaction.recency_genre_counts[key] || 0) + delta;
-        if (interaction.recency_genre_counts[key] <= 0) delete interaction.recency_genre_counts[key];
+        // Permit negative recency to reflect stronger avoidance; clamp range
+        if (interaction.recency_genre_counts[key] < -100) interaction.recency_genre_counts[key] = -100;
         interaction.interest_genre_counts[key] = (interaction.interest_genre_counts[key] || 0) + (delta>0?1:-1);
-        if (interaction.interest_genre_counts[key] <= 0) delete interaction.interest_genre_counts[key];
+        if (interaction.interest_genre_counts[key] < -100) interaction.interest_genre_counts[key] = -100;
       }
       // Trim to top 50 genres by count to prevent unbounded growth
       for (const bucketKey of ['recency_genre_counts','interest_genre_counts']){

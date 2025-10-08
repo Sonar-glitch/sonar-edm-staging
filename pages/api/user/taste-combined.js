@@ -6,7 +6,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
 import { connectToDatabase } from '../../../lib/mongodb';
 
-// Interest scaling: signed counts -> additive adjustment before normalization
+// Interest scaling: signed counts (can be negative) -> additive adjustment before normalization
 function scaleInterest(count){
   if(!count) return 0;
   const sign = count < 0 ? -1 : 1;

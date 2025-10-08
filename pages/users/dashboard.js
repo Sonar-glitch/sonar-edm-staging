@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08e';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08f';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -326,9 +326,10 @@ function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opa
 
 // ---------- Music Taste Panel ----------
 function MusicTastePanel(){
+  // Music Taste tab: detailed per-source raw taste views (legacy interactive + future tracks/artists sections)
   return <div className="space-y-10">
-    <TasteCombinedPanel />
-    <CompactGenreWeights title="Music Taste Profile (Legacy Interactive)" includeManualPanel />
+    <CompactGenreWeights title="Music Taste Profile" includeManualPanel />
+    <TracksAndArtistsPanel />
   </div>;
 }
 
@@ -376,12 +377,9 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
 
 // Collapsible taste deep panel inside Profile (merged distribution + characteristics + sources)
 function TasteDeepPanel(){
-  return <>
+  return <div className="space-y-10">
     <TasteCombinedPanel />
-    <div className="mt-10">
-      <CompactGenreWeights title="Legacy Genre Weights (Reference)" />
-    </div>
-  </>;
+  </div>;
 }
 
 // ---------- Compact Genre Weights (restored) ----------
@@ -561,6 +559,25 @@ function TasteCombinedPanel(){
       <BreakdownSection title="Sound Characteristics" open={expanded.sound} onToggle={()=>toggle('sound')}>
         <div className="grid sm:grid-cols-2 gap-3">{Object.entries(data.sound||{}).map(([k,v])=> <SoundRow key={k} kname={k} v={v} />)}</div>
       </BreakdownSection>
+    </>}
+  </div>;
+}
+
+// ---------- Tracks & Artists (Music Taste tab) ----------
+function TracksAndArtistsPanel(){
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [artists,setArtists]=useState([]); const [tracks,setTracks]=useState([]); const [recent,setRecent]=useState([]);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [tc,tp]= await Promise.all([
+    fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; if(tc?.artists) setArtists(tc.artists.slice(0,25)); if(Array.isArray(tp?.topTracks)) setTracks(tp.topTracks.slice(0,20)); if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  return <div className="space-y-6">
+    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Artists & Tracks</h2>
+    {loading && <Card><CardContent className="text-xs opacity-60">Loading artists & tracks…</CardContent></Card>}
+    {error && <Card><CardContent className="text-xs text-red-400">Failed: {error}</CardContent></Card>}
+    {!loading && !error && <>
+      <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Artists (Weighted)</h3><span className="text-[10px] opacity-60">Showing {artists.length}</span></div><div className="grid sm:grid-cols-2 gap-2">{artists.map(a=> <div key={a.name} className="flex items-center justify-between text-xs bg-white/5 rounded px-2 py-1"><span className="capitalize flex-1 truncate">{a.name}</span><span className="tabular-nums text-pink-300">{Math.round((a.final||a.weight||0)*100)}%</span></div>)}</div></CardContent></Card>
+      <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Tracks</h3><span className="text-[10px] opacity-60">{tracks.length || '—'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{tracks.length? tracks.map(t=> <div key={t.id||t.uri||t.name} className="flex justify-between gap-3"><span className="truncate">{t.name||t.track||'unknown'}</span><span className="opacity-60 truncate max-w-[120px] text-right">{t.artist||t.artists?.[0]?.name||''}</span></div>): <div className="opacity-40">No track data</div>}</div></CardContent></Card>
+      <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Recent Tracks</h3><span className="text-[10px] opacity-60">{recent.length || '—'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{recent.length? recent.map(t=> <div key={(t.playedAt||t.played_at||'')+ (t.id||t.name)} className="flex justify-between gap-3"><span className="truncate">{t.name||'unknown'}</span><span className="opacity-40">{t.playedAt||t.played_at? new Date(t.playedAt||t.played_at).toLocaleDateString(): ''}</span></div>): <div className="opacity-40">No recent play data</div>}</div></CardContent></Card>
     </>}
   </div>;
 }
