@@ -21,7 +21,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08a';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08b';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -405,7 +405,10 @@ function CompactGenreWeights({ title, includeManualPanel }){
   }).sort((a,b)=> b.final - a.final);
   const enriched = (showAll? enrichedFull: enrichedFull.slice(0,5));
 
-  const coverage = Math.round((showAll? enrichedFull: enriched).reduce((s,r)=> s+r.final,0)*100);
+  // Coverage simplification: show proportion of total final weight represented by displayed subset (prevents >100%)
+  const totalFinalWeight = enrichedFull.reduce((s,r)=> s + r.final, 0) || 1;
+  const subsetFinalWeight = (showAll? enrichedFull: enriched).reduce((s,r)=> s + r.final, 0);
+  const coverage = Math.min(100, Math.round((subsetFinalWeight / totalFinalWeight) * 100));
 
   const scheduleSave = React.useCallback(()=>{
     if(saveRef.current) clearTimeout(saveRef.current);
