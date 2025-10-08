@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 // Lazy load worker status panel (admin-only) to avoid impacting initial dashboard TTI
 const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerStatusPanel'), { ssr:false, loading:()=> <div className="text-[10px] opacity-60">Loading worker telemetry…</div> });
@@ -326,7 +326,10 @@ function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opa
 
 // ---------- Music Taste Panel ----------
 function MusicTastePanel(){
-  return <CompactGenreWeights title="Music Taste Profile" includeManualPanel />;
+  return <div className="space-y-10">
+    <TasteCombinedPanel />
+    <CompactGenreWeights title="Music Taste Profile (Legacy Interactive)" includeManualPanel />
+  </div>;
 }
 
 // Global range styling for match slider
