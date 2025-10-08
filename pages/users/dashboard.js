@@ -2,7 +2,20 @@ import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Music, Headphones, Users, MapPin, CaretDown, CaretRight } from 'phosphor-react';
+// Replaced phosphor-react icons with minimal inline SVG placeholders to avoid adding a new dependency.
+const Icon = ({ path, size=18, className='' }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d={path} /></svg>;
+const Music = (props)=> <Icon {...props} path="M9 18V5l12-2v13" />; // simple note stem
+const Headphones = (props)=> <Icon {...props} path="M4 18v-6a8 8 0 0 1 16 0v6" />;
+const Users = (props)=> <Icon {...props} path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />;
+// Simplified map pin (circle + point)
+const MapPin = ({ size=18, className='' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M12 21c4-5 6-8 6-11a6 6 0 0 0-12 0c0 3 2 6 6 11z" />
+    <circle cx="12" cy="10" r="2" />
+  </svg>
+);
+const CaretDown = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>;
+const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>;
 
 // Placeholder logo (fallback if real component not present)
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
@@ -593,3 +606,7 @@ function AddEventModal({ onClose, onSubmitted }){
 }
 
 // End of restored dashboard implementation
+
+// Ensure default export (in case of future refactors keeping both pattern)
+// (No-op re-export to satisfy any import variations)
+export const DashboardPage = Dashboard;
