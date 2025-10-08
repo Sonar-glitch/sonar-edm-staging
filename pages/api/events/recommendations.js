@@ -167,10 +167,19 @@ export default async function handler(req, res) {
 
     let locFilterMeta = null;
     let filteredEvents = normalizedEvents;
+    let unclassifiedAppended = 0;
     if (userLocationTarget && req.query.disableLocationCodes !== '1') {
       const { kept, tierCounts, expanded } = filterByHierarchicalLocation(normalizedEvents, userLocationTarget, 12);
       filteredEvents = kept;
-      locFilterMeta = { target: userLocationTarget, tierCounts, expanded, totalBefore: normalizedEvents.length, totalAfter: kept.length };
+      // Identify unclassified events (missing country/city codes)
+      const unclassified = normalizedEvents.filter(e => !e.locationCodes?.countryCode || !e.locationCodes?.cityCode);
+      // Append unclassified AFTER classified set for audit (deprioritized)
+      if (unclassified.length) {
+        unclassified.forEach(u => { u.locationTier = 'unclassified'; });
+        filteredEvents = [...filteredEvents, ...unclassified];
+        unclassifiedAppended = unclassified.length;
+      }
+      locFilterMeta = { target: userLocationTarget, tierCounts, expanded, totalBefore: normalizedEvents.length, classifiedAfter: kept.length, totalAfter: filteredEvents.length, unclassifiedAppended };
       if (req.query.debug==='1') console.log('Location hierarchical filtering meta:', locFilterMeta);
     }
     
@@ -206,7 +215,8 @@ export default async function handler(req, res) {
         }
         // Attach location match tier (already computed earlier) for transparency
         if (ev.__locTier) scored.practical_constraints.location_tier = ev.__locTier;
-        return { ...ev, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
+        if (!scored.practical_constraints.location_tier && ev.locationTier) scored.practical_constraints.location_tier = ev.locationTier;
+        return { ...ev, locationTier: ev.__locTier || ev.locationTier || null, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
       });
       console.log(`API returning ${enriched.length} events with adaptive scoring`);
       return res.status(200).json({
@@ -224,6 +234,7 @@ export default async function handler(req, res) {
     // Provide a basic adaptiveScore alias so frontend filters (minMatchScore) still function, mapping legacy matchScore if present.
     const withScore = filteredEvents.map(e=> ({
       ...e,
+      locationTier: e.__locTier || e.locationTier || null,
       adaptiveScore: e.adaptiveScore != null ? e.adaptiveScore : (e.matchScore != null ? e.matchScore : (e.correlationScore || 0))
     }));
     return res.status(200).json({
