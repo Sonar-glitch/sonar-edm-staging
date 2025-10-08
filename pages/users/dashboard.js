@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08d';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08e';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -373,7 +373,12 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
 
 // Collapsible taste deep panel inside Profile (merged distribution + characteristics + sources)
 function TasteDeepPanel(){
-  return <CompactGenreWeights title="Taste Distribution Deep Dive" />;
+  return <>
+    <TasteCombinedPanel />
+    <div className="mt-10">
+      <CompactGenreWeights title="Legacy Genre Weights (Reference)" />
+    </div>
+  </>;
 }
 
 // ---------- Compact Genre Weights (restored) ----------
@@ -518,6 +523,86 @@ function ManualAdjustmentsPanel(){
   const save= async()=>{ try{ setSaving(true); const body={}; for(const b of ['boosted_genres','disliked_genres','boosted_artists','disliked_artists']) if(data?.[b]) body[b]=data[b]; const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); setDirty(false);} else setError('Save failed'); } finally { setSaving(false);} };
   const buckets=[{key:'boosted_genres',label:'Boosted Genres',accent:'#00FFA8'},{key:'disliked_genres',label:'Disliked Genres',accent:'#FF4D67'},{key:'boosted_artists',label:'Boosted Artists',accent:'#00B2FF'},{key:'disliked_artists',label:'Disliked Artists',accent:'#FF9F40'}];
   return <Card><CardContent className="space-y-3"><div className="flex items-center gap-2"><h3 className="font-semibold">Manual Adjustments</h3>{dirty && <span className="text-[10px] px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300">unsaved</span>}</div>{loading && <div className="text-xs opacity-60">Loading…</div>}{error && <div className="text-xs text-red-400">{error}</div>}{!loading && !error && <div className="grid md:grid-cols-2 gap-4">{buckets.map(cfg=> <AdjustmentBucket key={cfg.key} cfg={cfg} data={data} updateBucket={updateBucket} />)}</div>}<div className="flex items-center justify-end gap-2"><button disabled={!dirty||saving} onClick={save} className="text-xs px-3 py-1 rounded-full font-semibold" style={{background: dirty? 'linear-gradient(90deg,var(--semantic-gradientFrom,#00CFFF),var(--semantic-gradientTo,#FF00CC))':'#444', opacity: saving?0.6:1}}>{saving?'Saving…':'Save Changes'}</button></div>{suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.suggestedWeight)} className="px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300">{s.name} <span className="opacity-60">{Math.round(s.suggestedWeight*100)}%</span></button>)}</div></div>}{preview && <div className="text-[10px] opacity-70 bg-white/5 rounded p-2 font-mono overflow-x-auto max-h-40 mt-2">{JSON.stringify(preview,null,2)}</div>}<div className="text-[10px] opacity-50 leading-relaxed">Adjust weights to nudge the adaptive engine. Preview reflects persisted state.</div></CardContent></Card>;
+}
+
+// ---------- Taste Combined Panel (new) ----------
+function TasteCombinedPanel(){
+  const [data,setData]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [expanded,setExpanded]=useState({ genres:true, artists:false, sound:false });
+  const [manualCache,setManualCache]=useState({}); const [saving,setSaving]=useState(false); const saveDebounce=useRef(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/taste-combined'); if(!r.ok) throw new Error(''+r.status); const j=await r.json(); if(!dead) setData(j);} catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const toggle=(k)=> setExpanded(x=> ({...x,[k]:!x[k]}));
+  const scheduleSave=(patch)=>{ setManualCache(p=> ({...p,...patch})); if(saveDebounce.current) clearTimeout(saveDebounce.current); saveDebounce.current=setTimeout(async()=>{ const boosted_genres={}; const disliked_genres={}; for(const [name,val] of Object.entries(patch)){ if(val>0) boosted_genres[name]=val; else if(val<0) disliked_genres[name]=Math.abs(val); } setSaving(true); try { await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ boosted_genres:Object.keys(boosted_genres).length?boosted_genres:undefined, disliked_genres:Object.keys(disliked_genres).length?disliked_genres:undefined })}); const r=await fetch('/api/user/taste-combined'); if(r.ok){ const j=await r.json(); setData(j);} } finally { setSaving(false);} },700); };
+  const adjustGenre=(name,raw)=>{ const val=Number(raw); if(isNaN(val)) return; scheduleSave({ [name]: val/100 }); };
+  return <div className="space-y-4">
+    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Distribution Deep Dive (Combined)</h2>
+    {loading && <Card><CardContent className="text-xs opacity-60">Loading combined taste…</CardContent></Card>}
+    {error && <Card><CardContent className="text-xs text-red-400">Failed: {error}</CardContent></Card>}
+    {!loading && !error && data && <>
+      <Card><CardContent className="space-y-3 text-xs">
+        <div className="flex flex-wrap gap-3 items-center text-[10px] font-mono">
+          <span className="px-2 py-1 bg-black/30 rounded">Genres {data.meta.totalGenres}</span>
+          <span className="px-2 py-1 bg-black/30 rounded">Artists {data.meta.totalArtists}</span>
+          <span className="px-2 py-1 bg-black/30 rounded">Norm {data.meta.normalization}</span>
+          {saving && <span className="text-yellow-300">saving…</span>}
+        </div>
+        <div className="text-[10px] opacity-60 leading-relaxed">Each final score = base + weekly + manual +/- interest (+ override if present) then clamped & globally normalized. Manual edits have higher relative influence. Interest counts can reduce score when negative in future (support added). Overrides dominate if set.</div>
+      </CardContent></Card>
+      <BreakdownSection title="Genres" open={expanded.genres} onToggle={()=>toggle('genres')}>
+        <div className="space-y-3">
+          {data.genres.slice(0,50).map(g=> <GenreCombinedRow key={g.name} g={g} interactive onAdjust={adjustGenre} />)}
+        </div>
+      </BreakdownSection>
+      <BreakdownSection title="Artists" open={expanded.artists} onToggle={()=>toggle('artists')}>
+        <div className="space-y-3">{data.artists.slice(0,40).map(a=> <ArtistCombinedRow key={a.name} a={a} />)}</div>
+      </BreakdownSection>
+      <BreakdownSection title="Sound Characteristics" open={expanded.sound} onToggle={()=>toggle('sound')}>
+        <div className="grid sm:grid-cols-2 gap-3">{Object.entries(data.sound||{}).map(([k,v])=> <SoundRow key={k} kname={k} v={v} />)}</div>
+      </BreakdownSection>
+    </>}
+  </div>;
+}
+
+function BreakdownSection({ title, open, onToggle, children }){
+  return <Card><CardContent className="space-y-3">
+    <div className="flex items-center justify-between"><h3 className="font-semibold text-sm">{title}</h3><button onClick={onToggle} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 border border-white/10">{open?'Hide':'Show'}</button></div>
+    {open && children}
+  </CardContent></Card>;
+}
+
+function pct(x){ return Math.round((x||0)*100); }
+
+function ContributionChips({ g }){
+  const chips=[]; if(g.base) chips.push(['Base',pct(g.base),'bg-white/10']); if(g.weekly) chips.push(['Wk', (g.weekly>0? '+' : '')+pct(g.weekly),'bg-cyan-500/20']); if(g.manual) chips.push(['Man', (g.manual>0? '+' : '')+pct(g.manual),'bg-fuchsia-500/20']); if(g.interest) chips.push(['Int', (g.interest>0? '+' : '')+pct(g.interest),'bg-emerald-500/20']); if(g.override!=null) chips.push(['Ovr', pct(g.override),'bg-yellow-500/30']);
+  return <div className="flex flex-wrap gap-1">{chips.map(([l,v,c])=> <span key={l} className={`text-[9px] px-1 py-0.5 rounded ${c}`}>{l} {v}%</span>)}</div>;
+}
+
+function GenreCombinedRow({ g, interactive, onAdjust }){
+  const finalPct=pct(g.final); const weightPct=pct(g.weight); const manualPct=pct(g.manual);
+  return <div className="space-y-1" title={`Final ${finalPct}% (norm weight ${weightPct}%)`}>
+    <div className="flex justify-between text-xs font-semibold"><span className="flex items-center gap-2 capitalize">{g.name}<ContributionChips g={g} /></span><span className="text-pink-300 tabular-nums">{finalPct}%</span></div>
+    <div className="relative h-6">
+      <div className="absolute inset-0 bg-white/5 rounded" />
+      <div className="absolute inset-y-0 bg-white/15 rounded" style={{width: pct(g.base)+'%'}} />
+      {g.manual!==0 && <div className={g.manual>0? 'absolute inset-y-0 bg-fuchsia-500/30':'absolute inset-y-0 bg-red-500/30'} style={{left: pct(g.base)+'%', width: Math.abs(manualPct)+'%'}} />}
+      <div className="absolute inset-y-0 bg-pink-500/50 rounded" style={{width: finalPct+'%'}} />
+      {interactive && <input type="range" min={-50} max={50} step={1} defaultValue={manualPct} onChange={e=> onAdjust(g.name, e.target.value)} className="absolute w-full h-6 opacity-0 cursor-ew-resize" />}
+    </div>
+    <div className="flex justify-between text-[9px] opacity-60"><span>Manual {(manualPct>=0? '+'+manualPct: manualPct)}%</span><span>Norm {weightPct}%</span></div>
+  </div>;
+}
+
+function ArtistCombinedRow({ a }){
+  return <div className="space-y-1" title={`Final ${pct(a.final)}%`}>
+    <div className="flex justify-between text-xs font-semibold"><span className="capitalize flex items-center gap-2">{a.name}<ContributionChips g={a} /></span><span className="text-pink-300 tabular-nums">{pct(a.final)}%</span></div>
+    <div className="relative h-4"><div className="absolute inset-0 bg-white/5 rounded" /><div className="absolute inset-y-0 bg-white/15 rounded" style={{width: pct(a.base)+'%'}} /><div className="absolute inset-y-0 bg-pink-500/50 rounded" style={{width: pct(a.final)+'%'}} /></div>
+  </div>;
+}
+
+function SoundRow({ kname, v }){
+  return <div className="space-y-1 p-2 bg-white/5 rounded" title={`Final ${pct(v.final)}%`}>
+    <div className="flex justify-between text-xs font-semibold capitalize"><span>{kname}</span><span className="text-pink-300 tabular-nums">{pct(v.final)}%</span></div>
+    <div className="relative h-3"><div className="absolute inset-0 bg-white/10 rounded" /><div className="absolute inset-y-0 bg-pink-500/60 rounded" style={{width: pct(v.final)+'%'}} /></div>
+  </div>;
 }
 function AdjustmentBucket({ cfg, data, updateBucket }){ const entries=Object.entries(data?.[cfg.key]||{}); return <div className="space-y-2"><div className="flex items-center justify-between"><h4 className="font-semibold text-sm" style={{color:cfg.accent}}>{cfg.label}</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=>{ entries.forEach(([k])=> updateBucket(cfg.key,k,null)); }}>clear</button></div>{entries.length===0 && <div className="text-[10px] opacity-50">None</div>}<div className="space-y-1">{entries.map(([k,v])=> <div key={k} className="flex items-center gap-2 text-xs"><span className="w-28 truncate" title={k}>{k}</span><input type="range" min={0} max={1} step={0.05} value={v} onChange={e=> updateBucket(cfg.key,k,Number(e.target.value))} className="flex-1" /><span className="w-8 text-right tabular-nums">{Math.round(v*100)}</span><button onClick={()=> updateBucket(cfg.key,k,null)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">✕</button></div>)}</div><AddEntryForm bucket={cfg.key} onAdd={(name)=> updateBucket(cfg.key,name,1)} placeholder={cfg.label.includes('Genres')?'Add genre':'Add artist'} /></div>; }
 function AddEntryForm({ bucket, onAdd, placeholder }){ const [val,setVal]=useState(''); return <form onSubmit={e=>{ e.preventDefault(); const k=val.trim().toLowerCase(); if(k){ onAdd(k); setVal(''); } }} className="flex items-center gap-2 mt-1"><input value={val} onChange={e=> setVal(e.target.value)} placeholder={placeholder} className="flex-1 bg-black/20 dark:bg-white/10 rounded px-2 py-1 text-xs outline-none" /><button type="submit" className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20">Add</button></form>; }
