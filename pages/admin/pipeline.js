@@ -4,6 +4,7 @@ import { authOptions } from '../api/auth/[...nextauth]';
 import { isAdmin } from '../../lib/admin';
 import AdminTabs from '../../components/AdminTabs';
 
+// Main pipeline admin component
 export async function getServerSideProps(ctx) {
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
   if (!session) return { redirect: { destination: '/api/auth/signin', permanent: false } };
@@ -12,6 +13,25 @@ export async function getServerSideProps(ctx) {
   return { props: {} };
 }
 
+function RuntimeEdmtrainToggle() {
+  const [loading,setLoading]=useState(true);
+  const [enabled,setEnabled]=useState(true);
+  const [source,setSource]=useState('env');
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState(null);
+  const load= async()=>{
+    try { setLoading(true); const r=await fetch('/api/admin/edmtrain-toggle'); if(r.ok){ const j=await r.json(); setEnabled(!!j.enabled); setSource(j.source||'env'); } }
+    catch(e){ setError(e.message);} finally { setLoading(false);} };
+  useEffect(()=>{ load(); },[]);
+  const toggle= async()=>{ try { setSaving(true); const r=await fetch('/api/admin/edmtrain-toggle',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ enabled: !enabled })}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'toggle failed'); setEnabled(j.enabled); setSource('db'); } catch(e){ setError(e.message);} finally { setSaving(false);} };
+  return <div className="flex items-center gap-2 mt-2 p-2 rounded-md" style={{background:'#0f1420',border:'1px solid rgba(255,0,204,0.25)'}}>
+    <div className="text-xs" style={{color:'#E6E6E6'}}>EDMtrain Ingestion: <span style={{color:enabled?'#00ffaa':'#ff4d67'}}>{enabled? 'ENABLED':'DISABLED'}</span> <span className="opacity-60">[{source}]</span></div>
+    <button disabled={loading||saving} onClick={toggle} className="px-2 py-1 rounded text-xs" style={{background: enabled? '#ff4d67':'#00ffaa', color:'#101522', fontWeight:600}}>{saving? 'Saving…': (enabled? 'Disable':'Enable')}</button>
+    {error && <div className="text-[10px] text-red-400">{error}</div>}
+  </div>;
+}
+
+// --- Visualization helpers ---
 function Bar({ pct, color = '#00FFFF' }) {
   const width = Math.max(0, Math.min(100, Number(pct) || 0));
   return (
@@ -19,7 +39,9 @@ function Bar({ pct, color = '#00FFFF' }) {
       <div style={{ position:'absolute', top:0, left:0, height:'100%', width:`${width}%`, background:color, borderRadius:6, opacity:0.7 }} />
     </div>
   );
+
 }
+
 
 // Top-level small compare component used inside URL/Title Checker results
 function CompareBlock({ baseUrl, baseTitle, baseCity }){
@@ -1374,6 +1396,8 @@ export default function PipelineHealth() {
               >
                 {busy ? 'Running…' : 'Backfill EDMtrain Genres 5k'}
               </button>
+              {/* EDMtrain Runtime Toggle */}
+              <RuntimeEdmtrainToggle />
               <button
                 disabled={busy}
                 onClick={async ()=>{
