@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08g';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08h';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -195,14 +195,12 @@ export default function Dashboard(){
           <SearchBar query={searchQuery} setQuery={setSearchQuery} />
           <QuickAddCTA onOpen={()=> setShowAddModal(true)} />
           <FilterBar activeFilters={activeFilters} toggleFilter={toggleFilter} savedCount={savedIds.size} />
-          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} edmUsage={edmUsage} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo}
+          {/* Instrumentation panels removed from user-facing Events tab; relocated to pipeline admin view. */}
+          <EventsHeader adaptiveEnabled={adaptiveEnabled} loading={loadingEvents} localMode={localMode} setLocalMode={setLocalMode} setGeo={setGeo} geo={geo}
             mustSeeThreshold={mustSeeThreshold} mustSeeTopPercent={mustSeeTopPercent} setMustSeeTopPercent={setMustSeeTopPercent}
             minMatchScore={minMatchScore} setMinMatchScore={setMinMatchScore}
-            isAdmin={isAdmin} showDebug={showDebug} setShowDebug={setShowDebug}
-            loadingLogs={loadingEdmLogs} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=80'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j); } } finally { setLoadingEdmLogs(false);} }} />
-          {edmLogs && <div className="text-[10px] font-mono bg-black/30 rounded p-2 max-h-60 overflow-auto space-y-1"><div className="opacity-60 mb-1">Recent EDMtrain Logs (latest first)</div>{(edmLogs.logs||[]).map(l=> <div key={l.ts+'-'+l.action}>{new Date(l.ts).toISOString()} {l.action} {l.source||''} {l.reason||''} {l.error? ('ERR='+l.error): ''}</div>)}{!edmLogs.logs?.length && <div className="opacity-50">No logs.</div>}</div>}
-          {isAdmin && <AdminEDMControl edmUsage={edmUsage} edmToggle={edmToggle} loadingToggle={loadingToggle} toggling={toggling} setToggling={setToggling} refreshToggle={async()=>{ try{ setLoadingToggle(true); const r=await fetch('/api/admin/edmtrain-toggle'); if(r.ok){ const j=await r.json(); setEdmToggle(j);} } finally { setLoadingToggle(false);} }} onFlip={async(next)=>{ if(toggling) return; setToggling(true); try { const r=await fetch('/api/admin/edmtrain-toggle',{ method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ enabled: next })}); if(r.ok){ const j=await r.json(); setEdmToggle(j); } } finally { setToggling(false);} }} onFetchLogs={async()=>{ try{ setLoadingEdmLogs(true); const r=await fetch('/api/admin/edmtrain-logs?limit=50'); if(r.ok){ const j=await r.json(); if(j.ok) setEdmLogs(j);} } finally { setLoadingEdmLogs(false);} }} />}
-          {isAdmin && <div className="mt-4"><DynamicWorkerStatusPanel /></div>}
+            isAdmin={false} showDebug={showDebug} setShowDebug={setShowDebug}
+            loadingLogs={false} onFetchLogs={()=>{}} />
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
           <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
           {(!loadingEvents && !eventsError && filteredEvents.length===0) && <NoEventsNotice onShowDebug={()=> setShowDebug(true)} />}
@@ -538,6 +536,7 @@ function TasteCombinedPanel(){
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): [];
+  const soundKeys = ['energy','danceability','valence','acousticness'];
   const pct = v=> Math.round((v||0)*100);
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
@@ -564,10 +563,10 @@ function TasteCombinedPanel(){
               </tr>
             </thead>
             <tbody>
-              {topGenres.map((g,i)=>{ const base=pct(g.base); const wk=pct(g.weekly); const man=pct(g.manual); const intr=pct(g.interest); const fin=pct(g.final); const approx=approxCount(fin); return <tr key={g.name} className="align-top">
+              {topGenres.map((g,i)=>{ const base=pct(g.base); const wk=pct(g.weekly); const man=pct(g.manual); const intr=pct(g.interest); const fin=pct(g.final); const approx=approxCount(fin); const manualTag = g.manual>0? 'boost': (g.manual<0? 'dislike': ''); const interestTag = intr? ` int ${intr>0? '+':'-'}${Math.abs(intr)}% (cnt ${(g.interest_raw??0)})`:''; return <tr key={g.name} className="align-top">
                 <td className="pr-2 font-mono">{i+1}</td>
                 <td className="pr-2 capitalize font-medium">{g.name}</td>
-                <td className="pr-2 font-mono leading-snug">{`base ${base}% ${base? '('+approxCount(base)+'t)':''}`}{wk? ` + wk ${wk}%` : ''}{man? ` + man ${man}%`:''}{intr? ` ${intr>0? '+':'-'} int ${Math.abs(intr)}%`:''}{g.override!=null? ` | ovr ${pct(g.override)}%`:''}</td>
+                <td className="pr-2 font-mono leading-snug">{`base ${base}%`}{wk? ` + wk ${wk}%` : ''}{man? ` + man ${man}%${manualTag? ' ['+manualTag+']':''}`:''}{interestTag}{g.override!=null? ` | ovr ${pct(g.override)}%`:''}</td>
                 <td className="pr-2 font-semibold text-pink-300 tabular-nums">{fin}%</td>
                 <td className="pr-2 tabular-nums">{approx}</td>
               </tr>; })}
@@ -580,7 +579,16 @@ function TasteCombinedPanel(){
         <table className="w-full text-left border-separate border-spacing-y-1">
           <thead className="text-[10px] uppercase opacity-60"><tr><th>#</th><th>Artist</th><th>Breakdown</th><th>Final %</th></tr></thead>
           <tbody>
-            {topArtists.map((a,i)=>{ const base=pct(a.base); const man=pct(a.manual); const intr=pct(a.interest); const fin=pct(a.final); return <tr key={a.name}><td className="pr-2 font-mono">{i+1}</td><td className="pr-2 capitalize font-medium">{a.name}</td><td className="pr-2 font-mono">{`base ${base}%`}{man? ` + man ${man}%`:''}{intr? ` ${intr>0? '+':'-'} int ${Math.abs(intr)}%`:''}</td><td className="pr-2 font-semibold text-pink-300 tabular-nums">{fin}%</td></tr>; })}
+            {topArtists.map((a,i)=>{ const base=pct(a.base); const man=pct(a.manual); const intr=pct(a.interest); const fin=pct(a.final); const manualTag = a.manual>0? 'boost': (a.manual<0? 'dislike':''); const interestTag = intr? ` int ${intr>0? '+':'-'}${Math.abs(intr)}% (cnt ${(a.interest_raw??0)})`:''; return <tr key={a.name}><td className="pr-2 font-mono">{i+1}</td><td className="pr-2 capitalize font-medium">{a.name}</td><td className="pr-2 font-mono">{`base ${base}%`}{man? ` + man ${man}%${manualTag? ' ['+manualTag+']':''}`:''}{interestTag}</td><td className="pr-2 font-semibold text-pink-300 tabular-nums">{fin}%</td></tr>; })}
+          </tbody>
+        </table>
+      </CardContent></Card>
+      <Card><CardContent className="space-y-3 text-[11px]">
+        <h3 className="font-semibold text-sm">Sound Characteristics</h3>
+        <table className="w-full text-left border-separate border-spacing-y-1">
+          <thead className="text-[10px] uppercase opacity-60"><tr><th>Metric</th><th>Value %</th></tr></thead>
+          <tbody>
+            {soundKeys.map(k=>{ const val = data.sound?.[k]?.final!=null? pct(data.sound[k].final): (tp?.soundCharacteristics?.[k]!=null? (typeof tp.soundCharacteristics[k]==='number'? Math.round((tp.soundCharacteristics[k]>1? tp.soundCharacteristics[k]/100: tp.soundCharacteristics[k])*100): tp.soundCharacteristics[k].value): 0); return <tr key={k}><td className="pr-2 capitalize font-medium">{k}</td><td className="pr-2 font-semibold tabular-nums">{val}%</td></tr>; })}
           </tbody>
         </table>
       </CardContent></Card>
