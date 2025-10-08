@@ -173,8 +173,7 @@ export default function Dashboard(){
     </Card>;
   };
 
-  // Replace original return block (wrap with modal state)
-  // removed legacy addEventModalOpen state (using showAddModal)
+  // Main return
 
   return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)} data-ui-rev={DASHBOARD_UI_REV}>
     <DashboardPageStyles />
