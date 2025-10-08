@@ -14,6 +14,8 @@ export default async function handler(req, res) {
     const events = db.collection('events_unified');
     const control = db.collection('pipeline_control');
     const cache = db.collection('cache');
+  const edmtrainRaw = db.collection('events_edmtrain_raw');
+  const ticketmasterRaw = db.collection('events_ticketmaster_raw');
 
     const results = {};
 
@@ -103,6 +105,14 @@ export default async function handler(req, res) {
     try {
       results.control_id = await control.createIndex({ _id: 1 });
     } catch (e) { results.control_id = e?.message || String(e); }
+
+    // Raw staging TTL (90 days) on updatedAt
+    try {
+      results.raw_edmtrain_ttl = await edmtrainRaw.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 90*24*3600 });
+    } catch (e) { results.raw_edmtrain_ttl = e?.message || String(e); }
+    try {
+      results.raw_ticketmaster_ttl = await ticketmasterRaw.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 90*24*3600 });
+    } catch (e) { results.raw_ticketmaster_ttl = e?.message || String(e); }
 
     return res.status(200).json({ ok: true, results });
   } catch (err) {

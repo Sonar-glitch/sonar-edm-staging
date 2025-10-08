@@ -48,6 +48,51 @@ export default async function handler(req, res) {
 
 		const workers = workerIds.map(id => ({ id, ...describe(heartbeatById[id]) }));
 
+		// Server-side KPI augmentation per worker
+		const now = Date.now();
+		for (const w of workers) {
+			const totalUpserts = (w.upsertsSaved||0)+(w.upsertsUpdated||0);
+			const efficiency = w.rawSaved > 0 ? totalUpserts / w.rawSaved : null;
+			const uptimeMinutes = w.updatedAt ? Math.max(0,(now - new Date(w.updatedAt).getTime())/60000) : null;
+			const eventsPerMin = (uptimeMinutes && uptimeMinutes>0) ? totalUpserts / uptimeMinutes : null;
+			const dupRatio = totalUpserts>0 ? (w.duplicateKeyErrors||0)/totalUpserts : null;
+			w.kpi = { efficiency, eventsPerMin, dupRatio, totalUpserts };
+			// Anomaly flags
+			w.anomalies = [];
+			if (efficiency != null && efficiency < 0.85) w.anomalies.push('low_efficiency');
+			if (dupRatio != null && dupRatio > 0.02) w.anomalies.push('high_dup_ratio');
+			if (w.freshness === 'dead') w.anomalies.push('dead_worker');
+			if (w.upsertErrors > 0) w.anomalies.push('upsert_errors');
+		}
+
+		// Provider usage + projection (hour/day) using provider_usage collection
+		let providerUsage = {};
+		try {
+			const usageCol = db.collection('provider_usage');
+			const hourPrefix = new Date().toISOString().slice(0,13).replace(/[-:T]/g,''); // YYYYMMDDHH
+			const dayKey = new Date().toISOString().slice(0,10).replace(/-/g,'');
+			const providers = ['edmtrain','ticketmaster'];
+			for (const p of providers) {
+				const hourDoc = await usageCol.findOne({ _id: { $regex: `^${p}:${hourPrefix}` } });
+				const dayDoc = await usageCol.findOne({ _id: `${p}:${dayKey}` });
+				// Placeholder limits (can externalize): EDMtrain 1000/h 5000/day, Ticketmaster 500/h 5000/day (example)
+				const limits = p==='edmtrain'? { hour:1000, day:5000 }: { hour:500, day:5000 };
+				const hourUsed = hourDoc?.count || 0; const dayUsed = dayDoc?.count || 0;
+				const hourRemaining = limits.hour - hourUsed; const dayRemaining = limits.day - dayUsed;
+				// Project exhaustion time (hour): linear extrapolation using eventsPerMin of associated worker if available
+				let projectedHourExhaustMinutes = null;
+				const assoc = workers.find(w=> w.id.startsWith(p));
+				if (assoc && assoc.kpi?.eventsPerMin && assoc.kpi.eventsPerMin > 0) {
+					const perMin = assoc.kpi.eventsPerMin; // events per minute ~ API calls proxy
+					const remainingCalls = hourRemaining; // assume 1 call per event for projection (adjust if needed)
+					projectedHourExhaustMinutes = remainingCalls / perMin;
+				}
+				providerUsage[p] = { hourUsed, hourLimit:limits.hour, hourRemaining, dayUsed, dayLimit:limits.day, dayRemaining, projectedHourExhaustMinutes };
+			}
+		} catch(e) {
+			providerUsage.error = e.message;
+		}
+
 		// Throttle (global + per-source)
 		const throttleGlobal = await controlCol.findOne({ _id:'workerThrottle' });
 		const throttleEdm = await controlCol.findOne({ _id:'workerThrottle:edmtrain' });
@@ -79,6 +124,7 @@ export default async function handler(req, res) {
 			stats,
 			latest,
 			workers,
+			providerUsage,
 			throttle:{ global:throttleGlobal, ticketmaster:throttleTm, edmtrain:throttleEdm },
 			backlog,
 			readiness,
