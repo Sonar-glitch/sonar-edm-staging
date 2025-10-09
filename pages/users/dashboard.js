@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 // Lazy load worker status panel (admin-only) to avoid impacting initial dashboard TTI
 const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerStatusPanel'), { ssr:false, loading:()=> <div className="text-[10px] opacity-60">Loading worker telemetry…</div> });
-import { useSession, signIn } from 'next-auth/react';
+import { useSession, signIn, signOut } from 'next-auth/react';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { getServerSession } from 'next-auth/next';
@@ -542,9 +542,83 @@ function clamp01(v){ return v<0?0: (v>1?1:v); }
 // ---------- Profile Score Summary (base + manual + weekly boosts) ----------
 
 function KPIAndAccountActions(){
+  const [busy,setBusy] = React.useState({ logout:false, delete:false });
+
+  const handleLogout = async () => {
+    if (busy.logout) return;
+    setBusy((b)=>({...b,logout:true}));
+    try {
+      // Best-effort server-side cleanup (Spotify token revoke, etc.)
+      try { await fetch('/api/auth/logout', { method:'POST' }); } catch {}
+      // NextAuth sign out clears session + redirects
+      await signOut({ redirect: true, callbackUrl: '/' });
+    } catch {
+      // Force fallback navigation if signOut didn't redirect
+      if (typeof window !== 'undefined') window.location.href = '/';
+    } finally {
+      setBusy((b)=>({...b,logout:false}));
+    }
+  };
+
+  const handleDelete = async () => {
+    if (busy.delete) return;
+    const ok = typeof window !== 'undefined' ? window.confirm('This will permanently delete your profile data and sign you out. Continue?') : true;
+    if (!ok) return;
+    setBusy((b)=>({...b,delete:true}));
+    try {
+      const r = await fetch('/api/user/delete-account', { method:'DELETE', headers:{ 'Content-Type':'application/json' } });
+      if (!r.ok) {
+        let msg = `Delete failed (${r.status})`;
+        try { const j = await r.json(); if (j?.message) msg = j.message; } catch {}
+        alert(msg);
+      }
+      // Regardless of outcome, sign out to reset local state
+      await handleLogout();
+    } catch (e) {
+      alert('Delete encountered an error. We will still sign you out.');
+      await handleLogout();
+    } finally {
+      setBusy((b)=>({...b,delete:false}));
+    }
+  };
+
   return <div className="space-y-4">
     <Card><CardContent><h3 className="font-semibold mb-2">Account Connections</h3><div className="text-xs opacity-70">Integration UI pending — previous badges were placeholders.</div></CardContent></Card>
-    <Card><CardContent><h3 className="font-semibold mb-2">Account Actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Sign Out</Button><Button variant="outline" className="rounded-full px-4 py-1 text-xs">Delete Account</Button></div><div className="mt-2 text-[10px] opacity-60">KPIs will move to admin tooling.</div></CardContent></Card>
+    <Card>
+      <CardContent className="space-y-4">
+        <h3 className="font-semibold">Account Actions</h3>
+
+        {/* Sign Out row (mobile template style) */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-white/10 text-cyan-300">⎋</div>
+            <div>
+              <div className="font-medium text-sm">Sign Out</div>
+              <div className="text-xs opacity-70">End session</div>
+            </div>
+          </div>
+          <Button onClick={handleLogout} variant="outline" className="rounded-full px-3 py-1 text-xs h-7 min-w-[76px]">
+            {busy.logout ? 'Logging…' : 'Logout'}
+          </Button>
+        </div>
+
+        {/* Delete Account row (mobile template style) */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-red-500/20 text-red-300">✖</div>
+            <div>
+              <div className="font-medium text-sm">Delete Account</div>
+              <div className="text-xs opacity-70">Permanently remove</div>
+            </div>
+          </div>
+          <Button onClick={handleDelete} className="rounded-full px-3 py-1 text-xs h-7 bg-red-600 border-red-600 hover:opacity-90">
+            {busy.delete ? 'Deleting…' : 'Delete'}
+          </Button>
+        </div>
+
+        <div className="text-[10px] opacity-60">KPIs will move to admin tooling.</div>
+      </CardContent>
+    </Card>
   </div>;
 }
 
