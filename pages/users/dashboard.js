@@ -609,6 +609,43 @@ function TasteCombinedPanel(){
           {soundKeys.map(k=>{ const v = data.sound?.[k]?.final ?? (typeof tp?.soundCharacteristics?.[k]==='number'? (tp.soundCharacteristics[k]>1? tp.soundCharacteristics[k]/100: tp.soundCharacteristics[k]) : tp?.soundCharacteristics?.[k]?.value); const pctv = Math.round((v||0)*100); if(pctv<=0) return null; const labelMap={ energy:'Energetic', danceability:'Danceable', valence:'Uplifting', acousticness:'Acoustic' }; return <span key={k} className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px]">{labelMap[k]||k}: {pctv}%</span>; })}
         </div>
       </CardContent></Card>
+      {/* Why this score? Simple contribution mix */}
+      <Card><CardContent className="space-y-2 text-[11px]">
+        <h3 className="font-semibold text-sm">Why this score?</h3>
+        {(()=>{ const items=(data?.genres||[]); if(!items.length) return <div className="opacity-60">No breakdown available yet.</div>; const top10=items.slice(0,10); const sumPos=(arr)=> arr.reduce((s,x)=> s+(x>0? x:0),0); const sumNeg=(arr)=> arr.reduce((s,x)=> s+(x<0? -x:0),0);
+          const baseArr=top10.map(g=> g.base||0); const weeklyArr=top10.map(g=> g.weekly||0); const manualArr=top10.map(g=> g.manual||0); const interestArr=top10.map(g=> g.interest||0);
+          const basePos=sumPos(baseArr), weeklyPos=sumPos(weeklyArr), manualPos=sumPos(manualArr), interestPos=sumPos(interestArr);
+          const totalPos = basePos + weeklyPos + manualPos + interestPos || 1; // avoid /0
+          const downNeg = sumNeg(weeklyArr)+sumNeg(manualArr)+sumNeg(interestArr);
+          const segs=[
+            {label:'Base', pct: basePos/totalPos, color:'#60a5fa'},
+            {label:'Weekly', pct: weeklyPos/totalPos, color:'#34d399'},
+            {label:'Manual', pct: manualPos/totalPos, color:'#a78bfa'},
+            {label:'Interest', pct: interestPos/totalPos, color:'#f472b6'}
+          ];
+          const pct = (x)=> Math.round((x||0)*100);
+          const top4Share = Math.round((items.slice(0,4).reduce((s,g)=> s+(g.final||0),0))*100);
+          const manualNet = Math.round((manualArr.reduce((s,x)=> s+x,0))*100);
+          const weeklyNet = Math.round((weeklyArr.reduce((s,x)=> s+x,0))*100);
+          const interestNet = Math.round((interestArr.reduce((s,x)=> s+x,0))*100);
+          return (
+            <div className="space-y-2">
+              <div className="w-full h-3 rounded overflow-hidden border border-white/10 bg-white/5 flex">
+                {segs.map((s,i)=> <div key={i} style={{width: Math.max(0,Math.round((s.pct||0)*100))+'%', background:s.color}} />)}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {segs.map((s,i)=> <span key={i} className="px-2 py-0.5 rounded text-[10px]" style={{background:s.color+'33'}}>{s.label} {pct(s.pct)}%</span>)}
+                {downNeg>0 && <span className="px-2 py-0.5 rounded text-[10px] bg-red-500/20 text-red-300">Downward −{Math.round(downNeg*100)}%</span>}
+              </div>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>Core genres: top 4 define about {top4Share}% of your profile.</li>
+                <li>Manual tweaks: net {manualNet>=0? '+'+manualNet: manualNet}% (boosts/dislikes you set).</li>
+                <li>Recency: weekly shift {weeklyNet>=0? '+'+weeklyNet: weeklyNet}% from recent listening.</li>
+                <li>Discovery signals: interest adds {interestNet>=0? '+'+interestNet: interestNet}% from saved/liked cues.</li>
+              </ul>
+            </div>
+          ); })()}
+      </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Top 5 Genres</h3>
         <div className="overflow-auto">
