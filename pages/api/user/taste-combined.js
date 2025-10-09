@@ -73,8 +73,13 @@ export default async function handler(req,res){
     const sumFinal = genreRows.reduce((s,g)=> s + g.final, 0) || 1;
     genreRows.forEach(g=> { g.weight = +(g.final / sumFinal).toFixed(4); });
 
-    // Artists contributions
-    const baseArtistsRaw = Array.isArray(tasteDoc?.topArtists)? tasteDoc.topArtists: [];
+    // Artists contributions (with Spotify fallback)
+    let baseArtistsRaw = Array.isArray(tasteDoc?.topArtists)? tasteDoc.topArtists: [];
+    if((!baseArtistsRaw || baseArtistsRaw.length===0) && Array.isArray(fullProfile?.spotifyData?.topArtists?.items)){
+      // Map Spotify top artists into a weighted list (simple linear decay)
+      const items = fullProfile.spotifyData.topArtists.items.slice(0,50);
+      baseArtistsRaw = items.map((a,idx)=> ({ name: a.name, weight: +(Math.max(0.15, 1 - (idx/(items.length||1)))) }));
+    }
     const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
     const artistNames = new Set([
       ...Object.keys(baseArtistMap),

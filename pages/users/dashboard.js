@@ -446,14 +446,13 @@ function CompactGenreWeights({ title, includeManualPanel }){
     {loading && <Card><CardContent className="animate-pulse space-y-3 text-xs"><div className="h-4 bg-white/10 rounded w-40" /><div className="h-3 bg-white/10 rounded w-full" /></CardContent></Card>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
     {!loading && !error && enrichedFull.length>0 && <Card><CardContent className="space-y-5">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="text-[10px] font-mono bg-black/30 rounded px-2 py-1 inline-flex gap-2 items-center" title="Final coverage of displayed genres">{showAll? 'All' : 'Top5'} Coverage ~ {coverage}% {dirty && <span className="text-yellow-300">(saving…{saving?'*':''})</span>}</div>
+      <div className="flex items-center justify-end">
         {enrichedFull.length>5 && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 border border-white/10 transition">{showAll? 'Collapse to Top 5' : 'Expand All ('+enrichedFull.length+')'}</button>}
       </div>
       <div className="space-y-5">
         {enriched.map(g=> <GenreWeightBar key={g.name} g={g} taste={taste} interactive onChange={updateManual} />)}
       </div>
-      <div className="text-[10px] opacity-60 leading-relaxed">Interactive: Base (white line) is anchor. Weekly delta shown as badge (not rendered on bar). Manual adjustment (green/red overlay) extends from Base; Final line (pink) reflects Base+Weekly+Manual clamped 0–100%. Drag anywhere on bar to change manual delta (auto-save, debounced).</div>
+  {/* helper text removed per request */}
     </CardContent></Card>}
     {!loading && !error && enriched.length===0 && <Card><CardContent className="text-xs">No genre data yet.</CardContent></Card>}
     {includeManualPanel && <ManualAdjustmentsPanel />}
@@ -538,16 +537,15 @@ function TasteCombinedPanel(){
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
   // Derive freshness label: prefer API 'freshness', else map from status
   const freshness = audioStatus?.freshness || (audioStatus?.status === 'ready' ? 'fresh' : audioStatus?.status === 'stale' ? 'stale' : audioStatus?.status === 'absent' ? 'absent' : undefined);
-  // Demo precedence: if audioStatus reports real and we have tracks, force non-demo
-  const demoMode = (audioStatus?.source === 'real' && (tracksAnalyzed||0) > 0)
-    ? false
-    : (audioStatus?.demoMode ?? tp?.demoMode ?? false);
-  const sourceLabel = (audioStatus?.source === 'real' && !demoMode) ? 'real' : 'demo';
+  // Demo precedence: if we have any tracks (from any source) or API reports real, suppress demo badge
+  const hasTracks = (tracksAnalyzed || 0) > 0;
+  const demoMode = (hasTracks || audioStatus?.source === 'real') ? false : (audioStatus?.demoMode ?? tp?.demoMode ?? false);
+  const sourceLabel = (!demoMode && (audioStatus?.source === 'real' || hasTracks)) ? 'real' : 'demo';
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
-  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): [];
+  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): (Array.isArray(data?.topTracks)? data.topTracks.slice(0,5): []);
   const soundKeys = ['energy','danceability','valence','acousticness'];
   const pct = v=> Math.round((v||0)*100);
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
@@ -626,7 +624,11 @@ function TracksAndArtistsPanel(){
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [tc,tp]= await Promise.all([
     fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
     fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
-  ]); if(dead) return; if(tc?.artists) setArtists(tc.artists.slice(0,25)); if(Array.isArray(tp?.topTracks)) setTracks(tp.topTracks.slice(0,20)); if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  ]); if(dead) return; if(tc?.artists?.length) setArtists(tc.artists.slice(0,25));
+      else if(Array.isArray(tp?.topArtists)) setArtists(tp.topArtists.slice(0,25).map(a=> ({ name:a.name||a.artist, final:a.weight||a.score||a.value })));
+      const tracksPref = Array.isArray(tc?.topTracks)? tc.topTracks.slice(0,20): (Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,20): []);
+      if(tracksPref.length) setTracks(tracksPref);
+      if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   return <div className="space-y-6">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Artists & Tracks</h2>
     {loading && <Card><CardContent className="text-xs opacity-60">Loading artists & tracks…</CardContent></Card>}
