@@ -536,7 +536,10 @@ function TasteCombinedPanel(){
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
-  const freshness = audioStatus?.freshness; const demoMode = tp?.demoMode || audioStatus?.demoMode; const sourceLabel = demoMode? 'demo':'real';
+  // Derive freshness from audio-status.status when available: ready|stale|absent
+  const freshness = audioStatus?.status || audioStatus?.freshness;
+  const demoMode = tp?.demoMode || audioStatus?.demoMode;
+  const sourceLabel = (audioStatus?.source === 'real' && !demoMode) ? 'real' : 'demo';
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
