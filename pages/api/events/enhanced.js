@@ -1089,14 +1089,20 @@ export default async function handler(req, res) {
         if (Array.isArray(profile?.savedEventIds)) {
           userPrefs.savedEventIds = profile.savedEventIds.map(String);
         }
-        // Manual genre overrides from user_taste_profiles
+        // Manual genre overrides + exclusions + audio hints from user_taste_profiles
         try {
           const tasteDoc = await db.collection('user_taste_profiles').findOne(
             { userId: userEmail },
-            { projection: { manualGenreOverrides: 1 } }
+            { projection: { manualGenreOverrides: 1, excluded_genres: 1, audioHints: 1 } }
           );
           if (tasteDoc && tasteDoc.manualGenreOverrides && typeof tasteDoc.manualGenreOverrides === 'object') {
             userPrefs.manualGenreOverrides = tasteDoc.manualGenreOverrides;
+          }
+          if (Array.isArray(tasteDoc?.excluded_genres)) {
+            userPrefs.excluded_genres = tasteDoc.excluded_genres.map((g)=> String(g).toLowerCase());
+          }
+          if (tasteDoc?.audioHints && typeof tasteDoc.audioHints === 'object') {
+            userPrefs.audioHints = tasteDoc.audioHints;
           }
         } catch {}
         // Weekly deltas (7d liked tracks) to compute recent genre ups

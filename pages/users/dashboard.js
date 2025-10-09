@@ -518,7 +518,9 @@ function KPIAndAccountActions(){
 function ManualAdjustmentsPanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [data,setData]=useState(null); const [saving,setSaving]=useState(false); const [dirty,setDirty]=useState(false); const [preview,setPreview]=useState(null); const [suggested,setSuggested]=useState([]); const [topGenres,setTopGenres]=useState([]);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); const tcP = fetch('/api/user/taste-combined').then(rr=> rr.ok? rr.json(): null);
-    if(r.ok){ const j=await r.json(); const tc = await tcP; if(!dead){ setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null);
+    if(r.ok){ const j=await r.json(); const tc = await tcP; if(!dead){
+      const excl = Array.isArray(j.excluded_genres)? Object.fromEntries(j.excluded_genres.map(g=> [g,1])): {};
+      setData({ ...(j.manual_adjustments||{}), excluded_genres: excl }); setPreview(j.effectPreview||null);
       // Top 10 genres for pills and suggestions
       const topG = (tc?.genres||[]).slice(0,10).map(g=> ({ name:g.name, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
       setTopGenres(topG);
@@ -545,8 +547,8 @@ function ManualAdjustmentsPanel(){
         <div className="flex items-center justify-between"><h4 className="font-semibold text-sm" style={{color:'#00FFA8'}}>Boosted Genres</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> setData(d=> ({...d, boosted_genres:{}}))}>clear</button></div>
         {Object.keys(data?.boosted_genres||{}).length===0 && <div className="text-[10px] opacity-50">None</div>}
         {/* Selected boosts editor (bar + slider) */}
-        <div className="space-y-1">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const basePct=Math.round((tg.base||0)*100); const manPct=Math.round((v||0)*100); const finPct=Math.max(0, Math.min(100, basePct+manPct)); return <div key={k} className="space-y-1">
-          <div className="flex justify-between text-xs"><span className="capitalize">{k}</span><span className="tabular-nums text-pink-300">{finPct}%</span></div>
+        <div className="space-y-1">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const basePct=Math.round((tg.base||0)*100); const wkPct=Math.round((tg.weekly||0)*100); const manPct=Math.round((v||0)*100); const finPct=Math.max(0, Math.min(100, basePct+wkPct+manPct)); return <div key={k} className="space-y-1">
+          <div className="flex justify-between text-xs"><span className="capitalize">{k}</span><div className="flex items-center gap-2"><span className="text-[10px] px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-200">Δ {wkPct>=0? '+'+wkPct:wkPct}%</span><span className="tabular-nums text-pink-300">{finPct}%</span></div></div>
           <div className="relative h-5"><div className="absolute inset-0 bg-white/5 rounded"/><div className="absolute inset-y-0 bg-white/15 rounded" style={{width: basePct+'%'}}/><div className="absolute inset-y-0 bg-fuchsia-500/30 rounded" style={{left: basePct+'%', width: Math.max(0,manPct)+'%'}}/></div>
           <div className="flex items-center gap-2 text-[10px]"><input type="range" min={0} max={1} step={0.02} value={v} onChange={e=> updateBucket('boosted_genres',k,Number(e.target.value))} className="flex-1"/><button onClick={()=> updateBucket('boosted_genres',k,null)} className="px-2 py-0.5 bg-white/10 rounded">Remove</button></div>
         </div>; })}</div>
