@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-09T14:43:31",
-  "unixEpoch": 1760035411,
+  "timestamp": "2025-10-09T15:06:04",
+  "unixEpoch": 1760036764,
   "branch": "deploy/staging",
-  "commit": "85652ae1",
-  "commitMessage": "feat: consolidated ui + freshness dedupe + non-music suppression",
+  "commit": "0c1bd906",
+  "commitMessage": "feat: v2 default + clean manual-adjustments API",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
