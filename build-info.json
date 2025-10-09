@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-09T16:19:34",
-  "unixEpoch": 1760041175,
+  "timestamp": "2025-10-09T16:55:00",
+  "unixEpoch": 1760043301,
   "branch": "deploy/staging",
-  "commit": "1d28e5aa",
-  "commitMessage": "feat(ui): reorder Top 10 artists/tracks with persistence; prefill manual suggestions from top genres",
+  "commit": "335aa827",
+  "commitMessage": "feat: consolidated ui + freshness dedupe + non-music suppression",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
