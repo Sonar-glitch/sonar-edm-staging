@@ -18,9 +18,38 @@ function normalizeOverrides(obj) {
     if (!key) continue;
     const num = Number(v);
     if (!Number.isFinite(num)) continue;
-    out[key] = num; // UI uses 0..100 sliders; v2 scorer clamps internally
+    // Clamp 0..100 for slider-style overrides where 50 is neutral
+    out[key] = Math.max(0, Math.min(100, num));
   }
   return out;
+}
+
+// Convert legacy bucket shape to manualGenreOverrides (0..100 where 50 is neutral)
+function bucketsToOverrides(buckets = {}){
+  const boosted = buckets.boosted_genres || {};
+  const disliked = buckets.disliked_genres || {};
+  const result = {};
+  const names = new Set([...Object.keys(boosted), ...Object.keys(disliked)]);
+  for(const name of names){
+    const b = Number(boosted[name]||0); // expect 0..1
+    const d = Number(disliked[name]||0); // expect 0..1
+    const net = (isFinite(b)? b:0) - (isFinite(d)? d:0);
+    const val = 50 + Math.round(net * 50); // move from neutral by net
+    result[String(name).toLowerCase()] = Math.max(0, Math.min(100, val));
+  }
+  return result;
+}
+
+// Convert overrides back to legacy buckets (for UI prefill)
+function overridesToBuckets(overrides = {}){
+  const boosted = {}; const disliked = {};
+  for(const [name, raw] of Object.entries(overrides)){
+    const v = Number(raw);
+    if(!Number.isFinite(v)) continue;
+    if(v > 50){ boosted[name] = +(((v-50)/50).toFixed(2)); }
+    else if(v < 50){ disliked[name] = +(((50-v)/50).toFixed(2)); }
+  }
+  return { boosted_genres: boosted, disliked_genres: disliked };
 }
 
 export default async function handler(req, res) {
@@ -41,15 +70,28 @@ export default async function handler(req, res) {
         { projection: { manual_adjustments: 1, manualGenreOverrides: 1, blocked_artists: 1, excluded_genres: 1, updatedAt: 1 } }
       );
       const legacy = doc?.manual_adjustments || {};
-      const manualGenreOverrides = normalizeOverrides(doc?.manualGenreOverrides || legacy.manualGenreOverrides || {});
+      const manualGenreOverrides = normalizeOverrides(doc?.manualGenreOverrides || legacy.manualGenreOverrides || bucketsToOverrides(legacy));
       const blocked_artists = toLowerArray(doc?.blocked_artists || legacy.blocked_artists || []);
       const excluded_genres = toLowerArray(doc?.excluded_genres || legacy.excluded_genres || []);
-      return res.status(200).json({ manualGenreOverrides, blocked_artists, excluded_genres, updatedAt: doc?.updatedAt });
+      // Back-compat echo for current UI expecting manual_adjustments buckets
+      const buckets = overridesToBuckets(manualGenreOverrides);
+      const manual_adjustments = {
+        ...buckets,
+        boosted_artists: legacy.boosted_artists || {},
+        disliked_artists: legacy.disliked_artists || {}
+      };
+      const effectPreview = { updatedAt: doc?.updatedAt, genres: manualGenreOverrides };
+      return res.status(200).json({ manualGenreOverrides, blocked_artists, excluded_genres, updatedAt: doc?.updatedAt, manual_adjustments, effectPreview });
     }
 
     if (req.method === 'POST' || req.method === 'PATCH') {
       const body = (req.body && typeof req.body === 'object') ? req.body : {};
-      const manualGenreOverrides = normalizeOverrides(body.manualGenreOverrides || {});
+      // Accept both new (manualGenreOverrides) and legacy buckets; merge if both provided
+      const fromBuckets = bucketsToOverrides({
+        boosted_genres: body.boosted_genres || {},
+        disliked_genres: body.disliked_genres || {}
+      });
+      const manualGenreOverrides = normalizeOverrides({ ...(body.manualGenreOverrides||{}), ...fromBuckets });
       const blocked_artists = toLowerArray(body.blocked_artists || []);
       const excluded_genres = toLowerArray(body.excluded_genres || []);
       const now = new Date();
@@ -73,7 +115,12 @@ export default async function handler(req, res) {
         { upsert: true }
       );
 
-      return res.status(200).json({ ok: true, manualGenreOverrides, blocked_artists, excluded_genres, updatedAt: now.toISOString() });
+      const manual_adjustments = {
+        ...overridesToBuckets(manualGenreOverrides),
+        boosted_artists: body.boosted_artists || {},
+        disliked_artists: body.disliked_artists || {}
+      };
+      return res.status(200).json({ ok: true, manualGenreOverrides, blocked_artists, excluded_genres, updatedAt: now.toISOString(), manual_adjustments });
     }
 
   return res.status(405).json({ error: 'Method not allowed' });

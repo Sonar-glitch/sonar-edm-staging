@@ -74,7 +74,18 @@ export default async function handler(req,res){
     genreRows.forEach(g=> { g.weight = +(g.final / sumFinal).toFixed(4); });
 
     // Artists contributions
-    const baseArtistsRaw = Array.isArray(tasteDoc?.topArtists)? tasteDoc.topArtists: [];
+    let baseArtistsRaw = Array.isArray(tasteDoc?.topArtists)? tasteDoc.topArtists: [];
+    // Fallback: derive artist weights from topTracks when topArtists missing
+    if (baseArtistsRaw.length === 0 && Array.isArray(tasteDoc?.topTracks) && tasteDoc.topTracks.length){
+      const counts = {};
+      for(const t of tasteDoc.topTracks){
+        const a = t?.artist || t?.artists?.[0]?.name || t?.artistName; if(!a) continue;
+        const key = String(a).toLowerCase();
+        counts[key] = (counts[key]||0) + (t.weight||1);
+      }
+      const max = Object.values(counts).reduce((m,v)=> v>m? v:m, 1);
+      baseArtistsRaw = Object.entries(counts).map(([name,score])=>({ name, weight: +(score/max).toFixed(3) }));
+    }
     const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
     const artistNames = new Set([
       ...Object.keys(baseArtistMap),

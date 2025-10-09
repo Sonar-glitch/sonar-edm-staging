@@ -174,7 +174,7 @@ export default async function handler(req, res) {
         demoMode: false,
       };
 
-      const manualDoc = await manualDocPromise;
+  const manualDoc = await manualDocPromise;
       if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
       // 🔧 Flatten soundCharacteristics to primitive numbers (retain original under soundCharacteristicsRaw)
       if (formattedProfile.soundCharacteristics) {
@@ -190,6 +190,13 @@ export default async function handler(req, res) {
           }
         }
         formattedProfile.soundCharacteristics = flat;
+      }
+      // Include shallow topTracks/recentTracks if available on existing profile
+      if (existingProfile.topTracks && Array.isArray(existingProfile.topTracks)) {
+        formattedProfile.topTracks = existingProfile.topTracks.map(t=>({ id: t.id||t.trackId||t.uri, name: t.name||t.track||t.title, artist: t.artist||t.artists?.[0]?.name||t.artistName }));
+      }
+      if (existingProfile.recentTracks && Array.isArray(existingProfile.recentTracks)) {
+        formattedProfile.recentTracks = existingProfile.recentTracks.map(t=>({ id: t.id||t.trackId||t.uri, name: t.name||t.track||t.title, artist: t.artist||t.artists?.[0]?.name||t.artistName, playedAt: t.playedAt||t.played_at||t.playedAtDate||t.playedAtISO }));
       }
       return res.status(200).json(formattedProfile);
     }
