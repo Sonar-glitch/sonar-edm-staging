@@ -99,6 +99,23 @@ export default async function handler(req,res){
       const final = clamp01(preFinal);
       artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
     }
+    // If we still have no artists and we have Spotify access, fetch top artists on the fly.
+    if(artistRows.length===0 && session.accessToken){
+      try {
+        const r = await fetch('https://api.spotify.com/v1/me/top/artists?limit=50&time_range=medium_term', { headers:{ Authorization: `Bearer ${session.accessToken}` } });
+        if(r.ok){
+          const j = await r.json();
+          const items = Array.isArray(j.items)? j.items: [];
+          if(items.length){
+            items.forEach((a,idx)=>{
+              const name = (a.name||'').toLowerCase(); if(!name) return;
+              const base = Math.max(0.10, 1 - (idx/Math.max(1,items.length)));
+              artistRows.push({ name, base, manual:0, interest:0, interest_raw:0, final: clamp01(base), contributions:{ base } });
+            });
+          }
+        }
+      } catch(e){ /* ignore spotify errors */ }
+    }
     const sumArtist = artistRows.reduce((s,a)=> s + a.final, 0) || 1; artistRows.forEach(a=> a.weight = +(a.final / sumArtist).toFixed(4));
 
     // Sound characteristics (baseline only for now; manual & interest placeholders)
@@ -116,8 +133,15 @@ export default async function handler(req,res){
     else if(fullProfile?.spotifyData?.topTracks?.items?.length){
       topTracks = fullProfile.spotifyData.topTracks.items.slice(0,50).map(t=>({ id: t.id, name: t.name, artist: t.artists?.[0]?.name }));
     }
+    // If still empty and we have Spotify access, fetch user's top tracks
+    if(topTracks.length===0 && session.accessToken){
+      try {
+        const rt = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', { headers:{ Authorization: `Bearer ${session.accessToken}` } });
+        if(rt.ok){ const jt = await rt.json(); const items = Array.isArray(jt.items)? jt.items: []; topTracks = items.slice(0,50).map(t=> ({ id:t.id, name:t.name, artist:t.artists?.[0]?.name })); }
+      } catch(e){ /* ignore spotify errors */ }
+    }
 
-    const tracksAnalyzed = (
+    let tracksAnalyzed = (
       tasteDoc?.soundCharacteristicsSummary?.tracksAnalyzed ||
       tasteDoc?.soundCharacteristics?.tracksAnalyzed ||
       tasteDoc?.tracksAnalyzed ||
@@ -126,6 +150,7 @@ export default async function handler(req,res){
       fullProfile?.trackCount ||
       (Array.isArray(topTracks)? topTracks.length:0)
     ) || 0;
+    if(!tracksAnalyzed && topTracks.length) tracksAnalyzed = topTracks.length;
 
     return res.status(200).json({
       genres: genreRows.sort((a,b)=> b.final - a.final),
