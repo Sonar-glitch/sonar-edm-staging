@@ -54,6 +54,8 @@ export default async function handler(req, res) {
       schemaVersion: 2,
       mode: minimal ? 'minimal' : 'full',
       status, // ready | stale | absent
+      // Back-compat: expose a friendly freshness label expected by some clients
+      freshness: status === 'ready' ? 'fresh' : (status === 'stale' ? 'stale' : 'absent'),
       demoMode: source === 'fallback',
       source, // real | fallback
       tracksAnalyzed: tracks,
