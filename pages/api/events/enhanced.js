@@ -1046,11 +1046,13 @@ export default async function handler(req, res) {
       });
     }
 
-    console.log(`🎵 Enhancing ${baseEvents.length} base events with music APIs...`);
+  console.log(`🎵 Enhancing ${baseEvents.length} base events with music APIs...`);
 
-    // Prepare score fallbacks early using heuristic when missing
-    // Optionally read user preferences (best-effort)
-    let userPrefs = {};
+  // Prepare score fallbacks early using heuristic when missing
+  // Optionally read user preferences (best-effort)
+  let userPrefs = {};
+  // Initialize userPreferences to userPrefs; will be overridden later if enhancement runs
+  let userPreferences = userPrefs;
     try {
       if (req.query.userEmail) {
         const { db } = await connectToDatabase();
@@ -1217,7 +1219,7 @@ export default async function handler(req, res) {
     const backgroundB = parseBool(background, false);
     const edmFocusB = parseBool(edmFocus, true);
 
-    if (!enhanceB || backgroundB) {
+  if (!enhanceB || backgroundB) {
       const minVibe = parseInt(vibeMatch) || 0;
       let filtered = withScores;
       // Apply edmFocus filtering here as well (was previously only in enhanced path)
@@ -1305,8 +1307,8 @@ export default async function handler(req, res) {
       });
     }
 
-  // Get user preferences (would typically come from user profile)
-  const userPreferences = await musicApiService.getUserMusicPreferences(userId).catch(() => userPrefs);
+  // Get user preferences (would typically come from user profile) when enhancement is enabled
+  userPreferences = await musicApiService.getUserMusicPreferences(userId).catch(() => userPrefs);
 
     // Enhance events with music API data (process top events first)
   const enhancedEvents = [];
