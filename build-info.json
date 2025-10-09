@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-09T15:13:30",
-  "unixEpoch": 1760037211,
+  "timestamp": "2025-10-09T15:19:46",
+  "unixEpoch": 1760037587,
   "branch": "deploy/staging",
-  "commit": "a17ce044",
-  "commitMessage": "fix: initialize userPreferences before use in enhanced API",
+  "commit": "848f04ed",
+  "commitMessage": "fix: dedupe v2 breakdown entries in enhanced API",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
