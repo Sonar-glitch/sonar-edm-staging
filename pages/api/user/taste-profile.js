@@ -108,7 +108,7 @@ export default async function handler(req, res) {
   const manualColl = db.collection('user_manual_adjustments');
   const manualDocPromise = manualColl.findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
 
-    if (!force && existingProfile && isProfileFresh) {
+  if (!force && existingProfile && isProfileFresh) {
       console.log(`✅ Using cached Essentia profile for user: ${userId}`);
       
       // Format for frontend consumption
@@ -198,6 +198,39 @@ export default async function handler(req, res) {
       if (existingProfile.recentTracks && Array.isArray(existingProfile.recentTracks)) {
         formattedProfile.recentTracks = existingProfile.recentTracks.map(t=>({ id: t.id||t.trackId||t.uri, name: t.name||t.track||t.title, artist: t.artist||t.artists?.[0]?.name||t.artistName, playedAt: t.playedAt||t.played_at||t.playedAtDate||t.playedAtISO }));
       }
+
+      // If cached profile is missing tracks but we have a Spotify token, fetch lightweight lists
+      try {
+        const needsTop = !Array.isArray(formattedProfile.topTracks) || formattedProfile.topTracks.length===0;
+        const needsRecent = !Array.isArray(formattedProfile.recentTracks) || formattedProfile.recentTracks.length===0;
+        if (session.accessToken && (needsTop || needsRecent)) {
+          const fetchMod = (await import('node-fetch')).default;
+          if (needsTop) {
+            const r = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=20&time_range=medium_term', { headers:{ Authorization:`Bearer ${session.accessToken}` } });
+            if (r.ok) {
+              const j = await r.json();
+              const mapped = Array.isArray(j?.items)? j.items.map(t=>({ id:t.id, name:t.name, artist:t.artists?.[0]?.name })): [];
+              if (mapped.length) {
+                formattedProfile.topTracks = mapped;
+                // Persist for future cached reads
+                try { const { db } = await connectToDatabase(); await db.collection('user_sound_profiles').updateOne({ $or:[{ userId }, { email: normalizedEmail }] }, { $set: { topTracks: mapped } }); } catch {}
+              }
+            }
+          }
+          if (needsRecent) {
+            // This endpoint requires user-read-recently-played scope; best-effort only
+            const rr = await fetch('https://api.spotify.com/v1/me/player/recently-played?limit=20', { headers:{ Authorization:`Bearer ${session.accessToken}` } });
+            if (rr.ok) {
+              const jj = await rr.json();
+              const mapped = Array.isArray(jj?.items)? jj.items.map(x=>({ id:x.track?.id, name:x.track?.name, artist:x.track?.artists?.[0]?.name, playedAt: x.played_at })): [];
+              if (mapped.length) {
+                formattedProfile.recentTracks = mapped;
+                try { const { db } = await connectToDatabase(); await db.collection('user_sound_profiles').updateOne({ $or:[{ userId }, { email: normalizedEmail }] }, { $set: { recentTracks: mapped } }); } catch {}
+              }
+            }
+          }
+        }
+      } catch (trackErr) { console.warn('⚠️ cached-path track fetch failed', trackErr.message); }
       return res.status(200).json(formattedProfile);
     }
 
