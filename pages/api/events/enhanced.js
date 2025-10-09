@@ -959,7 +959,7 @@ export default async function handler(req, res) {
       limit = '100',
   vibeMatch = '0',
   background = 'false',
-  scoring = 'v1'
+  scoring = 'v2'
     } = req.query;
 
     console.log(`🎵 Enhanced events API called for ${city} with music API enhancement: ${enhance}`);
