@@ -1126,8 +1126,11 @@ export default async function handler(req, res) {
           audioProfile: userPrefs?.audioFeatures || null,
         };
         const v2Details = computeSimilarityScoreV2(ev, v2UserProfile, userPrefs);
-        // Prefer v2 score entirely; keep v1 classification/caps for safety
-        applied = { score: v2Details.score, breakdown: [...details.breakdown, ...v2Details.breakdown] };
+        // Prefer v2 score entirely; keep classification/caps (non v2- items) for safety
+        const baseBreakdown = Array.isArray(details.breakdown)
+          ? details.breakdown.filter((pair) => Array.isArray(pair) && !String(pair[0] || '').startsWith('v2-'))
+          : [];
+        applied = { score: v2Details.score, breakdown: [...baseBreakdown, ...v2Details.breakdown] };
         v2 = {
           score: v2Details.score,
           denominator: v2Details.denominator,
