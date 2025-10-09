@@ -692,8 +692,24 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
   const userArtists = Array.from(new Set([...userTopArtists, ...userPrefArtists]));
   const userTopGenres = normalizeList((userProfile?.topGenres || []).map((g) => g?.label || g?.name || g?.genre || g));
   const userPrefGenres = normalizeList(userPrefs?.preferredGenres || []);
-  const userGenres = Array.from(new Set([...userTopGenres, ...userPrefGenres]));
-  const userSound = userProfile?.audioProfile || userPrefs?.audioFeatures || null;
+  const excluded = new Set(normalizeList(userPrefs?.excluded_genres || userProfile?.excluded_genres || []));
+  const userGenres = Array.from(new Set([...userTopGenres, ...userPrefGenres])).filter((g)=> !excluded.has(g));
+  // Blend Essentia/Spotify audio profile with lightweight hints if available
+  const baseSound = userProfile?.audioProfile || userPrefs?.audioFeatures || null;
+  const hints = userProfile?.audioHints || userPrefs?.audioHints || null;
+  const userSound = (baseSound && hints) ? (function(){
+    const keys=['energy','danceability','valence','acousticness'];
+    const alpha = 0.8; // 80% base, 20% hints
+    const out={};
+    keys.forEach(k=>{
+      const a = Number(baseSound?.[k]);
+      const b = Number(hints?.[k]);
+      const av = Number.isFinite(a)? a: 0;
+      const bv = Number.isFinite(b)? b: av;
+      out[k] = (alpha*av) + ((1-alpha)*bv);
+    });
+    return out;
+  })(): baseSound;
 
   // Artist similarity: direct Jaccard, optional similar-artist factor (future graph)
   let artistSim = 0;
