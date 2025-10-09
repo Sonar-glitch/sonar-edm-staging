@@ -568,12 +568,12 @@ function ManualAdjustmentsPanel(){
         <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> setData(d=> ({...d, boosted_genres:{}}))}>clear</button></div>
         {Object.keys(data?.boosted_genres||{}).length===0 && <div className="text-[10px] opacity-50">None</div>}
         {/* Selected boosts editor uses same visual rhythm as GenreWeightBar */}
-        <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const weekly=tg.weekly||0; const manual=v||0; const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const handlePos=(base+manual)*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } return <div key={k} className="space-y-1">
+        <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const weekly=tg.weekly||0; const manual=v||0; const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } return <div key={k} className="space-y-1">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2 text-sm font-semibold capitalize">{k}{wkPct!==0 && <span className={wkPct>0? 'text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300':'text-[10px] px-1 rounded bg-red-500/20 text-red-300'}>wk {wkPct>=0? '+'+wkPct: wkPct}%</span>}</div>
             <div className="text-pink-300 font-bold text-sm tabular-nums">{finPct}%</div>
           </div>
-          <div className="relative h-7 mt-0.5">
+          <div className="relative h-4 mt-0.5">
             <div className="absolute inset-0 rounded-sm border border-white/15 bg-white/5" />
             <div className="absolute top-0 bottom-0 bg-white/12" style={{width: basePos+'%'}} />
             {overlayLeft!=null && <div className={manualPositive? 'absolute top-0 bottom-0 bg-green-400/35':'absolute top-0 bottom-0 bg-red-500/35'} style={{left: overlayLeft+'%', width: overlayWidth+'%'}} />}
@@ -581,8 +581,7 @@ function ManualAdjustmentsPanel(){
             <div className="absolute top-0 bottom-0 w-[2px] bg-pink-400" style={{left: finalPos+'%'}} />
             <div className="absolute -top-3 text-[9px] font-semibold tracking-wide" style={{left:`calc(${basePos}% - 8px)`}}>Base</div>
             <div className="absolute -top-3 text-[9px] font-semibold tracking-wide text-pink-300" style={{left:`calc(${finalPos}% - 10px)`}}>Final</div>
-            <input aria-label={`Adjust boost for ${k}`} type="range" min={-base} max={1-(base+weekly)} step={0.01} value={manual} onChange={e=> updateBucket('boosted_genres',k,Number(e.target.value))} className="absolute w-full h-7 opacity-0 cursor-ew-resize" />
-            <div className="absolute -top-1 w-3 h-3 rounded-full border border-white/70 bg-pink-400 shadow" style={{left:`calc(${handlePos}% - 6px)`}} />
+            <input aria-label={`Adjust boost for ${k}`} type="range" min={-base} max={1-(base+weekly)} step={0.01} value={manual} onChange={e=> updateBucket('boosted_genres',k,Number(e.target.value))} className="absolute w-full h-4 opacity-0 cursor-ew-resize" />
           </div>
           <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manPct>=0? '+'+manPct: manPct)}%</span><span>Δ {(finPct-basePct)>=0? '+'+(finPct-basePct): (finPct-basePct)}%</span></div>
         </div>; })}</div>
