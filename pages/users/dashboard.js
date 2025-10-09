@@ -328,7 +328,8 @@ function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opa
 function MusicTastePanel(){
   // Music Taste tab: detailed per-source raw taste views (legacy interactive + future tracks/artists sections)
   return <div className="space-y-10">
-    <CompactGenreWeights title="Music Taste Profile" includeManualPanel />
+    {/* Removed CompactGenreWeights block per spec; show only Manual Adjustments and Artists & Tracks */}
+    <ManualAdjustmentsPanel />
     <TracksAndArtistsPanel />
   </div>;
 }
@@ -545,16 +546,25 @@ function ManualAdjustmentsPanel(){
       const excl = Array.isArray(j.excluded_genres)? Object.fromEntries(j.excluded_genres.map(g=> [g,1])): {};
       setData({ ...(j.manual_adjustments||{}), excluded_genres: excl }); setPreview(j.effectPreview||null);
       // Top 10 genres for pills and suggestions
-      const topG = (tc?.genres||[]).slice(0,10).map(g=> ({ name:g.name, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
-      setTopGenres(topG);
+      const topG = (tc?.genres||[]).slice(0,10).map(g=> ({ name:String(g.name||'').toLowerCase(), base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
+      // Build a union so Excluded pills show every relevant genre (top, boosted, explicitly excluded)
+      const boostedNames = Object.keys(j.manual_adjustments?.boosted_genres||{}).map(s=> String(s).toLowerCase());
+      const explicitExcluded = Array.isArray(j.excluded_genres)? j.excluded_genres.map(s=> String(s).toLowerCase()): Object.keys(excl);
+      const allNames = Array.from(new Set([...topG.map(x=>x.name), ...boostedNames, ...explicitExcluded]));
+      const unionRows = allNames.map(name=> {
+        const row = topG.find(x=> x.name===name) || { name, base:0, weekly:0, final:0 };
+        return row;
+      });
+      setTopGenres(unionRows);
       // Broaden suggestions: union of top-by-final and top-by-base, then remove already-boosted
       const byBase = [...(tc?.genres||[])].sort((a,b)=> (b.base||0)-(a.base||0)).slice(0,12);
       const byFinal = (tc?.genres||[]).slice(0,12);
-      const union = [...byFinal, ...byBase];
+  const union = [...byFinal, ...byBase];
       const uniq = [];
       const seen = new Set();
       for(const g of union){ const n=g?.name; if(!n || seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
-      setSuggested(uniq.filter(s=> !(j.manual_adjustments?.boosted_genres||{})[s.name]).slice(0,12));
+  const excludedSetPre = new Set(Array.isArray(j.excluded_genres)? j.excluded_genres.map(String): Object.keys(excl));
+  setSuggested(uniq.filter(s=> !(j.manual_adjustments?.boosted_genres||{})[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
     }} else if(!dead) setError('Failed to load'); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
@@ -574,7 +584,7 @@ function ManualAdjustmentsPanel(){
     {!loading && !error && <>
       {/* Boosted Genres */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> setData(d=> ({...d, boosted_genres:{}}))}>clear</button></div>
+  <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> setData(d=> ({...d, boosted_genres:{}}))}>Clear</button></div>
         {Object.keys(data?.boosted_genres||{}).length===0 && <div className="text-[10px] opacity-50">None</div>}
         {/* Selected boosts editor uses same visual rhythm as GenreWeightBar */}
         <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const weekly=tg.weekly||0; const manual=v||0; const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } return <div key={k} className="space-y-1">
@@ -595,15 +605,15 @@ function ManualAdjustmentsPanel(){
           <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manPct>=0? '+'+manPct: manPct)}%</span><span>Weekly {wkPct>=0? '+'+wkPct: wkPct}%</span></div>
         </div>; })}</div>
         {/* Add Suggested Boosts */}
-  {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="tiko-pill">{s.name} <span className="pct">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
+  {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="tiko-pill"><span className="capitalize">{s.name}</span> <span className="pct">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
   {suggested.length===0 && <div className="text-[10px] opacity-60">No suggestions yet — connect Spotify to populate top genres.</div>}
       </div>
 
       {/* Excluded Genres */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between"><h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(tap to exclude from taste profile)</span></h4><div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div></div>
-        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const sel=!excludedSet.has(g.name); const cls = sel? 'tiko-pill tiko-pill--active': 'tiko-pill'; return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`${Math.round((g.final||0)*100)}%`}>
-          <span className="capitalize">{g.name}</span> <span className="pct">{Math.round((g.final||0)*100)}%</span>
+  <div className="flex items-center justify-between"><h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(Tap to exclude from taste profile)</span></h4><div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div></div>
+        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const sel=!excludedSet.has(g.name); const cls = sel? 'tiko-pill tiko-pill--active': 'tiko-pill'; const baseP=Math.round((g.base||0)*100); const finalP=Math.round((g.final||0)*100); return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}% • final ${finalP}%`}>
+          <span className="capitalize">{g.name}</span> <span className="pct">{baseP}%</span>
         </button>; })}</div>
         {topGenres.length===0 && <div className="text-[10px] opacity-60">No genres available — sign in to fetch your taste.</div>}
       </div>
@@ -712,7 +722,12 @@ function TracksAndArtistsPanel(){
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [tc,tp]= await Promise.all([
     fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
     fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
-  ]); if(dead) return; if(tc?.artists) setArtists(tc.artists.slice(0,25)); if(Array.isArray(tp?.topTracks)) setTracks(tp.topTracks.slice(0,20)); if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  ]); if(dead) return; if(tc?.artists) setArtists(tc.artists.slice(0,25));
+    const profileTop = Array.isArray(tp?.topTracks)? tp.topTracks: [];
+    const combinedTop = Array.isArray(tc?.topTracks)? tc.topTracks: [];
+    const chosenTop = profileTop.length? profileTop: combinedTop;
+    if(chosenTop.length) setTracks(chosenTop.slice(0,20));
+    if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const moveItem=(arr,i,dir)=>{ const j=i+dir; if(j<0||j>=arr.length) return arr; const copy=[...arr]; const t=copy[i]; copy[i]=copy[j]; copy[j]=t; return copy; };
   const onDragStart = (type, idx)=> setDrag({ type, idx });
   const onDragOver = (e)=> e.preventDefault();
@@ -727,7 +742,7 @@ function TracksAndArtistsPanel(){
       <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Artists (Weighted)</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderA(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderA?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">Showing {artists.length}</span></div></div><div className="grid sm:grid-cols-2 gap-2">{artists.map((a,idx)=> <div key={a.name} draggable={reorderA && idx<10} onDragStart={()=> onDragStart('artists', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('artists', idx)} className="flex items-center justify-between text-xs bg-white/5 rounded px-2 py-1"><span className="capitalize flex-1 truncate">{a.name}</span><span className="tabular-nums text-pink-300 mr-2">{Math.round((a.final||a.weight||0)*100)}%</span></div>)}</div>{reorderA && <div className="flex justify-end"><button disabled={saving} onClick={saveReorderArtists} className="text-[10px] px-3 py-1 rounded bg-[#123] border border-cyan-600/40">{saving?'Saving…':'Save Order (Top 10)'}</button></div>}</CardContent></Card>
 
       <div className="grid md:grid-cols-2 gap-4">
-        <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Tracks</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderT(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderT?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">{tracks.length || '—'}</span></div></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{tracks.length? tracks.map((t,idx)=> <div key={t.id||t.uri||t.name} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('tracks', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('tracks', idx)} className="flex justify-between gap-3 items-center"><span className="truncate">{t.name||t.track||'unknown'}</span><span className="opacity-60 truncate max-w-[120px] text-right flex-1">{t.artist||t.artists?.[0]?.name||''}</span></div>): <div className="opacity-40">No track data</div>}</div></CardContent></Card>
+  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Tracks</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderT(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderT?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">{tracks.length || '—'}</span></div></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{tracks.length? tracks.map((t,idx)=> <div key={t.id||t.uri||t.name} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('tracks', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('tracks', idx)} className="flex justify-between gap-3 items-center"><span className="truncate">{t.name||t.track||'unknown'}</span><span className="opacity-60 truncate max-w-[120px] text-right flex-1">{t.artist||t.artists?.[0]?.name||''}</span></div>): <div className="opacity-60">No track data — connect Spotify on Settings to populate.</div>}</div></CardContent></Card>
         <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Recent Tracks</h3><span className="text-[10px] opacity-60">{recent.length || '—'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{recent.length? recent.map((t,idx)=> <div key={(t.playedAt||t.played_at||'')+ (t.id||t.name)} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('recent', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('recent', idx)} className="flex justify-between gap-3 items-center"><span className="truncate">{t.name||'unknown'}</span><span className="opacity-40">{t.playedAt||t.played_at? new Date(t.playedAt||t.played_at).toLocaleDateString(): ''}</span></div>): <div className="opacity-40">No recent play data</div>}</div></CardContent></Card>
       </div>
       {reorderT && <div className="flex justify-end mt-2"><button disabled={saving} onClick={saveReorderTracks} className="text-[10px] px-3 py-1 rounded bg-[#123] border border-cyan-600/40">{saving?'Saving…':'Save Order (Top 10)'}</button></div>}
