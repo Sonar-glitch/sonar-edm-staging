@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 // Lazy load worker status panel (admin-only) to avoid impacting initial dashboard TTI
 const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerStatusPanel'), { ssr:false, loading:()=> <div className="text-[10px] opacity-60">Loading worker telemetry…</div> });
-import { useSession } from 'next-auth/react';
+import { useSession, signIn } from 'next-auth/react';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
 // Replaced phosphor-react icons with minimal inline SVG placeholders to avoid adding a new dependency.
@@ -115,6 +115,8 @@ export default function Dashboard(){
   const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const kpiData = useMemo(()=>{ const total=events.length; const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{}); const distinctProviders = Object.keys(providerCounts).length; const uniqueIds = new Set(events.map(e=> e.id)).size; const duplicates = total - uniqueIds; const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp; let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); } const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null); return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion}; },[events,tasteProfile,buildInfo]);
 
+  // If not authenticated, programmatically trigger sign-in so users don't see partial/empty taste panels
+  useEffect(()=>{ if(status==='unauthenticated'){ try{ signIn(); } catch{} } },[status]);
   if(status!=='authenticated'){
     return <div className={cn('min-h-screen flex items-center justify-center text-sm', theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]')} data-ui-rev={DASHBOARD_UI_REV}>
       <div className="flex flex-col items-center gap-3 opacity-80">
@@ -494,7 +496,7 @@ function GenreWeightBar({ g, taste, interactive, onChange }){
   else { overlayLeft=null; overlayWidth=0; }
   const tooltip = `${g.name}: Base ${basePct}%${weeklyPct? ` | Weekly ${(weeklyPct>=0? '+'+weeklyPct: weeklyPct)}%`:''} | Manual ${(manualPct>=0? '+'+manualPct: manualPct)}% => Final ${finalPct}%`;
   const dynamicMin=g.min; const dynamicMax=g.max; const handlePos = basePos + (g.manual*100);
-  const deltaPct = finalPct - basePct;
+  const deltaPct = finalPct - basePct; // retained for tooltip; UI shows Weekly separately to avoid confusion
   return <div className="space-y-1" title={tooltip}>
     <div className="flex items-center justify-between">
       <div className="flex items-center gap-2 text-sm font-semibold"><span>{g.name}</span>{weeklyPct!==0 && <span className={weeklyPct>0? 'text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300':'text-[10px] px-1 rounded bg-red-500/20 text-red-300'}>wk {weeklyPct>=0? '+'+weeklyPct: weeklyPct}%</span>}</div>
@@ -514,7 +516,7 @@ function GenreWeightBar({ g, taste, interactive, onChange }){
         <div className="absolute -top-1 w-3 h-3 rounded-full border border-white/70 bg-pink-400 shadow" style={{left:`calc(${handlePos}% - 6px)`}} />
       </>}
     </div>
-    <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manualPct>=0? '+'+manualPct: manualPct)}%</span><span>Δ {deltaPct>=0? '+'+deltaPct: deltaPct}%</span></div>
+    <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manualPct>=0? '+'+manualPct: manualPct)}%</span><span>Weekly {weeklyPct>=0? '+'+weeklyPct: weeklyPct}%</span></div>
   </div>;
 }
 
@@ -545,7 +547,14 @@ function ManualAdjustmentsPanel(){
       // Top 10 genres for pills and suggestions
       const topG = (tc?.genres||[]).slice(0,10).map(g=> ({ name:g.name, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
       setTopGenres(topG);
-      setSuggested(topG.filter(s=> !(j.manual_adjustments?.boosted_genres||{})[s.name] ));
+      // Broaden suggestions: union of top-by-final and top-by-base, then remove already-boosted
+      const byBase = [...(tc?.genres||[])].sort((a,b)=> (b.base||0)-(a.base||0)).slice(0,12);
+      const byFinal = (tc?.genres||[]).slice(0,12);
+      const union = [...byFinal, ...byBase];
+      const uniq = [];
+      const seen = new Set();
+      for(const g of union){ const n=g?.name; if(!n || seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
+      setSuggested(uniq.filter(s=> !(j.manual_adjustments?.boosted_genres||{})[s.name]).slice(0,12));
     }} else if(!dead) setError('Failed to load'); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
@@ -583,10 +592,11 @@ function ManualAdjustmentsPanel(){
             <div className="absolute -top-3 text-[9px] font-semibold tracking-wide text-pink-300" style={{left:`calc(${finalPos}% - 10px)`}}>Final</div>
             <input aria-label={`Adjust boost for ${k}`} type="range" min={-base} max={1-(base+weekly)} step={0.01} value={manual} onChange={e=> updateBucket('boosted_genres',k,Number(e.target.value))} className="absolute w-full h-4 opacity-0 cursor-ew-resize" />
           </div>
-          <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manPct>=0? '+'+manPct: manPct)}%</span><span>Δ {(finPct-basePct)>=0? '+'+(finPct-basePct): (finPct-basePct)}%</span></div>
+          <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manPct>=0? '+'+manPct: manPct)}%</span><span>Weekly {wkPct>=0? '+'+wkPct: wkPct}%</span></div>
         </div>; })}</div>
         {/* Add Suggested Boosts */}
-        {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="tiko-pill">{s.name} <span className="pct">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
+  {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="tiko-pill">{s.name} <span className="pct">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
+  {suggested.length===0 && <div className="text-[10px] opacity-60">No suggestions yet — connect Spotify to populate top genres.</div>}
       </div>
 
       {/* Excluded Genres */}
@@ -595,6 +605,7 @@ function ManualAdjustmentsPanel(){
         <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const sel=!excludedSet.has(g.name); const cls = sel? 'tiko-pill tiko-pill--active': 'tiko-pill'; return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`${Math.round((g.final||0)*100)}%`}>
           <span className="capitalize">{g.name}</span> <span className="pct">{Math.round((g.final||0)*100)}%</span>
         </button>; })}</div>
+        {topGenres.length===0 && <div className="text-[10px] opacity-60">No genres available — sign in to fetch your taste.</div>}
       </div>
 
       <div className="flex items-center justify-end gap-2"><button disabled={!dirty||saving} onClick={save} className="text-xs px-3 py-1 rounded-full font-semibold" style={{background: dirty? 'linear-gradient(90deg,var(--semantic-gradientFrom,#00CFFF),var(--semantic-gradientTo,#FF00CC))':'#444', opacity: saving?0.6:1}}>{saving?'Saving…':'Save Changes'}</button></div>
