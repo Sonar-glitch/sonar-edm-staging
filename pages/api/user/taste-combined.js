@@ -80,6 +80,15 @@ export default async function handler(req,res){
       const items = fullProfile.spotifyData.topArtists.items.slice(0,50);
       baseArtistsRaw = items.map((a,idx)=> ({ name: a.name, weight: +(Math.max(0.15, 1 - (idx/(items.length||1)))) }));
     }
+    // If still no artists, derive from Spotify top tracks by counting artist frequencies
+    if((!baseArtistsRaw || baseArtistsRaw.length===0) && Array.isArray(fullProfile?.spotifyData?.topTracks?.items)){
+      const items = fullProfile.spotifyData.topTracks.items.slice(0,50);
+      const counts = {};
+      items.forEach(t=>{ (t.artists||[]).forEach(a=>{ const name=(a.name||'').toLowerCase(); if(!name) return; counts[name]=(counts[name]||0)+1; }); });
+      const entries = Object.entries(counts).sort((a,b)=> b[1]-a[1]).slice(0,50);
+      const max = entries[0]?.[1] || 1;
+      baseArtistsRaw = entries.map(([name,count])=> ({ name, weight: +(count/max).toFixed(3) }));
+    }
     const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
     const artistNames = new Set([
       ...Object.keys(baseArtistMap),

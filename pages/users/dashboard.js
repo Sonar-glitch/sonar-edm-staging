@@ -525,13 +525,14 @@ function ManualAdjustmentsPanel(){
 
 // ---------- Taste Combined Panel (new) ----------
 function TasteCombinedPanel(){
-  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
+  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [spot,setSpot]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
   const loadAll= async()=>{
-    const [c,p,a]=await Promise.all([
+    const [c,p,a,s]=await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-      fetch('/api/user/audio-status').then(r=> r.ok?r.json():null)
-    ]); setData(c); setTp(p); setAudioStatus(a);
+      fetch('/api/user/audio-status').then(r=> r.ok?r.json():null),
+      fetch('/api/spotify/user-taste').then(r=> r.ok?r.json():null)
+    ]); setData(c); setTp(p); setAudioStatus(a); setSpot(s);
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
@@ -545,7 +546,11 @@ function TasteCombinedPanel(){
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
-  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): (Array.isArray(data?.topTracks)? data.topTracks.slice(0,5): []);
+  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): (
+    Array.isArray(data?.topTracks)? data.topTracks.slice(0,5): (
+      Array.isArray(spot?.tracks?.items)? spot.tracks.items.slice(0,5).map(t=> ({ name:t.name, artist:t.artists?.[0]?.name })) : []
+    )
+  );
   const soundKeys = ['energy','danceability','valence','acousticness'];
   const hasAnySound = useMemo(()=>{
     if(data?.sound){ return soundKeys.some(k=> (data.sound[k]?.final||0) > 0); }
@@ -632,7 +637,10 @@ function TracksAndArtistsPanel(){
     fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
   ]); if(dead) return; if(tc?.artists?.length) setArtists(tc.artists.slice(0,25));
       else if(Array.isArray(tp?.topArtists)) setArtists(tp.topArtists.slice(0,25).map(a=> ({ name:a.name||a.artist, final:a.weight||a.score||a.value })));
-      const tracksPref = Array.isArray(tc?.topTracks)? tc.topTracks.slice(0,20): (Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,20): []);
+      else if(Array.isArray(tp?.spotifyData?.topArtists?.items)) setArtists(tp.spotifyData.topArtists.items.slice(0,25).map(a=> ({ name:a.name, final:1 })));
+      const tracksPref = Array.isArray(tc?.topTracks)? tc.topTracks.slice(0,20)
+        : (Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,20)
+        : (Array.isArray(tp?.spotifyData?.topTracks?.items)? tp.spotifyData.topTracks.items.slice(0,20).map(t=> ({ name:t.name, artist:t.artists?.[0]?.name })) : []));
       if(tracksPref.length) setTracks(tracksPref);
       if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   return <div className="space-y-6">
