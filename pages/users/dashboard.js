@@ -538,7 +538,10 @@ function TasteCombinedPanel(){
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
   // Derive freshness label: prefer API 'freshness', else map from status
   const freshness = audioStatus?.freshness || (audioStatus?.status === 'ready' ? 'fresh' : audioStatus?.status === 'stale' ? 'stale' : audioStatus?.status === 'absent' ? 'absent' : undefined);
-  const demoMode = tp?.demoMode || audioStatus?.demoMode;
+  // Demo precedence: if audioStatus reports real and we have tracks, force non-demo
+  const demoMode = (audioStatus?.source === 'real' && (tracksAnalyzed||0) > 0)
+    ? false
+    : (audioStatus?.demoMode ?? tp?.demoMode ?? false);
   const sourceLabel = (audioStatus?.source === 'real' && !demoMode) ? 'real' : 'demo';
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
