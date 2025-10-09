@@ -31,15 +31,19 @@ export default async function handler(req, res) {
     );
     const taste = await db.collection('user_taste_profiles').findOne(
       { userEmail: email },
-      { projection: { _id: 1 } }
+      { projection: { _id: 1, tracksAnalyzed: 1, trackCount: 1, updated_at: 1, generated_at: 1, spotifyData: { topTracks: 1 } } }
     );
 
     const now = Date.now();
-    const builtAt = sound?.profileBuiltAt ? new Date(sound.profileBuiltAt) : null;
-    const ageHrs = builtAt ? ((now - builtAt.getTime()) / 3600000).toFixed(2) : null;
-    const tracks = sound?.tracksAnalyzed || sound?.trackCount || sound?.soundCharacteristicsSummary?.tracksAnalyzed || 0;
+  const soundTracks = sound?.tracksAnalyzed || sound?.trackCount || sound?.soundCharacteristicsSummary?.tracksAnalyzed || 0;
+  const tasteTracks = taste?.tracksAnalyzed || taste?.trackCount || (taste?.spotifyData?.topTracks?.items?.length || 0);
+  const tracks = soundTracks || tasteTracks || 0;
+  // builtAt preference: sound.profileBuiltAt, else taste.updated_at/generated_at
+  const builtAtRaw = sound?.profileBuiltAt || taste?.updated_at || taste?.generated_at || null;
+  const builtAt = builtAtRaw ? new Date(builtAtRaw) : null;
+  const ageHrs = builtAt ? ((now - builtAt.getTime()) / 3600000).toFixed(2) : null;
     const freshness = builtAt ? ((now - builtAt.getTime()) < 21600000 ? 'fresh' : 'stale') : 'absent';
-    const source = tracks > 0 ? 'real' : 'fallback';
+  const source = tracks > 0 ? 'real' : 'fallback';
 
     // Explicit markers for UI/automation
     const status = freshness === 'fresh' ? 'ready' : (freshness === 'stale' ? 'stale' : 'absent');
@@ -60,7 +64,7 @@ export default async function handler(req, res) {
       source, // real | fallback
       tracksAnalyzed: tracks,
       needsRebuild, // true if stale or absent
-      tasteProfilePresent: !!taste,
+  tasteProfilePresent: !!taste,
     };
 
     if (minimal) {
