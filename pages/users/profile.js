@@ -560,3 +560,6 @@ export default function ProfilePage() {
     </AppLayout>
   );
 }
+
+// Enforce authentication at SSR to avoid any client-side flash of stats
+export { getServerSideProps } from '../../utils/requireAuthGssp';

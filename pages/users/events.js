@@ -319,3 +319,6 @@ export default function Events() {
     </div>
   );
 }
+
+// Enforce authentication at SSR to avoid any client-side flash of content that implies personalization
+export { getServerSideProps } from '../../utils/requireAuthGssp';
