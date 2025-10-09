@@ -387,6 +387,13 @@ export default async function handler(req, res) {
                   demoMode: false,
                 };
 
+                // Provide topTracks (and minimal recentTracks if available via Essentia input)
+                try {
+                  if (Array.isArray(topTracksData?.items) && topTracksData.items.length) {
+                    formattedProfile.topTracks = topTracksData.items.slice(0,50).map(t=>({ id: t.id, name: t.name, artist: t.artists?.[0]?.name }));
+                  }
+                } catch {}
+
                 const manualDoc = await manualDocPromise;
                 if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
                 // Flatten nested soundCharacteristics objects BEFORE send
