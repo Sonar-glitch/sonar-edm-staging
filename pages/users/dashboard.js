@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08k';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-09a';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -547,6 +547,11 @@ function TasteCombinedPanel(){
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): (Array.isArray(data?.topTracks)? data.topTracks.slice(0,5): []);
   const soundKeys = ['energy','danceability','valence','acousticness'];
+  const hasAnySound = useMemo(()=>{
+    if(data?.sound){ return soundKeys.some(k=> (data.sound[k]?.final||0) > 0); }
+    if(tp?.soundCharacteristics){ return soundKeys.some(k=>{ const v=tp.soundCharacteristics[k]; return typeof v==='number'? v>0 : (v?.value||0)>0; }); }
+    return false;
+  },[data,tp]);
   const pct = v=> Math.round((v||0)*100);
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
@@ -597,12 +602,13 @@ function TasteCombinedPanel(){
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Sound Characteristics</h3>
-        <table className="w-full text-left border-separate border-spacing-y-1">
+        {!hasAnySound && <div className="opacity-50">No sound profile yet. Connect Spotify and analyze tracks to populate.</div>}
+        {hasAnySound && <table className="w-full text-left border-separate border-spacing-y-1">
           <thead className="text-[10px] uppercase opacity-60"><tr><th>Metric</th><th>Value %</th></tr></thead>
           <tbody>
             {soundKeys.map(k=>{ const val = data.sound?.[k]?.final!=null? pct(data.sound[k].final): (tp?.soundCharacteristics?.[k]!=null? (typeof tp.soundCharacteristics[k]==='number'? Math.round((tp.soundCharacteristics[k]>1? tp.soundCharacteristics[k]/100: tp.soundCharacteristics[k])*100): tp.soundCharacteristics[k].value): 0); return <tr key={k}><td className="pr-2 capitalize font-medium">{k}</td><td className="pr-2 font-semibold tabular-nums">{val}%</td></tr>; })}
           </tbody>
-        </table>
+        </table>}
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Top 5 Tracks</h3>
