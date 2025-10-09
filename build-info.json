@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-09T15:19:46",
-  "unixEpoch": 1760037587,
+  "timestamp": "2025-10-09T15:38:46",
+  "unixEpoch": 1760038726,
   "branch": "deploy/staging",
-  "commit": "848f04ed",
-  "commitMessage": "fix: dedupe v2 breakdown entries in enhanced API",
+  "commit": "105d7ff8",
+  "commitMessage": "feat: support PATCH on manual-adjustments API; v2 breakdown dedupe verified",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
