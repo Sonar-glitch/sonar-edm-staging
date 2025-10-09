@@ -2,45 +2,80 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
 import { connectToDatabase } from '../../../lib/mongodb';
 
-export default async function handler(req,res){
-  try{
-    const session = await getServerSession(req,res,authOptions);
-    if(!session?.user?.email){
+export default async function handler(req, res) {
+  try {
+    // Allow only GET/HEAD to keep semantics simple
+    if (req.method && !['GET', 'HEAD'].includes(req.method.toUpperCase())) {
+      res.setHeader('Allow', 'GET, HEAD');
+      return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+    }
+
+    const session = await getServerSession(req, res, authOptions);
+    if (!session?.user?.email) {
       // If direct browser navigation (html request) send redirect to login; else JSON 401
-      const accept = req.headers['accept']||'';
-      if(/text\/html/.test(accept)){
-        res.writeHead(302, { Location: '/login?next='+ encodeURIComponent('/users/profile') });
+      const accept = req.headers['accept'] || '';
+      if (/text\/html/.test(accept)) {
+        res.writeHead(302, { Location: '/login?next=' + encodeURIComponent('/users/profile') });
         return res.end();
       }
-      return res.status(401).json({ ok:false, auth:false, error:'Unauthorized' });
+      return res.status(401).json({ ok: false, auth: false, error: 'Unauthorized' });
     }
+
     const userId = session.user.id || session.user.email;
-    const email = (session.user.email||'').toLowerCase();
+    const email = (session.user.email || '').toLowerCase();
     const { db } = await connectToDatabase();
-    const sound = await db.collection('user_sound_profiles').findOne({ $or:[ { userId }, { userId: email }, { email } ] }, { projection:{ trackCount:1, tracksAnalyzed:1, profileBuiltAt:1, soundCharacteristicsSummary:1, genrePreferences:1, topGenres:1 } });
-    const taste = await db.collection('user_taste_profiles').findOne({ userEmail: email }, { projection:{ _id:1 } });
+
+    const sound = await db.collection('user_sound_profiles').findOne(
+      { $or: [{ userId }, { userId: email }, { email }] },
+      { projection: { trackCount: 1, tracksAnalyzed: 1, profileBuiltAt: 1, soundCharacteristicsSummary: 1, genrePreferences: 1, topGenres: 1 } }
+    );
+    const taste = await db.collection('user_taste_profiles').findOne(
+      { userEmail: email },
+      { projection: { _id: 1 } }
+    );
+
     const now = Date.now();
     const builtAt = sound?.profileBuiltAt ? new Date(sound.profileBuiltAt) : null;
-    const ageHrs = builtAt ? ((now - builtAt.getTime())/3600000).toFixed(2) : null;
+    const ageHrs = builtAt ? ((now - builtAt.getTime()) / 3600000).toFixed(2) : null;
     const tracks = sound?.tracksAnalyzed || sound?.trackCount || sound?.soundCharacteristicsSummary?.tracksAnalyzed || 0;
     const freshness = builtAt ? ((now - builtAt.getTime()) < 21600000 ? 'fresh' : 'stale') : 'absent';
-    const source = tracks>0? 'real':'fallback';
-    return res.status(200).json({
-      ok:true,
-      auth:true,
-      userId,
+    const source = tracks > 0 ? 'real' : 'fallback';
+
+    // Explicit markers for UI/automation
+    const status = freshness === 'fresh' ? 'ready' : (freshness === 'stale' ? 'stale' : 'absent');
+    const needsRebuild = status !== 'ready';
+    const builtAtISO = builtAt ? builtAt.toISOString() : null;
+
+    const minimal = (req.query?.minimal === '1' || req.query?.minimal === 'true');
+
+    const base = {
+      ok: true,
+      auth: true,
+      schemaVersion: 2,
+      mode: minimal ? 'minimal' : 'full',
+      status, // ready | stale | absent
+      demoMode: source === 'fallback',
+      source, // real | fallback
       tracksAnalyzed: tracks,
+      needsRebuild, // true if stale or absent
+      tasteProfilePresent: !!taste,
+    };
+
+    if (minimal) {
+      return res.status(200).json(base);
+    }
+
+    return res.status(200).json({
+      ...base,
+      userId,
       profileAgeHours: ageHrs,
-      freshness,
+      builtAt: builtAtISO,
       hasGenres: !!(sound?.genrePreferences?.length || sound?.topGenres?.length),
       soundCharacteristicsSummary: sound?.soundCharacteristicsSummary || null,
-      tasteProfilePresent: !!taste,
-      source,
-      demoMode: source==='fallback',
-      advice: tracks===0 ? 'Call /api/user/taste-profile?force=1 after confirming Spotify connection.' : null
+      advice: tracks === 0 ? 'Call /api/user/taste-profile?force=1 after confirming Spotify connection.' : null
     });
-  }catch(e){
+  } catch (e) {
     console.error('audio-status error', e);
-    return res.status(500).json({ error:'Internal error', message:e.message });
+    return res.status(500).json({ ok: false, error: 'Internal error', message: e.message });
   }
 }
