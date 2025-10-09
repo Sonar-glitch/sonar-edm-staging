@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08k';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-09a';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -344,6 +344,27 @@ export const DashboardPageStyles = () => (
     input.match-range:active::-webkit-slider-thumb { transform:scale(1.1); border-color:#FF00CC; }
     input.match-range::-moz-range-thumb { width:16px; height:16px; border-radius:50%; background:#fff; border:2px solid #8B5CF6; box-shadow:0 0 0 2px rgba(0,0,0,0.25); transition:all .2s; }
     input.match-range:active::-moz-range-thumb { transform:scale(1.1); border-color:#FF00CC; }
+
+    /* Design tokens (fallbacks) */
+    :root {
+      --tiko-accent: var(--semantic-interactive, #00CFFF);
+      --tiko-magenta: #FF00CC;
+      --tiko-indigo: #8B5CF6;
+      --tiko-positive: #10B981;
+      --tiko-danger: #EF4444;
+      --tiko-pill-bg: rgba(255,255,255,0.06);
+      --tiko-pill-border: rgba(255,255,255,0.12);
+      --tiko-pill-text: rgba(255,255,255,0.92);
+      --tiko-pill-active-bg: rgba(16,185,129,0.25);
+      --tiko-pill-active-border: rgba(16,185,129,0.40);
+      --tiko-pill-active-text: #D1FAE5;
+    }
+
+    .tiko-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:9999px; border:1px solid var(--tiko-pill-border); background:var(--tiko-pill-bg); color:var(--tiko-pill-text); font-size:12px; font-weight:600; letter-spacing:0.01em; }
+    .tiko-pill--active { background:var(--tiko-pill-active-bg); border-color:var(--tiko-pill-active-border); color:var(--tiko-pill-active-text); }
+    .tiko-pill .pct { opacity:0.65; font-variant-numeric:tabular-nums; }
+    .tiko-section-title { font-size:13px; font-weight:700; letter-spacing:0.01em; color:var(--tiko-positive); }
+    .tiko-section-title.danger { color:var(--tiko-danger); }
   `}</style>
 );
 
@@ -544,23 +565,36 @@ function ManualAdjustmentsPanel(){
     {!loading && !error && <>
       {/* Boosted Genres */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between"><h4 className="font-semibold text-sm" style={{color:'#00FFA8'}}>Boosted Genres</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> setData(d=> ({...d, boosted_genres:{}}))}>clear</button></div>
+        <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> setData(d=> ({...d, boosted_genres:{}}))}>clear</button></div>
         {Object.keys(data?.boosted_genres||{}).length===0 && <div className="text-[10px] opacity-50">None</div>}
-        {/* Selected boosts editor (bar + slider) */}
-        <div className="space-y-1">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const basePct=Math.round((tg.base||0)*100); const wkPct=Math.round((tg.weekly||0)*100); const manPct=Math.round((v||0)*100); const finPct=Math.max(0, Math.min(100, basePct+wkPct+manPct)); return <div key={k} className="space-y-1">
-          <div className="flex justify-between text-xs"><span className="capitalize">{k}</span><div className="flex items-center gap-2"><span className="text-[10px] px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-200">Δ {wkPct>=0? '+'+wkPct:wkPct}%</span><span className="tabular-nums text-pink-300">{finPct}%</span></div></div>
-          <div className="relative h-5"><div className="absolute inset-0 bg-white/5 rounded"/><div className="absolute inset-y-0 bg-white/15 rounded" style={{width: basePct+'%'}}/><div className="absolute inset-y-0 bg-fuchsia-500/30 rounded" style={{left: basePct+'%', width: Math.max(0,manPct)+'%'}}/></div>
-          <div className="flex items-center gap-2 text-[10px]"><input type="range" min={0} max={1} step={0.02} value={v} onChange={e=> updateBucket('boosted_genres',k,Number(e.target.value))} className="flex-1"/><button onClick={()=> updateBucket('boosted_genres',k,null)} className="px-2 py-0.5 bg-white/10 rounded">Remove</button></div>
+        {/* Selected boosts editor uses same visual rhythm as GenreWeightBar */}
+        <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const weekly=tg.weekly||0; const manual=v||0; const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const handlePos=(base+manual)*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } return <div key={k} className="space-y-1">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center gap-2 text-sm font-semibold capitalize">{k}{wkPct!==0 && <span className={wkPct>0? 'text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300':'text-[10px] px-1 rounded bg-red-500/20 text-red-300'}>wk {wkPct>=0? '+'+wkPct: wkPct}%</span>}</div>
+            <div className="text-pink-300 font-bold text-sm tabular-nums">{finPct}%</div>
+          </div>
+          <div className="relative h-7 mt-0.5">
+            <div className="absolute inset-0 rounded-sm border border-white/15 bg-white/5" />
+            <div className="absolute top-0 bottom-0 bg-white/12" style={{width: basePos+'%'}} />
+            {overlayLeft!=null && <div className={manualPositive? 'absolute top-0 bottom-0 bg-green-400/35':'absolute top-0 bottom-0 bg-red-500/35'} style={{left: overlayLeft+'%', width: overlayWidth+'%'}} />}
+            <div className="absolute top-0 bottom-0 w-[2px] bg-white" style={{left: basePos+'%'}} />
+            <div className="absolute top-0 bottom-0 w-[2px] bg-pink-400" style={{left: finalPos+'%'}} />
+            <div className="absolute -top-3 text-[9px] font-semibold tracking-wide" style={{left:`calc(${basePos}% - 8px)`}}>Base</div>
+            <div className="absolute -top-3 text-[9px] font-semibold tracking-wide text-pink-300" style={{left:`calc(${finalPos}% - 10px)`}}>Final</div>
+            <input aria-label={`Adjust boost for ${k}`} type="range" min={-base} max={1-(base+weekly)} step={0.01} value={manual} onChange={e=> updateBucket('boosted_genres',k,Number(e.target.value))} className="absolute w-full h-7 opacity-0 cursor-ew-resize" />
+            <div className="absolute -top-1 w-3 h-3 rounded-full border border-white/70 bg-pink-400 shadow" style={{left:`calc(${handlePos}% - 6px)`}} />
+          </div>
+          <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manPct>=0? '+'+manPct: manPct)}%</span><span>Δ {(finPct-basePct)>=0? '+'+(finPct-basePct): (finPct-basePct)}%</span></div>
         </div>; })}</div>
         {/* Add Suggested Boosts */}
-        {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300">{s.name} <span className="opacity-60">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
+        {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="tiko-pill">{s.name} <span className="pct">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
       </div>
 
       {/* Excluded Genres */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between"><h4 className="font-semibold text-sm text-red-300">Excluded Genres <span className="text-[10px] opacity-60">(tap to exclude from taste profile)</span></h4><div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div></div>
-        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const sel=!excludedSet.has(g.name); const cls = sel? 'bg-emerald-600/25 text-emerald-200 border-emerald-400/30':'bg-white/10 text-white/70 border-white/10'; return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={`px-2 py-1 rounded border ${cls}`} title={`${Math.round((g.final||0)*100)}%`}>
-          <span className="capitalize">{g.name}</span> <span className="opacity-60">{Math.round((g.final||0)*100)}%</span>
+        <div className="flex items-center justify-between"><h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(tap to exclude from taste profile)</span></h4><div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div></div>
+        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const sel=!excludedSet.has(g.name); const cls = sel? 'tiko-pill tiko-pill--active': 'tiko-pill'; return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`${Math.round((g.final||0)*100)}%`}>
+          <span className="capitalize">{g.name}</span> <span className="pct">{Math.round((g.final||0)*100)}%</span>
         </button>; })}</div>
       </div>
 
