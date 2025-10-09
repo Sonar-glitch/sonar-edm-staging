@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import { useRouter } from 'next/router';
 import Head from 'next/head';
 import CompactMusicTaste from '@/components/CompactMusicTaste';
 import Navigation from '@/components/Navigation';
 
 export default function MusicTastePage() {
   const { data: session, status } = useSession();
+  const router = useRouter();
   const [profile, setProfile] = useState(null);
   const [dataSource, setDataSource] = useState({});
   const [loading, setLoading] = useState(true);
@@ -14,8 +16,20 @@ export default function MusicTastePage() {
   const [vibePrefs, setVibePrefs] = useState({ venue: [], eventType: [], ticketPrice: [], distance: [] });
   const [saving, setSaving] = useState(false);
 
+  // Hard-auth gate: if not authenticated, redirect and render no stats
+  useEffect(() => {
+    if (status === 'unauthenticated') {
+      try {
+        const cb = encodeURIComponent('/users/music-taste');
+        router.replace(`/auth/signin?callbackUrl=${cb}`);
+      } catch {}
+    }
+  }, [status, router]);
+
   useEffect(() => {
     const load = async () => {
+      // Do not fetch or render profile-dependent data when not authenticated
+      if (status !== 'authenticated') { setLoading(false); setProfile(null); return; }
       try {
         setLoading(true);
         setError(null);
@@ -119,6 +133,22 @@ export default function MusicTastePage() {
       setSaving(false);
     }
   };
+
+  // While session is restoring or redirecting, avoid showing any stats UI
+  if (status !== 'authenticated') {
+    return (
+      <div className="min-h-screen" style={{ background:'var(--tiko-page-bg)', color:'var(--tiko-text-primary)', fontFamily:'var(--tiko-font-family)' }}>
+        <Head>
+          <title>TIKO • Music Taste</title>
+        </Head>
+        <Navigation />
+        <main className="max-w-4xl mx-auto px-4 py-6">
+          <h1 className="text-xl font-semibold mb-4" style={{ background:'linear-gradient(135deg,var(--tiko-gradient-start),var(--tiko-gradient-end))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Your Music Taste</h1>
+          <div className="text-white/70">Redirecting to sign in…</div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen" style={{ background:'var(--tiko-page-bg)', color:'var(--tiko-text-primary)', fontFamily:'var(--tiko-font-family)' }}>

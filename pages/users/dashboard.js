@@ -572,7 +572,7 @@ function ManualAdjustmentsPanel(){
   const save= async()=>{ try{ setSaving(true); const body={}; if(data?.boosted_genres) body.boosted_genres=data.boosted_genres; // artists buckets removed per new design
     // Convert excluded_genres object->array for API (server also accepts objects, but keep lean)
     if(data?.excluded_genres){ body.excluded_genres = Object.keys(data.excluded_genres); }
-    const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); setData(j.manual_adjustments||{}); setPreview(j.effectPreview||null); setDirty(false);} else setError('Save failed'); } finally { setSaving(false);} };
+    const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1])); setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj }); setPreview(j.effectPreview||null); setDirty(false);} else setError('Save failed'); } finally { setSaving(false);} };
 
   const excludedSet = new Set(Object.keys(data?.excluded_genres||{}));
   const toggleExclude = (name)=> updateBucket('excluded_genres', name, !excludedSet.has(name));

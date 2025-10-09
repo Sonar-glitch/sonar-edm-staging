@@ -28,7 +28,12 @@ export default function ProfilePage() {
   // Redirect if not authenticated
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/auth/signin');
+      try {
+        const cb = encodeURIComponent('/users/profile');
+        router.replace(`/auth/signin?callbackUrl=${cb}`);
+      } catch {
+        router.push('/auth/signin');
+      }
     }
   }, [status, router]);
 
@@ -150,26 +155,42 @@ export default function ProfilePage() {
     );
   }
 
-  // Use fallback data if error or no profile
+  // Hard gate: if unauthenticated, don't render any profile/taste stats UI
+  if (status !== 'authenticated') {
+    return (
+      <AppLayout>
+        <Head>
+          <title>Your Profile | TIKO</title>
+          <meta name="description" content="Your TIKO profile and music taste" />
+        </Head>
+        <div className={styles.container}>
+          <div className={styles.content}>
+            <div className={styles.header}>
+              <div className={styles.headingGroup}>
+                <h1 className={styles.title}>Your Profile</h1>
+                <p className={styles.subtitle}>Redirecting to sign in…</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
+
+  // Use only authenticated session data; avoid demo defaults
   const userData = profile?.user || {
-    name: session?.user?.name || 'User',
-    email: session?.user?.email || 'user@example.com',
+    name: session?.user?.name || '',
+    email: session?.user?.email || '',
     image: session?.user?.image,
     firstJoined: new Date().toISOString(),
     location: 'Not set'
   };
 
   const tasteData = profile?.taste || {
-    genreProfile: {
-      'Melodic House': 75,
-      'Techno': 65,
-      'Progressive House': 60,
-      'Deep House': 55,
-      'Trance': 45
-    },
+    genreProfile: {},
     topArtists: [],
     topTracks: [],
-    mood: 'Chillwave Flow'
+    mood: ''
   };
 
   const statsData = profile?.stats || {
