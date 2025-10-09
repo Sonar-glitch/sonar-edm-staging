@@ -47,7 +47,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ manualGenreOverrides, blocked_artists, excluded_genres, updatedAt: doc?.updatedAt });
     }
 
-    if (req.method === 'POST') {
+    if (req.method === 'POST' || req.method === 'PATCH') {
       const body = (req.body && typeof req.body === 'object') ? req.body : {};
       const manualGenreOverrides = normalizeOverrides(body.manualGenreOverrides || {});
       const blocked_artists = toLowerArray(body.blocked_artists || []);
@@ -76,7 +76,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, manualGenreOverrides, blocked_artists, excluded_genres, updatedAt: now.toISOString() });
     }
 
-    return res.status(405).json({ error: 'Method not allowed' });
+  return res.status(405).json({ error: 'Method not allowed' });
   } catch (e) {
     console.error('manual-adjustments error:', e);
     return res.status(500).json({ error: 'manual adjustments failed', message: e.message });
