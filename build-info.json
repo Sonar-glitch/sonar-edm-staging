@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-09T15:09:50",
-  "unixEpoch": 1760036991,
+  "timestamp": "2025-10-09T15:13:30",
+  "unixEpoch": 1760037211,
   "branch": "deploy/staging",
-  "commit": "714c6101",
-  "commitMessage": "fix: repair manual-adjustments API impl",
+  "commit": "a17ce044",
+  "commitMessage": "fix: initialize userPreferences before use in enhanced API",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
