@@ -777,7 +777,16 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
     }
   } catch {}
 
-  const score = Math.max(10, Math.min(96, scaled + overrideBoost));
+  // Exclusion penalty: if any event genre is in excluded set, apply a modest negative
+  let exclusionPenalty = 0;
+  try {
+    if (eventGenres.length && excluded.size) {
+      const hit = eventGenres.some(g => excluded.has(String(g).toLowerCase()));
+      if (hit) exclusionPenalty = -8; // small but noticeable
+    }
+  } catch {}
+
+  const score = Math.max(10, Math.min(96, scaled + overrideBoost + exclusionPenalty));
 
   const breakdown = [
     ['v2-artist', Math.round(artistPts)],
@@ -785,7 +794,8 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
     ['v2-sound', Math.round(soundPts)],
     ['v2-synergy-mult', +(synergyMult.toFixed(2))],
     ['v2-lineup', lineupBoost],
-    ['v2-genre-override', overrideBoost]
+    ['v2-genre-override', overrideBoost],
+    ['v2-excluded-penalty', exclusionPenalty]
   ];
 
   return {
