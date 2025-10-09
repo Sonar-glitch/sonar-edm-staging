@@ -678,6 +678,7 @@ function cosineSimilarity(vecA, vecB, keys) {
 }
 
 function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
+  // Weight budget for dimensions; denominator excludes missing dims
   const WEIGHTS = { artist: 45, genre: 30, sound: 25 };
   const TIERS = { low: 0.33, high: 0.66 };
 
@@ -685,6 +686,7 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
   const eventGenres = deriveNormalizedGenres(event);
   const eventSound = deriveSoundProfile(event);
 
+  // Inputs from user profile/preferences
   const userTopArtists = normalizeList((userProfile?.topArtists || []).map((a) => a?.name || a));
   const userPrefArtists = normalizeList((userPrefs?.topArtists || []).map((a) => a?.name || a));
   const userArtists = Array.from(new Set([...userTopArtists, ...userPrefArtists]));
@@ -693,10 +695,12 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
   const userGenres = Array.from(new Set([...userTopGenres, ...userPrefGenres]));
   const userSound = userProfile?.audioProfile || userPrefs?.audioFeatures || null;
 
+  // Artist similarity: direct Jaccard, optional similar-artist factor (future graph)
   let artistSim = 0;
   if (eventArtists.length && userArtists.length) {
     const direct = jaccardSimilarity(eventArtists, userArtists);
-    const similarFactor = 0; // reserved for future similar-artist graph (capped at 0.6)
+    const similarFactor = 0; // placeholder, cap at 0.6 when enabled
+    // Direct takes precedence; similar contributes up to 0.6
     artistSim = Math.max(direct, Math.min(0.6, similarFactor));
   }
   const genreSim = (eventGenres.length && userGenres.length) ? jaccardSimilarity(eventGenres, userGenres) : 0;
@@ -711,46 +715,46 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
   const included = dims.filter((d) => d.sim >= TIERS.low);
   const denom = included.reduce((s, d) => s + d.weight, 0) || 1;
 
-  function tierBoost(sim, weight) {
+  // Tiered contribution per included dimension
+  function tierContribution(sim, weight) {
     if (sim < TIERS.low) return 0;
     const high = sim >= TIERS.high;
     return (high ? 1.0 : 0.6) * weight;
   }
 
-  const artistPts = tierBoost(artistSim, WEIGHTS.artist);
-  const genrePts = tierBoost(genreSim, WEIGHTS.genre);
-  const soundPts = tierBoost(soundSim, WEIGHTS.sound);
+  const artistPts = tierContribution(artistSim, WEIGHTS.artist);
+  const genrePts = tierContribution(genreSim, WEIGHTS.genre);
+  const soundPts = tierContribution(soundSim, WEIGHTS.sound);
 
+  // Synergy multiplier: 2 high dims => 1.1x, 3 high dims => 1.25x
   const highCount = [artistSim, genreSim, soundSim].filter((s) => s >= TIERS.high).length;
-  let synergy = 0;
-  if (highCount >= 2) synergy += 5;
-  if (highCount === 3) synergy += 5; // max +10
+  let synergyMult = 1.0;
+  if (highCount >= 2) synergyMult = 1.1;
+  if (highCount === 3) synergyMult = 1.25;
 
+  // Lineup scaling: modest additive boost for deeper lineups
   const lineupCount = Array.isArray(event?.artists) ? event.artists.length : extractArtistNames(event).length;
   let lineupBoost = 0;
   if (lineupCount >= 3) lineupBoost = 2;
   if (lineupCount >= 5) lineupBoost = 4;
 
   const raw = artistPts + genrePts + soundPts;
-  const scaled = Math.round(((raw + synergy + lineupBoost) / denom) * 100);
+  const scaled = Math.round(((raw * synergyMult) / denom) * 100) + lineupBoost;
 
-  // Manual genre overrides boost: if user set explicit up/down for a genre, apply a small nudge
+  // Manual genre overrides: UI slider values map to small +/- nudge
   let overrideBoost = 0;
   try {
     const ov = userPrefs && userPrefs.manualGenreOverrides ? userPrefs.manualGenreOverrides : null;
     if (ov && eventGenres.length) {
       const toKey = (g) => String(g || '').trim().toLowerCase();
-      // Map event genres to override deltas in [-1, +1] where 0.5 (50) is neutral
       const deltas = eventGenres
         .map((g) => {
           const v = Number(ov[toKey(g)]);
           if (!Number.isFinite(v)) return 0;
-          // Interpret 0..100 UI value: 50 neutral, >50 positive, <50 negative
           return Math.max(-1, Math.min(1, (v - 50) / 50));
         })
         .filter((d) => d !== 0);
       if (deltas.length) {
-        // Use the strongest intent among matched genres; scale to max +/-5 pts
         const strongest = deltas.reduce((m, d) => (Math.abs(d) > Math.abs(m) ? d : m), 0);
         overrideBoost = Math.round(strongest * 5);
       }
@@ -763,7 +767,7 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
     ['v2-artist', Math.round(artistPts)],
     ['v2-genre', Math.round(genrePts)],
     ['v2-sound', Math.round(soundPts)],
-    ['v2-synergy', synergy],
+    ['v2-synergy-mult', +(synergyMult.toFixed(2))],
     ['v2-lineup', lineupBoost],
     ['v2-genre-override', overrideBoost]
   ];
@@ -774,7 +778,124 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
     artistSim, genreSim, soundSim,
     includedDims: included.map((d) => d.key),
     breakdown,
-    weightsUsed: { ...WEIGHTS }
+    weightsUsed: { ...WEIGHTS },
+    tiers: { ...TIERS }
+  };
+}
+
+// Detailed v2 scorer with guard caps and without timing/venue numeric influence
+export function computeScoreV2Detailed(event, userProfile = {}, userPrefs = {}) {
+  // Build classification signals (without adding to score)
+  const name = (event?.name || '').toLowerCase();
+  const desc = (event?.description || '').toLowerCase();
+  const full = `${name} ${desc}`;
+  const provider = (event?.source || event?.provider || '').toLowerCase();
+  const venueName = (typeof event?.venue === 'object' ? (event.venue?.name || '') : (event?.venue || '')).toLowerCase();
+  const genres = deriveNormalizedGenres(event);
+  const artists = extractArtistNames(event);
+  const trackEvidence = extractTrackEvidence(event);
+
+  const musicHints = ['dj','music','concert','festival','electronic','house','techno','edm','dance','club','live','artist'];
+  const nonMusicHints = ['museum','exhibition','tour','historic','theatre tour','castle'];
+  const hasMusicHint = musicHints.some(k => full.includes(k) || venueName.includes(k));
+  const hasNonMusic = nonMusicHints.some(k => full.includes(k));
+  const knownMusicProvider = ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
+
+  const edmKeywords = ['house','techno','trance','dubstep','drum & bass','dnb','bass','rave','electro','progressive','progressive house','hardstyle','psytrance','tech house','deep house'];
+  const edmGeneric = ['edm','electronic','dance'];
+  const nonEdmKeywords = ['rock','indie','pop','r&b','hip hop','hip-hop','country','jazz','classical','folk','blues','metal','reggae','world','bollywood','indian','pakistani','desi','sufi','qawwali','bhangra','punjabi','hindi','urdu','latin','alternative','singer-songwriter','punk','emo','grunge','soul','funk','gospel'];
+  const gl = (genres || []).map(g => String(g).toLowerCase());
+  const hasEDMGenreSpecific = gl.some(g => edmKeywords.some(k => g.includes(k)));
+  const hasEDMGenreGeneric = gl.some(g => edmGeneric.some(k => g.includes(k)));
+  const hasEDMGenre = hasEDMGenreSpecific || (hasEDMGenreGeneric && !gl.some(g => nonEdmKeywords.some(k => g.includes(k))));
+  const hasNonEDMGenre = gl.some(g => nonEdmKeywords.some(k => g.includes(k)));
+  let textEDMMatch = edmKeywords.some(k => full.includes(k)) || ['edmtrain','residentadvisor','ra.co'].some(p => provider.includes(p));
+  if (!textEDMMatch) {
+    const dominant = Array.isArray(event?.musicApiData?.dominantGenres) ? event.musicApiData.dominantGenres : [];
+    if (dominant.some(g => edmKeywords.some(k => String(g).toLowerCase().includes(k)) || edmGeneric.some(k => String(g).toLowerCase().includes(k)))) {
+      textEDMMatch = true;
+    }
+  }
+
+  // Compute v2 similarity score
+  const sim = computeSimilarityScoreV2(event, userProfile, userPrefs);
+  let score = sim.score;
+  const breakdown = [...sim.breakdown];
+
+  // Recency genre boost (small) from userPrefs.recentGenreUps
+  try {
+    const recentGenreUps = Array.isArray(userPrefs?.recentGenreUps) ? userPrefs.recentGenreUps.map(g => String(g).toLowerCase()) : [];
+    if (recentGenreUps.length && genres.length) {
+      const matchCount = genres.map(g => String(g).toLowerCase()).filter(g => recentGenreUps.includes(g)).length;
+      if (matchCount > 0) {
+        const v = Math.min(6, matchCount * 3);
+        score += v; breakdown.push(['v2-recency', v]);
+      }
+    }
+  } catch {}
+
+  // Saved event boost (reduced)
+  try {
+    const eventIdStr = String(event?._id || '');
+    const savedIds = Array.isArray(userPrefs?.savedEventIds) ? userPrefs.savedEventIds.map(String) : [];
+    if (eventIdStr && savedIds.includes(eventIdStr)) { score += 10; breakdown.push(['v2-saved-event', 10]); }
+  } catch {}
+
+  // Guard caps (no timing/venue numeric influence)
+  const preferredGenres = Array.isArray(userPrefs?.preferredGenres) ? userPrefs.preferredGenres.map(g => String(g).toLowerCase()) : [];
+  const userAllowsNonEdm = preferredGenres.some(g => nonEdmKeywords.some(k => g.includes(k)));
+  const isMixedGenre = hasEDMGenre && hasNonEDMGenre;
+  let hardCap = 96;
+  if (!userAllowsNonEdm) {
+    if (hasNonEDMGenre && !hasEDMGenre) {
+      hardCap = Math.min(hardCap, 52); breakdown.push(['cap-non-edm', 52]);
+    } else if (!hasEDMGenre && !textEDMMatch && !knownMusicProvider) {
+      const edmSignalTracks = trackEvidence.totalTracks >= 6 || trackEvidence.musicBoost >= 6;
+      if (!edmSignalTracks) { hardCap = Math.min(hardCap, 46); breakdown.push(['cap-no-edm-signal', 46]); }
+      else { hardCap = Math.min(hardCap, 58); breakdown.push(['cap-unknown-genre', 58]); }
+    }
+    if (isMixedGenre) { hardCap = Math.min(hardCap, 85); breakdown.push(['cap-mixed-genre', 85]); }
+  } else {
+    if (hasNonEDMGenre && !hasEDMGenre && score > 70) { hardCap = Math.min(hardCap, 70); breakdown.push(['soft-cap-non-edm', 70]); }
+  }
+
+  // Non-music safety
+  if (!hasEDMGenre && !textEDMMatch && !hasMusicHint && !knownMusicProvider && score > 60) {
+    hardCap = Math.min(hardCap, 57); breakdown.push(['safety-cap-non-edm', 57]);
+  }
+
+  const clamped = Math.max(10, Math.min(hardCap, Math.round(score)));
+
+  // Classification info
+  const vType = classifyVenueType(event);
+  const classificationReasons = [];
+  if (hasEDMGenre) classificationReasons.push('edm-genre');
+  if (textEDMMatch) classificationReasons.push('text-edm');
+  if (hasMusicHint) classificationReasons.push('music-hint');
+  if (knownMusicProvider) classificationReasons.push('known-provider');
+  if (hasNonEDMGenre) classificationReasons.push('non-edm-genre');
+  if (hasNonMusic) classificationReasons.push('non-music-text');
+  if (trackEvidence.totalTracks > 0) classificationReasons.push('track-evidence');
+  if (trackEvidence.audioCoverage > 0.05) classificationReasons.push('audio-coverage');
+
+  return {
+    score: clamped,
+    rawScore: score,
+    breakdown,
+    hardCap,
+    classification: {
+      provider: (event?.source || event?.provider || null),
+      genres: Array.isArray(event?.genres) ? event.genres : [],
+      hasMusicHint,
+      hasNonMusic,
+      knownMusicProvider,
+      hasEDMGenre,
+      hasNonEDMGenre,
+      isEDM: hasEDMGenre || textEDMMatch || (trackEvidence.totalTracks >= 8),
+      reasons: classificationReasons,
+      venueType: vType?.type || 'unknown',
+      venueTypeConfidence: vType?.confidence || 0.0
+    }
   };
 }
 
@@ -990,7 +1111,9 @@ export default async function handler(req, res) {
       const derivedArtists = extractArtistNames(ev);
       const existingArtists = Array.isArray(ev?.artists) ? ev.artists : [];
       const artistsForReturn = existingArtists.length > 0 ? existingArtists : derivedArtists;
-      const details = computeFallbackScoreDetailed(ev, userPrefs);
+      const details = (scoring === 'v2')
+        ? computeScoreV2Detailed(ev, userPreferences || userPrefs || {}, userPreferences || userPrefs || {})
+        : computeFallbackScoreDetailed(ev, userPrefs);
       const mode = String(scoring || 'v1').toLowerCase();
       let applied = applyScoringMode(details, mode);
       let v2 = undefined;
@@ -1069,7 +1192,9 @@ export default async function handler(req, res) {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
           };
-          const details = computeFallbackScoreDetailed(marshEvent, userPrefs);
+          const details = (scoring === 'v2')
+            ? computeScoreV2Detailed(marshEvent, userPreferences || userPrefs || {}, userPreferences || userPrefs || {})
+            : computeFallbackScoreDetailed(marshEvent, userPrefs);
           withScores.push({
             ...marshEvent,
             personalizedScore: details.score,
@@ -1117,7 +1242,7 @@ export default async function handler(req, res) {
           ...e,
           matchScore: Number.isFinite(e.personalizedScore)
             ? e.personalizedScore
-            : (Number.isFinite(e.matchScore) ? e.matchScore : computeFallbackScore(e, userPrefs))
+            : (Number.isFinite(e.matchScore) ? e.matchScore : (scoring === 'v2' ? computeScoreV2Detailed(e, userPreferences || userPrefs || {}, userPreferences || userPrefs || {}).score : computeFallbackScore(e, userPrefs)))
         }))
         .sort((a, b) => (b.personalizedScore || 0) - (a.personalizedScore || 0));
 

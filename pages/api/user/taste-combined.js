@@ -73,22 +73,8 @@ export default async function handler(req,res){
     const sumFinal = genreRows.reduce((s,g)=> s + g.final, 0) || 1;
     genreRows.forEach(g=> { g.weight = +(g.final / sumFinal).toFixed(4); });
 
-    // Artists contributions (with Spotify fallback)
-    let baseArtistsRaw = Array.isArray(tasteDoc?.topArtists)? tasteDoc.topArtists: [];
-    if((!baseArtistsRaw || baseArtistsRaw.length===0) && Array.isArray(fullProfile?.spotifyData?.topArtists?.items)){
-      // Map Spotify top artists into a weighted list (simple linear decay)
-      const items = fullProfile.spotifyData.topArtists.items.slice(0,50);
-      baseArtistsRaw = items.map((a,idx)=> ({ name: a.name, weight: +(Math.max(0.15, 1 - (idx/(items.length||1)))) }));
-    }
-    // If still no artists, derive from Spotify top tracks by counting artist frequencies
-    if((!baseArtistsRaw || baseArtistsRaw.length===0) && Array.isArray(fullProfile?.spotifyData?.topTracks?.items)){
-      const items = fullProfile.spotifyData.topTracks.items.slice(0,50);
-      const counts = {};
-      items.forEach(t=>{ (t.artists||[]).forEach(a=>{ const name=(a.name||'').toLowerCase(); if(!name) return; counts[name]=(counts[name]||0)+1; }); });
-      const entries = Object.entries(counts).sort((a,b)=> b[1]-a[1]).slice(0,50);
-      const max = entries[0]?.[1] || 1;
-      baseArtistsRaw = entries.map(([name,count])=> ({ name, weight: +(count/max).toFixed(3) }));
-    }
+    // Artists contributions
+    const baseArtistsRaw = Array.isArray(tasteDoc?.topArtists)? tasteDoc.topArtists: [];
     const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
     const artistNames = new Set([
       ...Object.keys(baseArtistMap),
@@ -108,23 +94,6 @@ export default async function handler(req,res){
       const final = clamp01(preFinal);
       artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
     }
-    // If we still have no artists and we have Spotify access, fetch top artists on the fly.
-    if(artistRows.length===0 && session.accessToken){
-      try {
-        const r = await fetch('https://api.spotify.com/v1/me/top/artists?limit=50&time_range=medium_term', { headers:{ Authorization: `Bearer ${session.accessToken}` } });
-        if(r.ok){
-          const j = await r.json();
-          const items = Array.isArray(j.items)? j.items: [];
-          if(items.length){
-            items.forEach((a,idx)=>{
-              const name = (a.name||'').toLowerCase(); if(!name) return;
-              const base = Math.max(0.10, 1 - (idx/Math.max(1,items.length)));
-              artistRows.push({ name, base, manual:0, interest:0, interest_raw:0, final: clamp01(base), contributions:{ base } });
-            });
-          }
-        }
-      } catch(e){ /* ignore spotify errors */ }
-    }
     const sumArtist = artistRows.reduce((s,a)=> s + a.final, 0) || 1; artistRows.forEach(a=> a.weight = +(a.final / sumArtist).toFixed(4));
 
     // Sound characteristics (baseline only for now; manual & interest placeholders)
@@ -142,15 +111,8 @@ export default async function handler(req,res){
     else if(fullProfile?.spotifyData?.topTracks?.items?.length){
       topTracks = fullProfile.spotifyData.topTracks.items.slice(0,50).map(t=>({ id: t.id, name: t.name, artist: t.artists?.[0]?.name }));
     }
-    // If still empty and we have Spotify access, fetch user's top tracks
-    if(topTracks.length===0 && session.accessToken){
-      try {
-        const rt = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', { headers:{ Authorization: `Bearer ${session.accessToken}` } });
-        if(rt.ok){ const jt = await rt.json(); const items = Array.isArray(jt.items)? jt.items: []; topTracks = items.slice(0,50).map(t=> ({ id:t.id, name:t.name, artist:t.artists?.[0]?.name })); }
-      } catch(e){ /* ignore spotify errors */ }
-    }
 
-    let tracksAnalyzed = (
+    const tracksAnalyzed = (
       tasteDoc?.soundCharacteristicsSummary?.tracksAnalyzed ||
       tasteDoc?.soundCharacteristics?.tracksAnalyzed ||
       tasteDoc?.tracksAnalyzed ||
@@ -159,7 +121,6 @@ export default async function handler(req,res){
       fullProfile?.trackCount ||
       (Array.isArray(topTracks)? topTracks.length:0)
     ) || 0;
-    if(!tracksAnalyzed && topTracks.length) tracksAnalyzed = topTracks.length;
 
     return res.status(200).json({
       genres: genreRows.sort((a,b)=> b.final - a.final),

@@ -24,7 +24,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-09b';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-08k';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -361,7 +361,6 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <div className="text-xs opacity-80">{session?.user?.email||'—'}</div>
         </div>
         <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=> !s)}>{showDeep? 'Hide':'Taste'}</Button>
-        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.location.href='/users/settings'}>Settings</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
@@ -447,13 +446,14 @@ function CompactGenreWeights({ title, includeManualPanel }){
     {loading && <Card><CardContent className="animate-pulse space-y-3 text-xs"><div className="h-4 bg-white/10 rounded w-40" /><div className="h-3 bg-white/10 rounded w-full" /></CardContent></Card>}
     {error && <Card><CardContent className="text-red-400 text-sm">Failed to load taste: {error}</CardContent></Card>}
     {!loading && !error && enrichedFull.length>0 && <Card><CardContent className="space-y-5">
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="text-[10px] font-mono bg-black/30 rounded px-2 py-1 inline-flex gap-2 items-center" title="Final coverage of displayed genres">{showAll? 'All' : 'Top5'} Coverage ~ {coverage}% {dirty && <span className="text-yellow-300">(saving…{saving?'*':''})</span>}</div>
         {enrichedFull.length>5 && <button onClick={()=> setShowAll(s=> !s)} className="text-[10px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 border border-white/10 transition">{showAll? 'Collapse to Top 5' : 'Expand All ('+enrichedFull.length+')'}</button>}
       </div>
       <div className="space-y-5">
         {enriched.map(g=> <GenreWeightBar key={g.name} g={g} taste={taste} interactive onChange={updateManual} />)}
       </div>
-  {/* helper text removed per request */}
+      <div className="text-[10px] opacity-60 leading-relaxed">Interactive: Base (white line) is anchor. Weekly delta shown as badge (not rendered on bar). Manual adjustment (green/red overlay) extends from Base; Final line (pink) reflects Base+Weekly+Manual clamped 0–100%. Drag anywhere on bar to change manual delta (auto-save, debounced).</div>
     </CardContent></Card>}
     {!loading && !error && enriched.length===0 && <Card><CardContent className="text-xs">No genre data yet.</CardContent></Card>}
     {includeManualPanel && <ManualAdjustmentsPanel />}
@@ -526,50 +526,23 @@ function ManualAdjustmentsPanel(){
 
 // ---------- Taste Combined Panel (new) ----------
 function TasteCombinedPanel(){
-  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [spot,setSpot]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
+  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
   const loadAll= async()=>{
-    const [c,p,a,s]=await Promise.all([
+    const [c,p,a]=await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-      fetch('/api/user/audio-status?mode=full').then(r=> r.ok?r.json():null),
-      fetch('/api/spotify/user-taste').then(r=> r.ok?r.json():null)
-    ]); setData(c); setTp(p); setAudioStatus(a); setSpot(s);
+      fetch('/api/user/audio-status').then(r=> r.ok?r.json():null)
+    ]); setData(c); setTp(p); setAudioStatus(a);
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
-  // Derive freshness label: prefer API 'freshness', else map from status
-  const freshness = audioStatus?.freshness || (audioStatus?.status === 'ready' ? 'fresh' : audioStatus?.status === 'stale' ? 'stale' : audioStatus?.status === 'absent' ? 'absent' : undefined);
-  // Demo precedence: if we have any tracks (from any source) or API reports real, suppress demo badge
-  const hasTracks = (tracksAnalyzed || 0) > 0;
-  const demoMode = (hasTracks || audioStatus?.source === 'real') ? false : (audioStatus?.demoMode ?? tp?.demoMode ?? false);
-  // Provider/source label derivation (spotify/soundcloud/apple). If multiple, join with +. If none and not demo, show mixed.
-  const providerSet = new Set();
-  if (spot?.artists?.items?.length || spot?.tracks?.items?.length) providerSet.add('spotify');
-  if (tp?.spotifyData) providerSet.add('spotify');
-  const dsKeys = Object.keys(tp?.dataSources||{}).map(k=> k.toLowerCase());
-  if (dsKeys.some(k=> k.includes('soundcloud'))) providerSet.add('soundcloud');
-  if (dsKeys.some(k=> k.includes('apple'))) providerSet.add('apple');
-  const providersLabel = demoMode? 'demo' : (providerSet.size? Array.from(providerSet).join('+') : (hasTracks? 'mixed':'unknown'));
-  // Fetch/build time and data window
-  const builtAtISO = audioStatus?.builtAt || tp?.generated_at || tp?.updated_at || null;
-  const fetchedAtStr = builtAtISO? new Date(builtAtISO).toLocaleString() : null;
-  const timeRange = spot?.timeRange || spot?.artists?.timeRange || spot?.artists?.time_range || spot?.tracks?.timeRange || spot?.tracks?.time_range || tp?.spotifyData?.timeRange || null;
-  const windowLabel = timeRange==='short_term'? 'last 4 weeks' : timeRange==='medium_term'? 'last 6 months' : timeRange==='long_term'? 'several years' : null;
+  const freshness = audioStatus?.freshness; const demoMode = tp?.demoMode || audioStatus?.demoMode; const sourceLabel = demoMode? 'demo':'real';
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
   const topArtists = (data?.artists||[]).sort((a,b)=> b.final - a.final).slice(0,5);
-  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): (
-    Array.isArray(data?.topTracks)? data.topTracks.slice(0,5): (
-      Array.isArray(spot?.tracks?.items)? spot.tracks.items.slice(0,5).map(t=> ({ name:t.name, artist:t.artists?.[0]?.name })) : []
-    )
-  );
+  const topTracks = Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,5): [];
   const soundKeys = ['energy','danceability','valence','acousticness'];
-  const hasAnySound = useMemo(()=>{
-    if(data?.sound){ return soundKeys.some(k=> (data.sound[k]?.final||0) > 0); }
-    if(tp?.soundCharacteristics){ return soundKeys.some(k=>{ const v=tp.soundCharacteristics[k]; return typeof v==='number'? v>0 : (v?.value||0)>0; }); }
-    return false;
-  },[data,tp]);
   const pct = v=> Math.round((v||0)*100);
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
@@ -583,68 +556,10 @@ function TasteCombinedPanel(){
           {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data (no real Spotify + Essentia analysis yet)">demo</span>}
           <span className="px-2 py-1 bg-black/30 rounded">Genres {data.meta.totalGenres}</span>
           <span className="px-2 py-1 bg-black/30 rounded">Artists {data.meta.totalArtists}</span>
-          <span className="px-2 py-1 bg-black/30 rounded" title="Primary data provider(s)">Source {providersLabel}</span>
-          {windowLabel && <span className="px-2 py-1 bg-black/30 rounded" title="Data window used by provider(s)">Window {windowLabel}</span>}
-          {fetchedAtStr && <span className="px-2 py-1 bg-black/30 rounded" title="Last fetch/build time">Fetched {fetchedAtStr}</span>}
+          <span className="px-2 py-1 bg-black/30 rounded" title="Aggregate genre source composition">Source {sourceLabel}</span>
           <button onClick={rebuild} disabled={rebuilding} className="px-2 py-1 rounded bg-[#123] disabled:opacity-40 text-[10px] font-semibold border border-cyan-600/40">{rebuilding? 'Rebuilding…':'Rebuild Audio'}</button>
         </div>
         <div className="opacity-60">Formula: Final = Base + Weekly + Manual ± Interest (override replaces) → clamp → normalize.</div>
-      </CardContent></Card>
-      {/* At a Glance: 100% Taste Mix */}
-      <Card><CardContent className="space-y-2 text-[11px]">
-        <h3 className="font-semibold text-sm">At a Glance</h3>
-        {/* 100% bar composed from top genres final weights; remainder grouped as "other" */}
-        {(()=>{ const items = (data?.genres||[]).sort((a,b)=> b.final-a.final); const top = items.slice(0,4); const otherPct = clamp01(1 - top.reduce((s,g)=> s+(g.final||0),0)); const palette=['#7dd3fc','#a78bfa','#fb7185','#f59e0b','#34d399']; const segs=[...top.map((g,i)=>({label:g.name, pct:g.final||0, color:palette[i%palette.length]})), ...(otherPct>0.01? [{label:'other', pct:otherPct, color:palette[4]}]:[])]; return (
-          <div>
-            <div className="w-full h-3 rounded overflow-hidden border border-white/10 bg-white/5 flex">
-              {segs.map((s,i)=> <div key={i} style={{width: Math.round((s.pct||0)*100)+'%', background:s.color}} />)}
-            </div>
-            <div className="flex flex-wrap gap-2 mt-2">
-              {segs.map((s,i)=> <span key={i} className="px-2 py-0.5 rounded text-[10px]" style={{background:s.color+'33'}}>{s.label} {Math.round((s.pct||0)*100)}%</span>)}
-            </div>
-          </div>
-        ); })()}
-        {/* Vibe chips translated from sound characteristics */}
-        <div className="flex flex-wrap gap-2 mt-1">
-          {soundKeys.map(k=>{ const v = data.sound?.[k]?.final ?? (typeof tp?.soundCharacteristics?.[k]==='number'? (tp.soundCharacteristics[k]>1? tp.soundCharacteristics[k]/100: tp.soundCharacteristics[k]) : tp?.soundCharacteristics?.[k]?.value); const pctv = Math.round((v||0)*100); if(pctv<=0) return null; const labelMap={ energy:'Energetic', danceability:'Danceable', valence:'Uplifting', acousticness:'Acoustic' }; return <span key={k} className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px]">{labelMap[k]||k}: {pctv}%</span>; })}
-        </div>
-      </CardContent></Card>
-      {/* Why this score? Simple contribution mix */}
-      <Card><CardContent className="space-y-2 text-[11px]">
-        <h3 className="font-semibold text-sm">Why this score?</h3>
-        {(()=>{ const items=(data?.genres||[]); if(!items.length) return <div className="opacity-60">No breakdown available yet.</div>; const top10=items.slice(0,10); const sumPos=(arr)=> arr.reduce((s,x)=> s+(x>0? x:0),0); const sumNeg=(arr)=> arr.reduce((s,x)=> s+(x<0? -x:0),0);
-          const baseArr=top10.map(g=> g.base||0); const weeklyArr=top10.map(g=> g.weekly||0); const manualArr=top10.map(g=> g.manual||0); const interestArr=top10.map(g=> g.interest||0);
-          const basePos=sumPos(baseArr), weeklyPos=sumPos(weeklyArr), manualPos=sumPos(manualArr), interestPos=sumPos(interestArr);
-          const totalPos = basePos + weeklyPos + manualPos + interestPos || 1; // avoid /0
-          const downNeg = sumNeg(weeklyArr)+sumNeg(manualArr)+sumNeg(interestArr);
-          const segs=[
-            {label:'Base', pct: basePos/totalPos, color:'#60a5fa'},
-            {label:'Weekly', pct: weeklyPos/totalPos, color:'#34d399'},
-            {label:'Manual', pct: manualPos/totalPos, color:'#a78bfa'},
-            {label:'Interest', pct: interestPos/totalPos, color:'#f472b6'}
-          ];
-          const pct = (x)=> Math.round((x||0)*100);
-          const top4Share = Math.round((items.slice(0,4).reduce((s,g)=> s+(g.final||0),0))*100);
-          const manualNet = Math.round((manualArr.reduce((s,x)=> s+x,0))*100);
-          const weeklyNet = Math.round((weeklyArr.reduce((s,x)=> s+x,0))*100);
-          const interestNet = Math.round((interestArr.reduce((s,x)=> s+x,0))*100);
-          return (
-            <div className="space-y-2">
-              <div className="w-full h-3 rounded overflow-hidden border border-white/10 bg-white/5 flex">
-                {segs.map((s,i)=> <div key={i} style={{width: Math.max(0,Math.round((s.pct||0)*100))+'%', background:s.color}} />)}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {segs.map((s,i)=> <span key={i} className="px-2 py-0.5 rounded text-[10px]" style={{background:s.color+'33'}}>{s.label} {pct(s.pct)}%</span>)}
-                {downNeg>0 && <span className="px-2 py-0.5 rounded text-[10px] bg-red-500/20 text-red-300">Downward −{Math.round(downNeg*100)}%</span>}
-              </div>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Core genres: top 4 define about {top4Share}% of your profile.</li>
-                <li>Manual tweaks: net {manualNet>=0? '+'+manualNet: manualNet}% (boosts/dislikes you set).</li>
-                <li>Recency: weekly shift {weeklyNet>=0? '+'+weeklyNet: weeklyNet}% from recent listening.</li>
-                <li>Discovery signals: interest adds {interestNet>=0? '+'+interestNet: interestNet}% from saved/liked cues.</li>
-              </ul>
-            </div>
-          ); })()}
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Top 5 Genres</h3>
@@ -668,48 +583,33 @@ function TasteCombinedPanel(){
         </div>
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
-        <h3 className="font-semibold text-sm">Top Artists & Tracks</h3>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <div className="text-[10px] uppercase opacity-60 mb-1">Top 5 Artists</div>
-            <ul className="space-y-1">
-              {topArtists.map((a,i)=>{ const fin=pct(a.final); return (
-                <li key={a.name} className="flex items-center justify-between gap-2 bg-white/5 rounded px-2 py-1">
-                  <span className="font-mono opacity-70">{i+1}</span>
-                  <span className="flex-1 truncate capitalize">{a.name}</span>
-                  <span className="text-pink-300 tabular-nums">{fin}%</span>
-                </li>
-              );})}
-            </ul>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase opacity-60 mb-1">Top 5 Tracks</div>
-            <ul className="space-y-1">
-              {topTracks.map((t,i)=> (
-                <li key={t.id||t.uri||t.name} className="flex items-center justify-between gap-2 bg-white/5 rounded px-2 py-1">
-                  <span className="font-mono opacity-70">{i+1}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="truncate">{t.name||t.track||'unknown'}</div>
-                    <div className="truncate opacity-60 text-[10px] -mt-0.5">{t.artist||t.artists?.[0]?.name||''}</div>
-                  </div>
-                </li>
-              ))}
-              {!topTracks.length && <li className="opacity-50 px-2 py-1">No track data.</li>}
-            </ul>
-          </div>
-        </div>
+        <h3 className="font-semibold text-sm">Top 5 Artists</h3>
+        <table className="w-full text-left border-separate border-spacing-y-1">
+          <thead className="text-[10px] uppercase opacity-60"><tr><th>#</th><th>Artist</th><th>Breakdown</th><th>Final %</th></tr></thead>
+          <tbody>
+            {topArtists.map((a,i)=>{ const base=pct(a.base); const man=pct(a.manual); const intr=pct(a.interest); const fin=pct(a.final); const manualTag = a.manual>0? 'boost': (a.manual<0? 'dislike':''); const interestTag = intr? ` int ${intr>0? '+':'-'}${Math.abs(intr)}% (cnt ${(a.interest_raw??0)})`:''; return <tr key={a.name}><td className="pr-2 font-mono">{i+1}</td><td className="pr-2 capitalize font-medium">{a.name}</td><td className="pr-2 font-mono">{`base ${base}%`}{man? ` + man ${man}%${manualTag? ' ['+manualTag+']':''}`:''}{interestTag}</td><td className="pr-2 font-semibold text-pink-300 tabular-nums">{fin}%</td></tr>; })}
+          </tbody>
+        </table>
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Sound Characteristics</h3>
-        {!hasAnySound && <div className="opacity-50">No sound profile yet. Connect Spotify and analyze tracks to populate.</div>}
-        {hasAnySound && <table className="w-full text-left border-separate border-spacing-y-1">
+        <table className="w-full text-left border-separate border-spacing-y-1">
           <thead className="text-[10px] uppercase opacity-60"><tr><th>Metric</th><th>Value %</th></tr></thead>
           <tbody>
             {soundKeys.map(k=>{ const val = data.sound?.[k]?.final!=null? pct(data.sound[k].final): (tp?.soundCharacteristics?.[k]!=null? (typeof tp.soundCharacteristics[k]==='number'? Math.round((tp.soundCharacteristics[k]>1? tp.soundCharacteristics[k]/100: tp.soundCharacteristics[k])*100): tp.soundCharacteristics[k].value): 0); return <tr key={k}><td className="pr-2 capitalize font-medium">{k}</td><td className="pr-2 font-semibold tabular-nums">{val}%</td></tr>; })}
           </tbody>
-        </table>}
+        </table>
       </CardContent></Card>
-      {/* Top 5 Tracks table removed in favor of compact side-by-side lists above */}
+      <Card><CardContent className="space-y-3 text-[11px]">
+        <h3 className="font-semibold text-sm">Top 5 Tracks</h3>
+        <table className="w-full text-left border-separate border-spacing-y-1">
+          <thead className="text-[10px] uppercase opacity-60"><tr><th>#</th><th>Track</th><th>Artist</th><th>Source</th></tr></thead>
+          <tbody>
+            {topTracks.map((t,i)=> <tr key={t.id||t.uri||t.name}><td className="pr-2 font-mono">{i+1}</td><td className="pr-2 truncate max-w-[180px]">{t.name||t.track||'unknown'}</td><td className="pr-2 truncate max-w-[140px]">{t.artist||t.artists?.[0]?.name||''}</td><td className="pr-2 opacity-60">spotify</td></tr>)}
+            {!topTracks.length && <tr><td colSpan={4} className="opacity-50">No track data.</td></tr>}
+          </tbody>
+        </table>
+      </CardContent></Card>
     </>}
   </div>;
 }
@@ -717,22 +617,10 @@ function TasteCombinedPanel(){
 // ---------- Tracks & Artists (Music Taste tab) ----------
 function TracksAndArtistsPanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [artists,setArtists]=useState([]); const [tracks,setTracks]=useState([]); const [recent,setRecent]=useState([]);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [tc,tp,spot]= await Promise.all([
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const [tc,tp]= await Promise.all([
     fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
-    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-    fetch('/api/spotify/user-taste').then(r=> r.ok?r.json():null)
-  ]); if(dead) return; if(tc?.artists?.length) setArtists(tc.artists.slice(0,25));
-      else if(Array.isArray(tp?.topArtists)) setArtists(tp.topArtists.slice(0,25).map(a=> ({ name:a.name||a.artist, final:a.weight||a.score||a.value })));
-      else if(Array.isArray(tp?.spotifyData?.topArtists?.items)) setArtists(tp.spotifyData.topArtists.items.slice(0,25).map(a=> ({ name:a.name, final:1 })));
-      else if(Array.isArray(spot?.artists?.items)) setArtists(spot.artists.items.slice(0,25).map(a=> ({ name:a.name, final:1 })));
-      const tracksPref = Array.isArray(tc?.topTracks)? tc.topTracks.slice(0,20)
-        : (Array.isArray(tp?.topTracks)? tp.topTracks.slice(0,20)
-        : (Array.isArray(tp?.spotifyData?.topTracks?.items)? tp.spotifyData.topTracks.items.slice(0,20).map(t=> ({ name:t.name, artist:t.artists?.[0]?.name }))
-        : (Array.isArray(spot?.tracks?.items)? spot.tracks.items.slice(0,20).map(t=> ({ name:t.name, artist:t.artists?.[0]?.name })) : [])));
-      if(tracksPref.length) setTracks(tracksPref);
-      if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20));
-      else if(Array.isArray(spot?.recent?.items)) setRecent(spot.recent.items.slice(0,20).map(t=> ({ name:t.name, playedAt:t.played_at||t.playedAt })));
-    } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
+  ]); if(dead) return; if(tc?.artists) setArtists(tc.artists.slice(0,25)); if(Array.isArray(tp?.topTracks)) setTracks(tp.topTracks.slice(0,20)); if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   return <div className="space-y-6">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Artists & Tracks</h2>
     {loading && <Card><CardContent className="text-xs opacity-60">Loading artists & tracks…</CardContent></Card>}

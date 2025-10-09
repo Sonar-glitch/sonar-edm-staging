@@ -345,18 +345,6 @@ export default function SettingsPage() {
             <div className={styles.themeSection}>
               <label>Theme</label>
               <div className={styles.themeOptions}>
-                <label className={`${styles.themeOption} ${(formData.theme === 'black' || theme === 'black') ? styles.themeSelected : ''}`}>
-                  <input
-                    type="radio"
-                    name="theme"
-                    value="black"
-                    checked={(formData.theme || theme) === 'black'}
-                    onChange={(e) => { handleChange(e); changeTheme('black'); }}
-                  />
-                  <div className={styles.themeSwatch} style={{background: '#000000', borderColor:'#111111'}}></div>
-                  <span>Black</span>
-                </label>
-
                 <label className={`${styles.themeOption} ${(formData.theme === 'dark' || theme === 'dark') ? styles.themeSelected : ''}`}>
                   <input
                     type="radio"
