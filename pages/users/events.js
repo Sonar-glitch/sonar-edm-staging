@@ -5,6 +5,8 @@ import Link from 'next/link';
 import styles from '../../styles/Events.module.css';
 import EventCard from '../../components/EventCard';
 import Navigation from '../../components/Navigation';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '../api/auth/[...nextauth]';
 
 export default function Events() {
   const { data: session, status } = useSession();
@@ -321,4 +323,11 @@ export default function Events() {
 }
 
 // Enforce authentication at SSR to avoid any client-side flash of content that implies personalization
-export { getServerSideProps } from '../../utils/requireAuthGssp';
+export async function getServerSideProps(ctx){
+  const session = await getServerSession(ctx.req, ctx.res, authOptions);
+  if(!session){
+    const cb = encodeURIComponent('/users/events');
+    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  }
+  return { props: {} };
+}

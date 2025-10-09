@@ -5,6 +5,8 @@ const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerSta
 import { useSession, signIn } from 'next-auth/react';
 import { pickBestTicketLink } from '../../utils/tickets';
 import { useTheme } from '../../contexts/ThemeContext';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '../api/auth/[...nextauth]';
 // Replaced phosphor-react icons with minimal inline SVG placeholders to avoid adding a new dependency.
 const Icon = ({ path, size=18, className='' }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d={path} /></svg>;
 const Music = (props)=> <Icon {...props} path="M9 18V5l12-2v13" />; // simple note stem
@@ -218,7 +220,14 @@ export default function Dashboard(){
 }
 
 // Enforce authentication at SSR to avoid any client-side flash of stats
-export { getServerSideProps } from '../../utils/requireAuthGssp';
+export async function getServerSideProps(ctx){
+  const session = await getServerSession(ctx.req, ctx.res, authOptions);
+  if(!session){
+    const cb = encodeURIComponent('/users/dashboard');
+    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  }
+  return { props: {} };
+}
 
 // ---------- Header ----------
 function Header({ currentLocation }){
@@ -546,13 +555,19 @@ function ManualAdjustmentsPanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [data,setData]=useState(null); const [saving,setSaving]=useState(false); const [dirty,setDirty]=useState(false); const [preview,setPreview]=useState(null); const [suggested,setSuggested]=useState([]); const [topGenres,setTopGenres]=useState([]);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); const tcP = fetch('/api/user/taste-combined').then(rr=> rr.ok? rr.json(): null);
     if(r.ok){ const j=await r.json(); const tc = await tcP; if(!dead){
-      const excl = Array.isArray(j.excluded_genres)? Object.fromEntries(j.excluded_genres.map(g=> [g,1])): {};
-      setData({ ...(j.manual_adjustments||{}), excluded_genres: excl }); setPreview(j.effectPreview||null);
+      const exclArr = Array.isArray(j.excluded_genres)? j.excluded_genres.map(s=> String(s).toLowerCase()): [];
+      const excl = Object.fromEntries(exclArr.map(g=> [g,1]));
+      // Resolve conflicts: if a genre is both boosted and excluded, prefer explicit exclusion by default (remove from boosts)
+      const boostedClean = { ...(j.manual_adjustments?.boosted_genres||{}) };
+      for(const g of Object.keys(boostedClean)){
+        if(excl[g]) delete boostedClean[g];
+      }
+      setData({ ...(j.manual_adjustments||{}), boosted_genres: boostedClean, excluded_genres: excl }); setPreview(j.effectPreview||null);
       // Top 10 genres for pills and suggestions
-      const topG = (tc?.genres||[]).slice(0,10).map(g=> ({ name:String(g.name||'').toLowerCase(), base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
+      const topG = (tc?.genres||[]).slice(0,20).map(g=> ({ name:String(g.name||'').toLowerCase(), base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
       // Build a union so Excluded pills show every relevant genre (top, boosted, explicitly excluded)
-      const boostedNames = Object.keys(j.manual_adjustments?.boosted_genres||{}).map(s=> String(s).toLowerCase());
-      const explicitExcluded = Array.isArray(j.excluded_genres)? j.excluded_genres.map(s=> String(s).toLowerCase()): Object.keys(excl);
+      const boostedNames = Object.keys(boostedClean).map(s=> String(s).toLowerCase());
+      const explicitExcluded = exclArr;
       const allNames = Array.from(new Set([...topG.map(x=>x.name), ...boostedNames, ...explicitExcluded]));
       const unionRows = allNames.map(name=> {
         const row = topG.find(x=> x.name===name) || { name, base:0, weekly:0, final:0 };
@@ -560,14 +575,14 @@ function ManualAdjustmentsPanel(){
       });
       setTopGenres(unionRows);
       // Broaden suggestions: union of top-by-final and top-by-base, then remove already-boosted
-      const byBase = [...(tc?.genres||[])].sort((a,b)=> (b.base||0)-(a.base||0)).slice(0,12);
-      const byFinal = (tc?.genres||[]).slice(0,12);
+      const byBase = [...(tc?.genres||[])].sort((a,b)=> (b.base||0)-(a.base||0)).slice(0,20);
+      const byFinal = (tc?.genres||[]).slice(0,20);
   const union = [...byFinal, ...byBase];
       const uniq = [];
       const seen = new Set();
-      for(const g of union){ const n=g?.name; if(!n || seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
-  const excludedSetPre = new Set(Array.isArray(j.excluded_genres)? j.excluded_genres.map(String): Object.keys(excl));
-  setSuggested(uniq.filter(s=> !(j.manual_adjustments?.boosted_genres||{})[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
+      for(const g of union){ const n=(g?.name||'').toString().toLowerCase(); if(!n || seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
+      const excludedSetPre = new Set(exclArr);
+      setSuggested(uniq.filter(s=> !boostedClean[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
     }} else if(!dead) setError('Failed to load'); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
@@ -615,8 +630,8 @@ function ManualAdjustmentsPanel(){
       {/* Excluded Genres */}
       <div className="space-y-2">
   <div className="flex items-center justify-between"><h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(Tap to exclude from taste profile)</span></h4><div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div></div>
-        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const sel=!excludedSet.has(g.name); const cls = sel? 'tiko-pill tiko-pill--active': 'tiko-pill'; const baseP=Math.round((g.base||0)*100); const finalP=Math.round((g.final||0)*100); return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}% • final ${finalP}%`}>
-          <span className="capitalize">{g.name}</span> <span className="pct">{baseP}%</span>
+        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const isExcluded=excludedSet.has(g.name); const isBoosted = !!(data?.boosted_genres||{})[g.name]; const cls = isExcluded? 'tiko-pill' : (isBoosted? 'tiko-pill tiko-pill--active': 'tiko-pill'); const baseP=Math.round((g.base||0)*100); const finalP=Math.round((g.final||0)*100); const label = g.name; return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}% • final ${finalP}%`}>
+          <span className="capitalize">{label}</span> <span className="pct">{baseP}%</span>
         </button>; })}</div>
         {topGenres.length===0 && <div className="text-[10px] opacity-60">No genres available — sign in to fetch your taste.</div>}
       </div>

@@ -7,6 +7,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import GenreRadarChart from '@/components/GenreRadarChart';
 import styles from '@/styles/Profile.module.css';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '../api/auth/[...nextauth]';
 
 export default function ProfilePage() {
   const { data: session, status, update: updateSession } = useSession();
@@ -562,4 +564,11 @@ export default function ProfilePage() {
 }
 
 // Enforce authentication at SSR to avoid any client-side flash of stats
-export { getServerSideProps } from '../../utils/requireAuthGssp';
+export async function getServerSideProps(ctx){
+  const session = await getServerSession(ctx.req, ctx.res, authOptions);
+  if(!session){
+    const cb = encodeURIComponent('/users/profile');
+    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  }
+  return { props: {} };
+}
