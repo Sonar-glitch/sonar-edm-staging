@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-10-09T15:38:46",
-  "unixEpoch": 1760038726,
+  "timestamp": "2025-10-09T16:15:38",
+  "unixEpoch": 1760040938,
   "branch": "deploy/staging",
-  "commit": "105d7ff8",
-  "commitMessage": "feat: support PATCH on manual-adjustments API; v2 breakdown dedupe verified",
+  "commit": "a847f431",
+  "commitMessage": "feat(taste): prefill manual adjustments; derive artists from tracks; add reorder endpoints; include tracks in taste-profile",
   "user": "furqa",
   "machine": "FURQANZ-SURFACE",
   "adaptiveScoringMode": true,
