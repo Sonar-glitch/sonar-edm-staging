@@ -361,6 +361,7 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <div className="text-xs opacity-80">{session?.user?.email||'—'}</div>
         </div>
         <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=> !s)}>{showDeep? 'Hide':'Taste'}</Button>
+        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.location.href='/users/settings'}>Settings</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
@@ -588,6 +589,25 @@ function TasteCombinedPanel(){
           <button onClick={rebuild} disabled={rebuilding} className="px-2 py-1 rounded bg-[#123] disabled:opacity-40 text-[10px] font-semibold border border-cyan-600/40">{rebuilding? 'Rebuilding…':'Rebuild Audio'}</button>
         </div>
         <div className="opacity-60">Formula: Final = Base + Weekly + Manual ± Interest (override replaces) → clamp → normalize.</div>
+      </CardContent></Card>
+      {/* At a Glance: 100% Taste Mix */}
+      <Card><CardContent className="space-y-2 text-[11px]">
+        <h3 className="font-semibold text-sm">At a Glance</h3>
+        {/* 100% bar composed from top genres final weights; remainder grouped as "other" */}
+        {(()=>{ const items = (data?.genres||[]).sort((a,b)=> b.final-a.final); const top = items.slice(0,4); const otherPct = clamp01(1 - top.reduce((s,g)=> s+(g.final||0),0)); const palette=['#7dd3fc','#a78bfa','#fb7185','#f59e0b','#34d399']; const segs=[...top.map((g,i)=>({label:g.name, pct:g.final||0, color:palette[i%palette.length]})), ...(otherPct>0.01? [{label:'other', pct:otherPct, color:palette[4]}]:[])]; return (
+          <div>
+            <div className="w-full h-3 rounded overflow-hidden border border-white/10 bg-white/5 flex">
+              {segs.map((s,i)=> <div key={i} style={{width: Math.round((s.pct||0)*100)+'%', background:s.color}} />)}
+            </div>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {segs.map((s,i)=> <span key={i} className="px-2 py-0.5 rounded text-[10px]" style={{background:s.color+'33'}}>{s.label} {Math.round((s.pct||0)*100)}%</span>)}
+            </div>
+          </div>
+        ); })()}
+        {/* Vibe chips translated from sound characteristics */}
+        <div className="flex flex-wrap gap-2 mt-1">
+          {soundKeys.map(k=>{ const v = data.sound?.[k]?.final ?? (typeof tp?.soundCharacteristics?.[k]==='number'? (tp.soundCharacteristics[k]>1? tp.soundCharacteristics[k]/100: tp.soundCharacteristics[k]) : tp?.soundCharacteristics?.[k]?.value); const pctv = Math.round((v||0)*100); if(pctv<=0) return null; const labelMap={ energy:'Energetic', danceability:'Danceable', valence:'Uplifting', acousticness:'Acoustic' }; return <span key={k} className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px]">{labelMap[k]||k}: {pctv}%</span>; })}
+        </div>
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Top 5 Genres</h3>
