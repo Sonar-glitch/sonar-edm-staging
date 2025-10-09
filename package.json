@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start -p $PORT",
     "lint": "next lint",
+    "heroku-prebuild": "npm config set prefer-online true && npm config set fund false && npm config set audit false",
     "heroku-postbuild": "npm run build"
   },
   "dependencies": {
@@ -16,6 +17,7 @@
     "chart.js": "^4.3.0",
     "d3": "^7.8.4",
     "dotenv": "^17.2.1",
+    "fsevents": "~2.3.2",
     "mongodb": "^4.14.0",
     "mongoose": "^7.8.7",
     "next": "13.4.19",
