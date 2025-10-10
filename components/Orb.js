@@ -1,7 +1,7 @@
 // Ported Orb shader component (JS adaptation) from design system (mobile-ui-redesign-fresh/src/Orb.tsx)
 // Uses OGL for minimal WebGL abstraction. Removed TypeScript types for current JS project.
 import React, { useEffect, useRef } from 'react';
-import { Renderer, Program, Mesh, Triangle, Vec3 } from 'ogl';
+import { Renderer, Program, Mesh, Triangle, Vec3, Vec2 } from 'ogl';
 
 export default function Orb({ hue = 0, hoverIntensity = 0.25, rotateOnHover = true, forceHoverState = false }) {
   const ctnDom = useRef(null);
@@ -15,14 +15,14 @@ export default function Orb({ hue = 0, hoverIntensity = 0.25, rotateOnHover = tr
     const renderer = new Renderer({ alpha: true, premultipliedAlpha: false });
     const gl = renderer.gl; gl.clearColor(0,0,0,0); container.appendChild(gl.canvas);
     const geometry = new Triangle(gl);
-  const program = new Program(gl, { vertex: vert, fragment: frag, uniforms: { iTime:{value:0}, iResolution:{ value: new Vec3(gl.canvas.width, gl.canvas.height, gl.canvas.width / gl.canvas.height)}, hue:{value:hue}, hover:{value:0}, rot:{value:0}, hoverIntensity:{value:hoverIntensity}, pulse:{value:0}, pulsePos:{ value: new Vec3(0,0,0)} } });
+  const program = new Program(gl, { vertex: vert, fragment: frag, uniforms: { iTime:{value:0}, iResolution:{ value: new Vec3(gl.canvas.width, gl.canvas.height, gl.canvas.width / gl.canvas.height)}, hue:{value:hue}, hover:{value:0}, rot:{value:0}, hoverIntensity:{value:hoverIntensity}, pulse:{value:0}, pulsePos:{ value: new Vec2(0,0)} } });
     const mesh = new Mesh(gl,{ geometry, program });
     function resize(){ if(!container) return; const dpr=window.devicePixelRatio||1; const width=container.clientWidth; const height=container.clientHeight; renderer.setSize(width*dpr, height*dpr); gl.canvas.style.width=width+'px'; gl.canvas.style.height=height+'px'; program.uniforms.iResolution.value.set(gl.canvas.width, gl.canvas.height, gl.canvas.width / gl.canvas.height); }
     window.addEventListener('resize', resize); resize();
     let targetHover=0; let lastTime=0; let currentRot=0; const rotationSpeed=0.3;
   const pointerCalc = (clientX, clientY) => { const rect=container.getBoundingClientRect(); const x=clientX-rect.left; const y=clientY-rect.top; const width=rect.width; const height=rect.height; const size=Math.min(width,height); const centerX=width/2; const centerY=height/2; const uvX=((x-centerX)/size)*2.0; const uvY=((y-centerY)/size)*2.0; return {uvX, uvY}; };
   const handleMouseMove = e => { const {uvX, uvY} = pointerCalc(e.clientX, e.clientY); targetHover = Math.sqrt(uvX*uvX+uvY*uvY) < 0.85 ? 1 : 0; };
-  const handlePulse = e => { const point = e.touches ? pointerCalc(e.touches[0].clientX, e.touches[0].clientY) : pointerCalc(e.clientX, e.clientY); program.uniforms.pulse.value = 1.0; program.uniforms.pulsePos.value.set(point.uvX, point.uvY, 0); };
+  const handlePulse = e => { const point = e.touches ? pointerCalc(e.touches[0].clientX, e.touches[0].clientY) : pointerCalc(e.clientX, e.clientY); program.uniforms.pulse.value = 1.0; program.uniforms.pulsePos.value.set(point.uvX, point.uvY); };
     const handleMouseLeave = () => { targetHover = 0; };
   container.addEventListener('mousemove', handleMouseMove); container.addEventListener('pointerdown', handlePulse); container.addEventListener('touchstart', handlePulse, { passive: true }); container.addEventListener('mouseleave', handleMouseLeave);
   let rafId; const update = t => { rafId=requestAnimationFrame(update); const dt=(t-lastTime)*0.001; lastTime=t; program.uniforms.iTime.value = t*0.001; program.uniforms.hue.value = hue; program.uniforms.hoverIntensity.value = hoverIntensity; const effectiveHover = forceHoverState ? 1 : targetHover; program.uniforms.hover.value += (effectiveHover - program.uniforms.hover.value)*0.1; if(rotateOnHover && effectiveHover>0.5){ currentRot += dt*rotationSpeed; } program.uniforms.rot.value = currentRot; if(program.uniforms.pulse.value>0.002){ program.uniforms.pulse.value *= 0.9; } else { program.uniforms.pulse.value = 0.0; } renderer.render({ scene: mesh }); };
