@@ -47,14 +47,21 @@ export default function RootLogin() {
     setAuthMethod('social');
     try {
       if (service === 'spotify') {
-        // Prefer hard navigation to NextAuth provider endpoint to avoid SPA throttling
-        const url = `/api/auth/signin/spotify?callbackUrl=${encodeURIComponent('/users/dashboard')}`;
-        if (typeof window !== 'undefined') {
-          window.location.assign(url);
-          return;
-        }
-        await signIn('spotify', { callbackUrl: '/users/dashboard' });
-        return; // redirect happens (SSR fallback)
+        // Robust path: fetch CSRF, then submit a form POST to NextAuth provider route
+        if (authError) setAuthError(null);
+        const res = await fetch('/api/auth/csrf');
+        const { csrfToken } = await res.json();
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/api/auth/signin/spotify';
+        const csrf = document.createElement('input');
+        csrf.type = 'hidden'; csrf.name = 'csrfToken'; csrf.value = csrfToken;
+        const cb = document.createElement('input');
+        cb.type = 'hidden'; cb.name = 'callbackUrl'; cb.value = '/users/dashboard';
+        form.appendChild(csrf); form.appendChild(cb);
+        document.body.appendChild(form);
+        form.submit();
+        return;
       }
       await new Promise(r => setTimeout(r, 900));
     } finally { setIsLoading(false); }
