@@ -8,12 +8,11 @@ export const authOptions = {
     SpotifyProvider({
       clientId: process.env.SPOTIFY_CLIENT_ID,
       clientSecret: process.env.SPOTIFY_CLIENT_SECRET,
-      authorization: {
-        params: {
-          scope: "user-read-email user-top-read user-read-recently-played user-read-private user-library-read"
-        }
-      },
-     
+      // Use explicit authorization URL to avoid provider param parsing edge-cases
+      authorization: `https://accounts.spotify.com/authorize?scope=${encodeURIComponent(
+        "user-read-email user-top-read user-read-recently-played user-read-private user-library-read"
+      )}`,
+      checks: ["state"],
     })
   ],
   // Surface a clear log when env is not configured in staging
@@ -29,44 +28,7 @@ export const authOptions = {
       }
     }
   } : {}),
-  cookies: {
-    sessionToken: {
-      name: `next-auth.session-token`,
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: true // Always true for HTTPS
-      }
-    },
-    callbackUrl: {
-      name: `next-auth.callback-url`,
-      options: {
-        sameSite: 'lax',
-        path: '/',
-        secure: true
-      }
-    },
-    csrfToken: {
-      name: `next-auth.csrf-token`,
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: true
-      }
-    },
-    state: {
-      name: `next-auth.state`,
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: true,
-        maxAge: 900 // 15 minutes
-      }
-    }
-  },
+  // Use NextAuth default cookie configuration to ensure state/CSRF handling works correctly
   // Extended session duration for better user experience
   session: {
     maxAge: 30 * 24 * 60 * 60, // 30 days
@@ -151,7 +113,8 @@ export const authOptions = {
     error: "/auth/error" // Updated to a dedicated error page
   },
   secret: process.env.NEXTAUTH_SECRET,
-  debug: process.env.NODE_ENV === "development",
+  // Enable debug in staging if explicitly requested via env
+  debug: !!process.env.NEXTAUTH_DEBUG,
   // Important for Heroku deployment
 
   // Add event handlers for better debugging and monitoring
