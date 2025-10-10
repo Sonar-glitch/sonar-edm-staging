@@ -30,7 +30,7 @@ export default function UserProfile({ tasteSnapshot }) {
   
   // Handle sign out
   const handleSignOut = () => {
-    signOut({ callbackUrl: '/' });
+  signOut({ callbackUrl: '/auth/signin' });
   };
   
   if (!session) {

@@ -79,7 +79,7 @@ const Navigation = () => {
             </div>
           </div>
         ) : (
-          <Link href="/auth/signin" className="ml-4 px-4 py-2 rounded-full font-medium" style={{ background:'linear-gradient(135deg,var(--tiko-gradient-start),var(--tiko-gradient-end))', color:'#0B0B12' }}>Sign In</Link>
+          <Link href="/" className="ml-4 px-4 py-2 rounded-full font-medium" style={{ background:'linear-gradient(135deg,var(--tiko-gradient-start),var(--tiko-gradient-end))', color:'#0B0B12' }}>Sign In</Link>
         )}
       </nav>
     </header>

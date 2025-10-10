@@ -117,8 +117,8 @@ export default function Dashboard(){
   const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const kpiData = useMemo(()=>{ const total=events.length; const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{}); const distinctProviders = Object.keys(providerCounts).length; const uniqueIds = new Set(events.map(e=> e.id)).size; const duplicates = total - uniqueIds; const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp; let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); } const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null); return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion}; },[events,tasteProfile,buildInfo]);
 
-  // If not authenticated, programmatically trigger sign-in so users don't see partial/empty taste panels
-  useEffect(()=>{ if(status==='unauthenticated'){ try{ signIn(); } catch{} } },[status]);
+  // If not authenticated, redirect to branded sign-in surface (/) instead of NextAuth built-in UI
+  useEffect(()=>{ if(status==='unauthenticated'){ try{ window.location.href='/?callbackUrl='+ encodeURIComponent('/users/dashboard'); } catch{} } },[status]);
   if(status!=='authenticated'){
     return <div className={cn('min-h-screen flex items-center justify-center text-sm', theme==='white'? 'bg-[var(--app-page-bg)] text-[var(--dm-text-primary)]':'bg-[var(--tiko-page-bg)] text-[var(--tiko-text-primary)]')} data-ui-rev={DASHBOARD_UI_REV}>
       <div className="flex flex-col items-center gap-3 opacity-80">
@@ -224,7 +224,7 @@ export async function getServerSideProps(ctx){
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
   if(!session){
     const cb = encodeURIComponent('/users/dashboard');
-    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  return { redirect: { destination: `/?callbackUrl=${cb}`, permanent:false } };
   }
   return { props: {} };
 }

@@ -146,7 +146,8 @@ export const authOptions = {
     }
   },
   pages: {
-  signIn: "/auth/signin",
+  // Use orb homepage as the canonical sign-in surface
+  signIn: "/",
     error: "/auth/error" // Updated to a dedicated error page
   },
   secret: process.env.NEXTAUTH_SECRET,

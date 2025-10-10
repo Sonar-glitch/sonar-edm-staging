@@ -47,7 +47,7 @@ export default function MyEventsPage() {
   }, [loadFavourites]);
 
   if (status === 'loading') return <div style={container}>Loading...</div>;
-  if (!session) return <div style={container}>Please <Link href="/api/auth/signin">sign in</Link> to view favourites.</div>;
+  if (!session) return <div style={container}>Please <Link href="/auth/signin">sign in</Link> to view favourites.</div>;
   if (loading) return <div style={container}>Loading your favourite events...</div>;
   if (error) return <div style={container}>Error: {error}</div>;
 

@@ -1030,7 +1030,7 @@ export default function EnhancedPersonalizedDashboard({ disableInternalAuthGate 
               Connect your Spotify account to get personalized recommendations.
             </p>
             <button 
-              onClick={() => window.location.href = '/api/auth/signin'}
+              onClick={() => window.location.href = '/auth/signin'}
               className={styles.spotifySignInButton}
               style={{
                 background: 'linear-gradient(135deg, #1db954 0%, #1ed760 100%)',

@@ -146,7 +146,7 @@ export default function Header() {
             )}
           </div>
         ) : (
-          <Link href="/auth/signin" legacyBehavior className={styles.signInButton}>
+          <Link href="/" legacyBehavior className={styles.signInButton}>
               Sign In
             </Link>
         )}

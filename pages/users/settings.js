@@ -37,7 +37,7 @@ export default function SettingsPage() {
   // Redirect if not authenticated
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/auth/signin');
+      router.push('/');
     }
   }, [status, router]);
   
@@ -402,7 +402,7 @@ export default function SettingsPage() {
             <ServiceRow
               name="Spotify"
               connected={!!services.spotify?.connected}
-              onConnect={() => window.location.href = '/api/auth/signin?callbackUrl=/users/settings'}
+              onConnect={() => window.location.href = '/auth/signin?callbackUrl=/users/settings'}
               onDisconnect={async () => { try { await fetch('/api/user/disconnect-service', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ service:'spotify' }) }); setServices(s=>({ ...s, spotify:{ connected:false } })); } catch {} }}
             />
             <ServiceRow

@@ -9,7 +9,7 @@ const DB_NAME = process.env.MONGODB_DB || 'sonar';
 
 export async function getServerSideProps(ctx) {
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
-  if (!session) return { redirect: { destination: '/api/auth/signin', permanent: false } };
+  if (!session) return { redirect: { destination: '/auth/signin', permanent: false } };
   const ok = await isAdmin(session);
   if (!ok) return { notFound: true };
   const { client } = await sharedConnect();

@@ -32,9 +32,9 @@ export default function ProfilePage() {
     if (status === 'unauthenticated') {
       try {
         const cb = encodeURIComponent('/users/profile');
-        router.replace(`/auth/signin?callbackUrl=${cb}`);
+  router.replace(`/?callbackUrl=${cb}`);
       } catch {
-        router.push('/auth/signin');
+  router.push('/');
       }
     }
   }, [status, router]);
@@ -568,7 +568,7 @@ export async function getServerSideProps(ctx){
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
   if(!session){
     const cb = encodeURIComponent('/users/profile');
-    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  return { redirect: { destination: `/?callbackUrl=${cb}`, permanent:false } };
   }
   return { props: {} };
 }

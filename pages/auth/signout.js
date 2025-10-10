@@ -8,7 +8,7 @@ export default function SignOut() {
   
   useEffect(() => {
     const timer = setTimeout(() => {
-      signOut({ callbackUrl: '/' });
+  signOut({ callbackUrl: '/auth/signin' });
     }, 5000);
     
     const interval = setInterval(() => {

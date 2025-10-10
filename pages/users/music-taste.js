@@ -23,7 +23,7 @@ export default function MusicTastePage() {
     if (status === 'unauthenticated') {
       try {
         const cb = encodeURIComponent('/users/music-taste');
-        router.replace(`/auth/signin?callbackUrl=${cb}`);
+  router.replace(`/?callbackUrl=${cb}`);
       } catch {}
     }
   }, [status, router]);
@@ -257,7 +257,7 @@ export async function getServerSideProps(ctx){
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
   if(!session){
     const cb = encodeURIComponent('/users/music-taste');
-    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  return { redirect: { destination: `/?callbackUrl=${cb}`, permanent:false } };
   }
   return { props: {} };
 }

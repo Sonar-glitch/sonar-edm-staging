@@ -6,7 +6,7 @@ import DashboardMobile from '../../components/DashboardMobile';
 export async function getServerSideProps(ctx) {
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
   if (!session) {
-    return { redirect: { destination: '/api/auth/signin', permanent: false } };
+  return { redirect: { destination: '/auth/signin', permanent: false } };
   }
   return { props: {} };
 }

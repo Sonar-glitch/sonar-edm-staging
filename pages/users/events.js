@@ -204,7 +204,7 @@ export default function Events() {
         <div className={styles.unauthorizedContainer}>
           <h1 className={styles.title}>Connect to Discover Events</h1>
           <p className={styles.subtitle}>Sign in with Spotify to find events that match your music taste</p>
-          <Link href="/api/auth/signin" className={styles.connectButton}>
+          <Link href="/auth/signin" className={styles.connectButton}>
             Connect with Spotify
           </Link>
         </div>
@@ -327,7 +327,7 @@ export async function getServerSideProps(ctx){
   const session = await getServerSession(ctx.req, ctx.res, authOptions);
   if(!session){
     const cb = encodeURIComponent('/users/events');
-    return { redirect: { destination: `/auth/signin?callbackUrl=${cb}`, permanent:false } };
+  return { redirect: { destination: `/?callbackUrl=${cb}`, permanent:false } };
   }
   return { props: {} };
 }
