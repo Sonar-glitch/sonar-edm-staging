@@ -4,6 +4,7 @@ const NextAuth = require("next-auth").default;
 const SpotifyProvider = require("next-auth/providers/spotify").default;
 
 export const authOptions = {
+  trustHost: true,
   providers: [
     SpotifyProvider({
       clientId: process.env.SPOTIFY_CLIENT_ID,
