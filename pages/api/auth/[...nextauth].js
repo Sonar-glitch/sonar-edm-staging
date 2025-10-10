@@ -102,10 +102,6 @@ export const authOptions = {
       
       return session;
     },
-    async redirect({ url, baseUrl }) {
-      // Always redirect to dashboard after login
-      return `${baseUrl}/users/dashboard`;
-    }
   },
   pages: {
   // Use orb homepage as the canonical sign-in surface
