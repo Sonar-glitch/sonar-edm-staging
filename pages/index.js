@@ -25,6 +25,7 @@ export default function RootLogin() {
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [userExists, setUserExists] = useState(null);
   const [isCheckingUser, setIsCheckingUser] = useState(false);
+  const [authError, setAuthError] = useState(null);
 
   // Redirect authenticated users
   useEffect(() => {
@@ -33,13 +34,27 @@ export default function RootLogin() {
     }
   }, [status, session, router]);
 
+  // Surface auth error codes if NextAuth bounced back with an error
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get('error');
+    if (err) setAuthError(err);
+  }, []);
+
   const handleSocialLogin = async (service) => {
     setIsLoading(true);
     setAuthMethod('social');
     try {
       if (service === 'spotify') {
+        // Prefer hard navigation to NextAuth provider endpoint to avoid SPA throttling
+        const url = `/api/auth/signin/spotify?callbackUrl=${encodeURIComponent('/users/dashboard')}`;
+        if (typeof window !== 'undefined') {
+          window.location.assign(url);
+          return;
+        }
         await signIn('spotify', { callbackUrl: '/users/dashboard' });
-        return; // redirect happens
+        return; // redirect happens (SSR fallback)
       }
       await new Promise(r => setTimeout(r, 900));
     } finally { setIsLoading(false); }
@@ -111,6 +126,12 @@ export default function RootLogin() {
               <div className="text-center space-y-4 w-full">
                 <div className="space-y-3">
                   <p className="text-[#00E8FF] text-xl font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
+                  {authError && (
+                    <div className="text-sm rounded-md px-3 py-2 mx-auto max-w-sm" style={{background:'rgba(255,0,0,0.08)', border:'1px solid rgba(255,0,0,0.25)'}}>
+                      <span className="font-semibold text-red-300">Sign-in failed</span>
+                      <span className="text-red-200"> — please try again. {authError === 'Configuration' ? 'Server configuration issue.' : ''}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-center gap-6 text-xs font-medium tracking-wide">
                     {['Connect','Find','Experience'].map((label,i,arr)=> (
                       <React.Fragment key={label}>
