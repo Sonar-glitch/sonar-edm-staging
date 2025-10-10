@@ -8,11 +8,12 @@ export const authOptions = {
     SpotifyProvider({
       clientId: process.env.SPOTIFY_CLIENT_ID,
       clientSecret: process.env.SPOTIFY_CLIENT_SECRET,
-      // Use explicit authorization URL to avoid provider param parsing edge-cases
-      authorization: `https://accounts.spotify.com/authorize?scope=${encodeURIComponent(
-        "user-read-email user-top-read user-read-recently-played user-read-private user-library-read"
-      )}`,
-      checks: ["state"],
+      authorization: {
+        url: 'https://accounts.spotify.com/authorize',
+        params: {
+          scope: 'user-read-email user-top-read user-read-recently-played user-read-private user-library-read'
+        }
+      }
     })
   ],
   // Surface a clear log when env is not configured in staging
