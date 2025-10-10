@@ -39,8 +39,8 @@ export default function RootLogin() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const err = params.get('error');
-    if (err) setAuthError(err);
-  }, []);
+    setAuthError(err || null);
+  }, [router.asPath]);
 
   const handleSocialLogin = async (service) => {
     setIsLoading(true);
@@ -134,9 +134,13 @@ export default function RootLogin() {
                 <div className="space-y-3">
                   <p className="text-[#00E8FF] text-xl font-semibold tracking-wide">Sync Your Sound. Unlock Your Vibe.</p>
                   {authError && (
-                    <div className="text-sm rounded-md px-3 py-2 mx-auto max-w-sm" style={{background:'rgba(255,0,0,0.08)', border:'1px solid rgba(255,0,0,0.25)'}}>
-                      <span className="font-semibold text-red-300">Sign-in failed</span>
-                      <span className="text-red-200"> — please try again. {authError === 'Configuration' ? 'Server configuration issue.' : ''}</span>
+                    <div className="text-sm rounded-md px-3 py-2 mx-auto max-w-sm flex items-start gap-2" style={{background:'rgba(255,0,0,0.08)', border:'1px solid rgba(255,0,0,0.25)'}}>
+                      <div className="flex-1">
+                        <span className="font-semibold text-red-300">Sign-in failed</span>
+                        <span className="text-red-200"> — please try again.</span>
+                        <div className="opacity-70 text-red-200 mt-0.5">{authError}</div>
+                      </div>
+                      <button aria-label="Dismiss" className="text-red-200 opacity-70 hover:opacity-100 text-xs" onClick={() => { setAuthError(null); try { const url = new URL(window.location.href); url.searchParams.delete('error'); window.history.replaceState({}, '', url.toString()); } catch {} }}>✕</button>
                     </div>
                   )}
                   <div className="flex items-center justify-center gap-6 text-xs font-medium tracking-wide">

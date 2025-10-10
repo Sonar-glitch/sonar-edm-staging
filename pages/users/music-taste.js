@@ -66,7 +66,7 @@ export default function MusicTastePage() {
 
         setProfile(normalized);
         setDataSource({
-          spotify: { isReal: !!session, lastFetch: Date.now() },
+          spotify: { isReal: !!up?.spotifyConnected, lastFetch: Date.now() },
           soundstat: { isReal: (up?.soundCharacteristics?.trackCount || 0) > 0 }
         });
 

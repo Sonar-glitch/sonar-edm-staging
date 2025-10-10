@@ -58,6 +58,7 @@ export default async function handler(req, res) {
           phase2Enabled: true,
           enhancedAt: enhancedProfile.enhancedAt,
           dataSource: 'live',
+          spotifyConnected: true,
           lastUpdated: new Date(),
           
           // Legacy compatibility
@@ -94,6 +95,7 @@ export default async function handler(req, res) {
           temporalPattern: getDefaultTemporalProfile(),
           phase2Enabled: false,
           dataSource: 'fallback',
+          spotifyConnected: true,
           errorCode: 'ENHANCED_PROFILE_UNAVAILABLE',
           lastUpdated: new Date(),
           tasteEvolution: [],
@@ -120,6 +122,7 @@ export default async function handler(req, res) {
         const databaseProfile = {
           ...storedProfile,
           dataSource: 'database',
+          spotifyConnected: !!session.accessToken,
           errorCode: 'LIVE_APIS_UNAVAILABLE',
           lastUpdated: new Date(storedProfile.lastUpdated)
         };
@@ -133,9 +136,10 @@ export default async function handler(req, res) {
     // FINAL FALLBACK: Default profile with error indication
     console.log('🚨 All profile sources failed, returning default profile');
     
-    const defaultProfile = getFallbackTasteProfile(userId);
+  const defaultProfile = getFallbackTasteProfile(userId);
     defaultProfile.dataSource = 'error';
     defaultProfile.errorCode = 'ALL_SOURCES_FAILED';
+  defaultProfile.spotifyConnected = false;
     
     return res.status(200).json(defaultProfile);
 

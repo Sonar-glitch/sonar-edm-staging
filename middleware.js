@@ -23,6 +23,8 @@ export default withAuth(
 export const config = {
   matcher: [
     '/users/:path*',
-    '/api/user/:path*'
+    '/api/user/:path*',
+    // Also guard legacy redirect entry so SSR can redirect unauthenticated safely
+    '/music-taste'
   ],
 };

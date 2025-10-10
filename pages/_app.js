@@ -34,6 +34,14 @@ function Auth({ children, requiredAuth }) {
     // Only run on client side
     if (typeof window === "undefined") return;
 
+    // Defense-in-depth: block any /users/* route on client when unauthenticated
+    // even if a page forgot to set Component.auth. SSR also enforces this.
+    if (!isUser && !loading && currentPath.startsWith('/users')) {
+      const cb = encodeURIComponent(currentPath);
+      router.push(`/?callbackUrl=${cb}`);
+      return;
+    }
+
     // If authentication is required but user is not logged in, redirect to login
     if (requiredAuth && !loading && !isUser) {
       router.push("/");
