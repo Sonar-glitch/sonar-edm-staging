@@ -199,11 +199,12 @@ export default async function handler(req, res) {
         formattedProfile.recentTracks = existingProfile.recentTracks.map(t=>({ id: t.id||t.trackId||t.uri, name: t.name||t.track||t.title, artist: t.artist||t.artists?.[0]?.name||t.artistName, playedAt: t.playedAt||t.played_at||t.playedAtDate||t.playedAtISO }));
       }
 
-      // If cached profile is missing tracks but we have a Spotify token, fetch lightweight lists
+      // If cached profile is missing tracks/artists and we have a Spotify token, fetch lightweight lists
       try {
         const needsTop = !Array.isArray(formattedProfile.topTracks) || formattedProfile.topTracks.length===0;
         const needsRecent = !Array.isArray(formattedProfile.recentTracks) || formattedProfile.recentTracks.length===0;
-        if (session.accessToken && (needsTop || needsRecent)) {
+        const needsArtists = !(Array.isArray(existingProfile?.topArtists) && existingProfile.topArtists.length>0);
+        if (session.accessToken && (needsTop || needsRecent || needsArtists)) {
           const fetchMod = (await import('node-fetch')).default;
           if (needsTop) {
             const r = await fetch('https://api.spotify.com/v1/me/top/tracks?limit=20&time_range=medium_term', { headers:{ Authorization:`Bearer ${session.accessToken}` } });
@@ -214,6 +215,18 @@ export default async function handler(req, res) {
                 formattedProfile.topTracks = mapped;
                 // Persist for future cached reads
                 try { const { db } = await connectToDatabase(); await db.collection('user_sound_profiles').updateOne({ $or:[{ userId }, { email: normalizedEmail }] }, { $set: { topTracks: mapped } }); } catch {}
+              }
+            }
+          }
+          if (needsArtists) {
+            const ra = await fetch('https://api.spotify.com/v1/me/top/artists?limit=20&time_range=medium_term', { headers:{ Authorization:`Bearer ${session.accessToken}` } });
+            if (ra.ok) {
+              const ja = await ra.json();
+              const items = Array.isArray(ja?.items)? ja.items: [];
+              const n = items.length || 1;
+              const topArtists = items.map((a,idx)=>({ name: a?.name, weight: +((n-idx)/n).toFixed(3) })).filter(a=> !!a.name);
+              if (topArtists.length) {
+                try { await db.collection('user_sound_profiles').updateOne({ $or:[{ userId }, { email: normalizedEmail }] }, { $set: { topArtists } }); } catch {}
               }
             }
           }
