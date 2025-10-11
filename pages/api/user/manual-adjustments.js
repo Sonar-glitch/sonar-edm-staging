@@ -61,12 +61,13 @@ export default async function handler(req, res) {
     const userKey = (session.user.id || session.user.email || '').toLowerCase();
     if (!userKey) return res.status(400).json({ error: 'Missing user identifier' });
 
-    const { db } = await connectToDatabase();
-    const coll = db.collection('user_taste_profiles');
+  const { db } = await connectToDatabase();
+  const coll = db.collection('user_taste_profiles');
+  const orFilter = { $or: [{ userId: userKey }, { userEmail: userKey }] };
 
     if (req.method === 'GET') {
       const doc = await coll.findOne(
-        { userId: userKey },
+        orFilter,
         { projection: { manual_adjustments: 1, manualGenreOverrides: 1, blocked_artists: 1, excluded_genres: 1, updatedAt: 1 } }
       );
       const legacy = doc?.manual_adjustments || {};
@@ -112,22 +113,43 @@ export default async function handler(req, res) {
       // If all boosts were reset to neutral (i.e., overrides empty or all 50), clear persisted maps to avoid stale UI
       const isEmpty = Object.keys(manualGenreOverrides||{}).length === 0;
       if (isEmpty && excluded_genres.length === 0 && blocked_artists.length === 0) {
-        await coll.updateOne(
-          { userId: userKey },
+        await coll.updateMany(
+          orFilter,
           { $unset: { manual_adjustments: "", manualGenreOverrides: "" }, $set: { updatedAt: now } },
-          { upsert: true }
+          { upsert: false }
         );
+        // If no doc existed, create a minimal one to carry updatedAt for consistency
+        const maybe = await coll.findOne(orFilter, { projection: { _id: 1 } });
+        if (!maybe) {
+          await coll.updateOne(
+            { userId: userKey },
+            { $set: { userId: userKey, updatedAt: now } },
+            { upsert: true }
+          );
+        }
         // Also clear any legacy user_genre_overrides doc to prevent overridePct dominating final weights
         try {
           const legacy = db.collection('user_genre_overrides');
           await legacy.deleteOne({ userKey });
         } catch {}
+        // Clear legacy manual adjustments collection if present
+        try {
+          const legacyAdj = db.collection('user_manual_adjustments');
+          await legacyAdj.deleteOne({ userKey });
+        } catch {}
       } else {
-        await coll.updateOne(
-          { userId: userKey },
+        const res = await coll.updateMany(
+          orFilter,
           { $set: payload },
-          { upsert: true }
+          { upsert: false }
         );
+        if (res.matchedCount === 0) {
+          await coll.updateOne(
+            { userId: userKey },
+            { $set: { userId: userKey, ...payload } },
+            { upsert: true }
+          );
+        }
       }
 
       const manual_adjustments = {

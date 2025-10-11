@@ -69,8 +69,9 @@ export default function ProfilePage() {
       setLoading(true);
       setError(null);
 
-      // Fetch taste data
-      const tasteResponse = await fetch('/api/spotify/user-taste');
+  // Fetch taste data (legacy) and unified combined taste for final genre scores
+  const tasteResponse = await fetch('/api/spotify/user-taste');
+  const combinedResponse = await fetch('/api/user/taste-combined');
       
       // Fetch user events
       const eventsResponse = await fetch('/api/user/events');
@@ -83,6 +84,7 @@ export default function ProfilePage() {
       }
 
       const tasteData = await tasteResponse.json();
+      const tasteCombined = combinedResponse.ok ? await combinedResponse.json() : null;
       let eventsData = { past: [], upcoming: [] };
       let statsData = { 
         eventCount: 0, 
@@ -111,7 +113,20 @@ export default function ProfilePage() {
           location: statsData.location || 'Not set'
         },
         taste: {
-          genreProfile: tasteData.genreProfile || {},
+          // Use taste-combined final weights to populate radar so it's consistent with Music Taste
+          genreProfile: (()=>{
+            try{
+              const rows = Array.isArray(tasteCombined?.genres) ? tasteCombined.genres.slice(0,8) : [];
+              if(!rows.length) return (tasteData.genreProfile || {});
+              const out = {};
+              for(const g of rows){
+                const name = String(g.name||g.genre||'').toLowerCase(); if(!name) continue;
+                const pct = Math.round(((g.final!=null? g.final: g.weight)||0) * 100);
+                out[name] = pct;
+              }
+              return out;
+            } catch { return (tasteData.genreProfile || {}); }
+          })(),
           topArtists: tasteData.topArtists?.items || [],
           topTracks: tasteData.topTracks?.items || [],
           mood: tasteData.mood

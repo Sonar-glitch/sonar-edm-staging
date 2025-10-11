@@ -40,7 +40,7 @@ export default async function handler(req,res){
   const manual = toBuckets(overridesMap) || tasteProfileDoc?.manual_adjustments || manualLegacyDoc?.manual_adjustments || {};
   const overrides = {}; // ignore deprecated absolute overrides to keep views in sync
     const interest = fullProfile?.incrementalInterest || { genres:{}, artists:{} };
-    const weekly = tasteDoc?.weeklyDeltas || {};
+  const weekly = tasteDoc?.weeklyDeltas || {};
 
     // Build base genres list
     const rawGenres = Array.isArray(tasteDoc?.genrePreferences) ? tasteDoc.genrePreferences : (Array.isArray(tasteDoc?.topGenres)? tasteDoc.topGenres: []);
@@ -139,12 +139,27 @@ export default async function handler(req,res){
       (Array.isArray(topTracks)? topTracks.length:0)
     ) || 0;
 
+    // Diagnostics
+    const weeklyObj = Array.isArray(weekly.genres||weekly.topGenres) ? null : (weekly.genres||weekly.topGenres||{});
+    const hasWeekly = weeklyObj ? Object.keys(weeklyObj).length > 0 : false;
+    const manualCount = Object.keys(manual.boosted_genres||{}).length + Object.keys(manual.disliked_genres||{}).length;
+    const interestCounts = {
+      genres: Object.keys(interest.genres||{}).length,
+      artists: Object.keys(interest.artists||{}).length
+    };
+    const metaDiag = {
+      hasWeekly,
+      weeklyUpdatedAt: tasteDoc?.weeklyDeltas?.updatedAt || null,
+      manualBuckets: manualCount,
+      interestCounts,
+    };
+
     return res.status(200).json({
       genres: genreRows.sort((a,b)=> b.final - a.final),
       artists: artistRows.sort((a,b)=> b.final - a.final),
       sound,
       topTracks,
-      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18' }
+      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18', ...metaDiag }
     });
   } catch(e){
     console.error('taste-combined error', e);
