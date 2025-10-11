@@ -738,6 +738,7 @@ function ManualAdjustmentsPanel(){
 // ---------- Taste Combined Panel (new) ----------
 function TasteCombinedPanel(){
   const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
+  const [build,setBuild]=useState({ state:'idle', progress:0, sections:{} });
   const loadAll= async()=>{
     const [c,p,a]=await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
@@ -746,11 +747,32 @@ function TasteCombinedPanel(){
     ]); setData(c); setTp(p); setAudioStatus(a);
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  // Auto-start background build and poll status until complete
+  useEffect(()=>{ let cancel=false; let timer=null;
+    (async()=>{
+      try{ await fetch('/api/user/taste-build', { method:'POST' }); } catch{}
+      const poll= async()=>{
+        try{
+          const r=await fetch('/api/user/taste-build');
+          if(r.ok){
+            const j=await r.json();
+            if(!cancel){ setBuild(j.status||{state:'idle',progress:0,sections:{}}); }
+            const terminal = (j?.status?.state==='complete' || j?.status?.state==='error');
+            if(terminal && timer){ clearInterval(timer); timer=null; }
+          }
+        }catch{}
+      };
+      await poll();
+      timer = setInterval(async()=>{ await poll(); await loadAll(); }, 4000);
+    })();
+    return ()=>{ cancel=true; if(timer) clearInterval(timer); };
+  },[]);
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
   const freshness = audioStatus?.freshness;
   const ds = tp?.dataSources || {};
   const anyReal = Object.values(ds).some(m=> m && m.isRealData);
-  const demoMode = (!anyReal && tracksAnalyzed===0) || tp?.demoMode || audioStatus?.demoMode;
+  // Strict: only demo if ALL sources are non-real AND nothing analyzed
+  const demoMode = (!anyReal && tracksAnalyzed===0);
   const sourceLabel = demoMode? 'demo':'real';
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
@@ -762,6 +784,19 @@ function TasteCombinedPanel(){
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Summary (All Sources)</h2>
+    {/* Build status banner */}
+    {build?.state && build.state!=='complete' && (
+      <Card><CardContent className="text-xs">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="px-2 py-0.5 rounded bg-white/10">Building</span>
+            <span>{Math.round(build.progress||0)}%</span>
+            {build?.error && <span className="text-red-400">{String(build.error)}</span>}
+          </div>
+          <div className="text-[10px] opacity-70">spotify: {build?.sections?.spotify?.state||'idle'} • audio: {build?.sections?.audio?.state||'idle'} • persist: {build?.sections?.persist?.state||'idle'}</div>
+        </div>
+      </CardContent></Card>
+    )}
     {loading && <Card><CardContent className="text-xs opacity-60">Loading taste summary…</CardContent></Card>}
     {error && <Card><CardContent className="text-xs text-red-400">Failed: {error}</CardContent></Card>}
     {!loading && !error && data && <>

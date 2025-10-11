@@ -35,6 +35,8 @@ export default function MusicTastePage() {
       try {
         setLoading(true);
         setError(null);
+        // Kick off background taste build (idempotent) and do not block UI
+        try { await fetch('/api/user/taste-build', { method:'POST' }); } catch {}
         // Use enhanced weighted taste profile (Phase 2) so we show weighted values, not averages
         const res = await fetch('/api/user/enhanced-taste-profile');
         if (!res.ok) throw new Error(`Failed to load enhanced taste profile (${res.status})`);
@@ -101,6 +103,18 @@ export default function MusicTastePage() {
     load();
   }, [status, session?.user?.email]);
 
+  // Poll builder status for progress banner while on page
+  const [build, setBuild] = useState({ state:'idle', progress:0, sections:{} });
+  useEffect(()=>{
+    if(status!=='authenticated') return;
+    let cancel=false; let id=null;
+    const poll = async()=>{
+      try{ const r=await fetch('/api/user/taste-build'); if(r.ok){ const j=await r.json(); if(!cancel){ setBuild(j.status||{state:'idle',progress:0,sections:{}}); } } }catch{}
+    };
+    (async()=>{ await poll(); id=setInterval(async()=>{ await poll(); }, 4000); })();
+    return ()=>{ cancel=true; if(id) clearInterval(id); };
+  },[status]);
+
   const toKey = (g) => String(g || '').trim().toLowerCase();
   const setOverride = (genre, value) => {
     setGenreOverrides((prev) => ({ ...prev, [toKey(genre)]: Math.max(0, Math.min(100, Number(value) || 0)) }));
@@ -160,6 +174,15 @@ export default function MusicTastePage() {
       <Navigation />
       <main className="max-w-4xl mx-auto px-4 py-6">
   <h1 className="text-xl font-semibold mb-4" style={{ background:'linear-gradient(135deg,var(--tiko-gradient-start),var(--tiko-gradient-end))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Your Music Taste</h1>
+        {build?.state && build.state!=='complete' && (
+          <div className="mb-4 text-xs bg-white/5 border border-white/10 rounded-md p-2 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-white/10">Building</span>
+              <span>{Math.round(build.progress||0)}%</span>
+            </div>
+            <div className="opacity-70">spotify: {build?.sections?.spotify?.state||'idle'} • audio: {build?.sections?.audio?.state||'idle'} • persist: {build?.sections?.persist?.state||'idle'}</div>
+          </div>
+        )}
         {loading && <div className="text-white/70">Loading…</div>}
         {error && <div className="text-red-400">{error}</div>}
         {!loading && !error && profile && (

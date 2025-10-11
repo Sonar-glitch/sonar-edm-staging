@@ -660,7 +660,7 @@ function jaccardSimilarity(aList, bList) {
   if (a.size === 0 || b.size === 0) return 0;
   let inter = 0;
   a.forEach((v) => { if (b.has(v)) inter += 1; });
-  return inter / (a.size + b.size - inter);
+  a.forEach((v) => { if (b.has(v)) inter += 1; });
 }
 
 function cosineSimilarity(vecA, vecB, keys) {

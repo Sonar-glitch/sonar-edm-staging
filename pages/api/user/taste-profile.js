@@ -103,12 +103,16 @@ export default async function handler(req, res) {
     const isProfileFresh = existingProfile && 
       existingProfile.profileBuiltAt && 
       (Date.now() - new Date(existingProfile.profileBuiltAt).getTime()) < (6 * 60 * 60 * 1000); // 6 hours
+    const hasAudio = !!(
+      (existingProfile && (existingProfile.tracksAnalyzed || existingProfile.trackCount)) ||
+      (existingProfile && existingProfile.soundCharacteristicsSummary && existingProfile.soundCharacteristicsSummary.tracksAnalyzed)
+    );
 
   // Fetch manual adjustments in parallel once we know user key/email
   const manualColl = db.collection('user_manual_adjustments');
   const manualDocPromise = manualColl.findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
 
-  if (!force && existingProfile && isProfileFresh) {
+  if (!force && existingProfile && isProfileFresh && hasAudio) {
       console.log(`✅ Using cached Essentia profile for user: ${userId}`);
       
       // Format for frontend consumption
@@ -471,9 +475,102 @@ export default async function handler(req, res) {
                 return res.status(200).json(formattedProfile);
               } else {
                 console.warn(`⚠️ Essentia analysis failed: ${essentiaProfile.error}`);
+                // Fallback to basic Spotify profile if we have top tracks
+                try {
+                  const lightweightTopTracks = (topTracksData.items||[]).slice(0,50).map(t=>({ id:t.id, name:t.name, artist:t.artists?.[0]?.name }));
+                  // Derive top artists by frequency
+                  const counts = {};
+                  (topTracksData.items||[]).forEach(t=>{ const nm=t?.artists?.[0]?.name; if(!nm) return; const key=String(nm).toLowerCase(); counts[key]=(counts[key]||0)+1; });
+                  const entries = Object.entries(counts).sort((a,b)=> b[1]-a[1]);
+                  const maxCnt = entries[0]?.[1] || 1;
+                  const derivedTopArtists = entries.map(([name,count])=>({ name, weight:+(count/maxCnt).toFixed(3) }));
+                  await db.collection('user_sound_profiles').updateOne(
+                    { $or:[ { userId }, { userId: normalizedEmail } ] },
+                    {
+                      $set: {
+                        userId,
+                        email: normalizedEmail,
+                        sourceType: 'spotify_top_only',
+                        topTracks: lightweightTopTracks,
+                        topArtists: derivedTopArtists,
+                        trackCount: lightweightTopTracks.length,
+                        tracksAnalyzed: 0,
+                        profileBuiltAt: new Date()
+                      }
+                    },
+                    { upsert: true }
+                  );
+                  const basicProfile = {
+                    userId,
+                    genrePreferences: (genrePreferences||[]),
+                    soundCharacteristics: {
+                      danceability: { value: 0.7, source: 'spotify_basic_estimate' },
+                      energy: { value: 0.65, source: 'spotify_basic_estimate' },
+                      valence: { value: 0.5, source: 'spotify_basic_estimate' },
+                      acousticness: { value: 0.3, source: 'spotify_basic_estimate' },
+                      trackCount: lightweightTopTracks.length,
+                      confidence: 0.5
+                    },
+                    dataSources: {
+                      genreProfile: {
+                        isRealData: true,
+                        tracksAnalyzed: lightweightTopTracks.length,
+                        confidence: 0.6,
+                        source: 'spotify_top_tracks_inferred',
+                        timePeriod: 'last_6_months_top_tracks',
+                        description: 'inferred from Spotify top tracks',
+                        lastFetch: new Date().toISOString(),
+                        error: null
+                      },
+                      soundCharacteristics: {
+                        isRealData: false,
+                        tracksAnalyzed: 0,
+                        confidence: 0.4,
+                        source: 'estimated',
+                        timePeriod: 'last_6_months_top_tracks',
+                        description: 'estimated from inferred genres',
+                        lastFetch: new Date().toISOString(),
+                        error: null
+                      },
+                      seasonalProfile: {
+                        isRealData: false,
+                        tracksAnalyzed: 0,
+                        confidence: 0.3,
+                        source: 'estimated',
+                        timePeriod: 'demo_data',
+                        description: 'seasonal preferences estimated',
+                        lastFetch: new Date().toISOString(),
+                        error: null
+                      }
+                    },
+                    topTracks: lightweightTopTracks,
+                    lastUpdated: new Date(),
+                    demoMode: false
+                  };
+                  // Flatten soundCharacteristics to 0-1 for consumers
+                  basicProfile.soundCharacteristicsRaw = basicProfile.soundCharacteristics;
+                  const flat={};
+                  for (const [k,v] of Object.entries(basicProfile.soundCharacteristics)) {
+                    if (v && typeof v === 'object' && typeof v.value === 'number') flat[k] = v.value <=1 ? v.value : v.value/100;
+                  }
+                  basicProfile.soundCharacteristics = flat;
+                  return res.status(200).json(basicProfile);
+                } catch {}
               }
             } else {
               console.warn(`⚠️ Essentia service call failed: ${essentiaResponse.status}`);
+              // Try basic Spotify profile return if we had top tracks
+              try {
+                if (Array.isArray(topTracksData?.items) && topTracksData.items.length) {
+                  const lightweightTopTracks = topTracksData.items.slice(0,50).map(t=>({ id:t.id, name:t.name, artist:t.artists?.[0]?.name }));
+                  await db.collection('user_sound_profiles').updateOne(
+                    { $or:[ { userId }, { userId: normalizedEmail } ] },
+                    { $set: { userId, email: normalizedEmail, topTracks: lightweightTopTracks, trackCount: lightweightTopTracks.length, profileBuiltAt: new Date(), sourceType: 'spotify_top_only' }},
+                    { upsert: true }
+                  );
+                  return res.status(200).json({ userId, topTracks: lightweightTopTracks, demoMode: false, dataSources:{ genreProfile:{ isRealData:true, tracksAnalyzed: lightweightTopTracks.length, source:'spotify_top_tracks_inferred' }, soundCharacteristics:{ isRealData:false, tracksAnalyzed:0, source:'estimated' } } });
+                }
+              } catch {}
             }
           } else {
             console.warn(`⚠️ No top tracks found for user: ${userId}`);
