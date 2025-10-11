@@ -747,23 +747,22 @@ function TasteCombinedPanel(){
     ]); setData(c); setTp(p); setAudioStatus(a);
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  // Auto-start background build and poll status until complete
+  // Poll build status if running; do not auto-start
   useEffect(()=>{ let cancel=false; let timer=null;
     (async()=>{
-      try{ await fetch('/api/user/taste-build', { method:'POST' }); } catch{}
       const poll= async()=>{
         try{
           const r=await fetch('/api/user/taste-build');
           if(r.ok){
             const j=await r.json();
             if(!cancel){ setBuild(j.status||{state:'idle',progress:0,sections:{}}); }
-            const terminal = (j?.status?.state==='complete' || j?.status?.state==='error');
-            if(terminal && timer){ clearInterval(timer); timer=null; }
+            const running = ['queued','fetching_spotify','essentia_analyzing'].includes(j?.status?.state);
+            if(!running && timer){ clearInterval(timer); timer=null; }
+            if(running && !timer){ timer = setInterval(async()=>{ await poll(); await loadAll(); }, 4000); }
           }
         }catch{}
       };
       await poll();
-      timer = setInterval(async()=>{ await poll(); await loadAll(); }, 4000);
     })();
     return ()=>{ cancel=true; if(timer) clearInterval(timer); };
   },[]);

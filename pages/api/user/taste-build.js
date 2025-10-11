@@ -96,13 +96,19 @@ export default async function handler(req,res){
     return res.status(200).json({ ok:true, status: doc?.buildStatus || { state:'idle', progress:0 }, trackCount: doc?.trackCount||0, tracksAnalyzed: doc?.tracksAnalyzed || doc?.soundCharacteristicsSummary?.tracksAnalyzed || 0 });
   }
   if (req.method === 'POST') {
-    // idempotent start: if already running, just return current status
-    const doc = await db.collection('user_sound_profiles').findOne({ $or:[ { userId: userKey }, { email: userKey } ] }, { projection:{ buildStatus:1 } });
+    // Idempotent start: if already running or recently completed, do not start
+    const force = req.query.force === '1' || req.query.force === 'true' || req.body?.force === true;
+    const doc = await db.collection('user_sound_profiles').findOne({ $or:[ { userId: userKey }, { email: userKey } ] }, { projection:{ buildStatus:1, profileBuiltAt:1 } });
     const state = doc?.buildStatus?.state;
     if (state && ['queued','fetching_spotify','essentia_analyzing'].includes(state)) {
       return res.status(202).json({ ok:true, started:false, status: doc.buildStatus });
     }
-    // mark queued and kick off async build
+    const lastBuilt = doc?.buildStatus?.updatedAt || doc?.profileBuiltAt;
+    const freshMs = 6 * 60 * 60 * 1000; // 6h freshness window
+    if (!force && lastBuilt && (Date.now() - new Date(lastBuilt).getTime()) < freshMs) {
+      return res.status(200).json({ ok:true, started:false, status: doc?.buildStatus || { state:'complete', progress:100 } });
+    }
+    // Mark queued and kick off async build
     await updateStatus(db, userKey, { state:'queued', progress:0, error:null });
     setTimeout(()=>{ startBuild(db, session.accessToken, userKey); }, 10);
     return res.status(202).json({ ok:true, started:true });

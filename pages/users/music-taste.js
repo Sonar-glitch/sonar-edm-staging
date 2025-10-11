@@ -6,6 +6,7 @@ import { authOptions } from '../api/auth/[...nextauth]';
 import Head from 'next/head';
 import CompactMusicTaste from '@/components/CompactMusicTaste';
 import Navigation from '@/components/Navigation';
+import { useCallback } from 'react';
 
 export default function MusicTastePage() {
   const { data: session, status } = useSession();
@@ -17,6 +18,10 @@ export default function MusicTastePage() {
   const [genreOverrides, setGenreOverrides] = useState({});
   const [vibePrefs, setVibePrefs] = useState({ venue: [], eventType: [], ticketPrice: [], distance: [] });
   const [saving, setSaving] = useState(false);
+  const [orderSaving, setOrderSaving] = useState(false);
+  const [topArtists, setTopArtists] = useState([]);
+  const [topTracks, setTopTracks] = useState([]);
+  const [manualOrder, setManualOrder] = useState({ artists: [], tracks: [] });
 
   // Hard-auth gate: if not authenticated, redirect and render no stats
   useEffect(() => {
@@ -35,8 +40,6 @@ export default function MusicTastePage() {
       try {
         setLoading(true);
         setError(null);
-        // Kick off background taste build (idempotent) and do not block UI
-        try { await fetch('/api/user/taste-build', { method:'POST' }); } catch {}
         // Use enhanced weighted taste profile (Phase 2) so we show weighted values, not averages
         const res = await fetch('/api/user/enhanced-taste-profile');
         if (!res.ok) throw new Error(`Failed to load enhanced taste profile (${res.status})`);
@@ -72,6 +75,20 @@ export default function MusicTastePage() {
           soundstat: { isReal: (up?.soundCharacteristics?.trackCount || 0) > 0 }
         });
 
+        // Load current order sources
+        try {
+          const ord = await fetch('/api/user/manual-order');
+          if(ord.ok){
+            const j = await ord.json();
+            setTopArtists(Array.isArray(j.topArtists)? j.topArtists.map(a=> (a?.name||a)) : []);
+            setTopTracks(Array.isArray(j.topTracks)? j.topTracks.map(t=> ({ id: t.id||t.uri, name: t.name||t.title||t.track, artist: t.artist||t.artistName })) : []);
+            setManualOrder({
+              artists: Array.isArray(j.manualOrder?.artists)? j.manualOrder.artists: [],
+              tracks: Array.isArray(j.manualOrder?.tracks)? j.manualOrder.tracks: []
+            });
+          }
+        } catch {}
+
         // Load manual genre overrides
         try {
           const r = await fetch('/api/user/genre-overrides');
@@ -103,15 +120,19 @@ export default function MusicTastePage() {
     load();
   }, [status, session?.user?.email]);
 
-  // Poll builder status for progress banner while on page
+  // Poll builder status for progress banner while on page (only if running)
   const [build, setBuild] = useState({ state:'idle', progress:0, sections:{} });
   useEffect(()=>{
     if(status!=='authenticated') return;
     let cancel=false; let id=null;
     const poll = async()=>{
-      try{ const r=await fetch('/api/user/taste-build'); if(r.ok){ const j=await r.json(); if(!cancel){ setBuild(j.status||{state:'idle',progress:0,sections:{}}); } } }catch{}
+      try{ const r=await fetch('/api/user/taste-build'); if(r.ok){ const j=await r.json(); if(!cancel){ setBuild(j.status||{state:'idle',progress:0,sections:{}}); }
+        const running = ['queued','fetching_spotify','essentia_analyzing'].includes(j?.status?.state);
+        if(running && !id){ id=setInterval(async()=>{ await poll(); }, 4000); }
+        if(!running && id){ clearInterval(id); id=null; }
+      } }catch{}
     };
-    (async()=>{ await poll(); id=setInterval(async()=>{ await poll(); }, 4000); })();
+    (async()=>{ await poll(); })();
     return ()=>{ cancel=true; if(id) clearInterval(id); };
   },[status]);
 
@@ -148,6 +169,43 @@ export default function MusicTastePage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  // Simple drag handlers without external deps
+  const onDragStart = (type, index) => (e) => { e.dataTransfer.setData('text/plain', JSON.stringify({ type, index })); };
+  const onDrop = (type, index) => async (e) => {
+    e.preventDefault();
+    const data = JSON.parse(e.dataTransfer.getData('text/plain')||'{}');
+    if(data.type!==type) return;
+    if(type==='artist'){
+      const list = [...topArtists];
+      const [moved] = list.splice(data.index,1);
+      list.splice(index,0,moved);
+      setTopArtists(list);
+      setManualOrder((m)=> ({...m, artists: list.map(a=> String(a).toLowerCase())}));
+    } else {
+      const list = [...topTracks];
+      const [moved] = list.splice(data.index,1);
+      list.splice(index,0,moved);
+      setTopTracks(list);
+      setManualOrder((m)=> ({...m, tracks: list.map(t=> String(t.id))}));
+    }
+  };
+  const onDragOver = (e)=> e.preventDefault();
+  const saveOrder = async () => {
+    try{
+      setOrderSaving(true);
+      await fetch('/api/user/manual-order', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ artists: manualOrder.artists, tracks: manualOrder.tracks }) });
+    } finally { setOrderSaving(false); }
+  };
+  const resetOrder = async () => {
+    try{
+      setOrderSaving(true);
+      await fetch('/api/user/manual-order', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ reset:true }) });
+      // reload order
+      const ord = await fetch('/api/user/manual-order');
+      if(ord.ok){ const j = await ord.json(); setTopArtists(Array.isArray(j.topArtists)? j.topArtists.map(a=> (a?.name||a)) : []); setTopTracks(Array.isArray(j.topTracks)? j.topTracks.map(t=> ({ id: t.id||t.uri, name: t.name||t.title||t.track, artist: t.artist||t.artistName })) : []); setManualOrder({ artists: [], tracks: [] }); }
+    } finally { setOrderSaving(false); }
   };
 
   // While session is restoring or redirecting, avoid showing any stats UI
@@ -188,6 +246,39 @@ export default function MusicTastePage() {
         {!loading && !error && profile && (
           <>
             <CompactMusicTaste userProfile={profile} dataSource={dataSource} />
+            {/* Reorder Top Artists */}
+            <section className="mt-6">
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="text-lg font-medium">Top Artists (Drag to reorder)</h2>
+                <div className="flex items-center gap-2">
+                  <button onClick={resetOrder} disabled={orderSaving} className="text-xs px-2 py-1 rounded border border-white/20 hover:bg-white/10">Reset</button>
+                  <button onClick={saveOrder} disabled={orderSaving} className="text-xs px-2 py-1 rounded bg-white/10 border border-white/20">{orderSaving? 'Saving…':'Save Order'}</button>
+                </div>
+              </div>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {topArtists.map((name, idx)=> (
+                  <li key={name+idx} draggable onDragStart={onDragStart('artist', idx)} onDragOver={onDragOver} onDrop={onDrop('artist', idx)} className="bg-white/5 border border-white/10 rounded-md p-2 flex items-center justify-between">
+                    <span className="text-sm text-white/80">{name}</span>
+                    <span className="text-[10px] opacity-60">#{idx+1}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Reorder Top Tracks */}
+            <section className="mt-4">
+              <div className="flex items-center justify-between mb-2"><h2 className="text-lg font-medium">Top Tracks (Drag to reorder)</h2></div>
+              <ul className="space-y-2">
+                {topTracks.map((t, idx)=> (
+                  <li key={(t.id||t.name)+idx} draggable onDragStart={onDragStart('track', idx)} onDragOver={onDragOver} onDrop={onDrop('track', idx)} className="bg-white/5 border border-white/10 rounded-md p-2">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-white/80">{t.name} <span className="text-white/50">— {t.artist}</span></span>
+                      <span className="text-[10px] opacity-60">#{idx+1}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
             {/* Baseline + Weekly Boosts UI */}
             <section className="mt-6">
               <h2 className="text-lg font-medium mb-2">Weekly Boosts</h2>

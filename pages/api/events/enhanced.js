@@ -660,7 +660,8 @@ function jaccardSimilarity(aList, bList) {
   if (a.size === 0 || b.size === 0) return 0;
   let inter = 0;
   a.forEach((v) => { if (b.has(v)) inter += 1; });
-  a.forEach((v) => { if (b.has(v)) inter += 1; });
+  const union = new Set([...a, ...b]).size || 1;
+  return inter / union;
 }
 
 function cosineSimilarity(vecA, vecB, keys) {
@@ -689,7 +690,18 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
   // Inputs from user profile/preferences
   const userTopArtists = normalizeList((userProfile?.topArtists || []).map((a) => a?.name || a));
   const userPrefArtists = normalizeList((userPrefs?.topArtists || []).map((a) => a?.name || a));
-  const userArtists = Array.from(new Set([...userTopArtists, ...userPrefArtists]));
+  // Apply manual order weighting: bring manual ranked artists to the front
+  const manualArtistOrder = Array.isArray(userProfile?.manualOrder?.artists) ? userProfile.manualOrder.artists : (Array.isArray(userPrefs?.manualOrder?.artists)? userPrefs.manualOrder.artists: []);
+  const manualSet = new Set(normalizeList(manualArtistOrder));
+  const combinedArtists = Array.from(new Set([...userTopArtists, ...userPrefArtists]));
+  const userArtists = combinedArtists.sort((a,b)=>{
+    const ai = manualArtistOrder.indexOf(a);
+    const bi = manualArtistOrder.indexOf(b);
+    if(ai===-1 && bi===-1) return 0;
+    if(ai===-1) return 1;
+    if(bi===-1) return -1;
+    return ai - bi;
+  });
   const userTopGenres = normalizeList((userProfile?.topGenres || []).map((g) => g?.label || g?.name || g?.genre || g));
   const userPrefGenres = normalizeList(userPrefs?.preferredGenres || []);
   const excluded = new Set(normalizeList(userPrefs?.excluded_genres || userProfile?.excluded_genres || []));
@@ -715,9 +727,23 @@ function computeSimilarityScoreV2(event, userProfile = {}, userPrefs = {}) {
   let artistSim = 0;
   if (eventArtists.length && userArtists.length) {
     const direct = jaccardSimilarity(eventArtists, userArtists);
+    // Small rank-aware bonus if a top-ranked manual artist appears in lineup
+    let rankBoost = 0;
+    try{
+      if(manualSet.size){
+        const hits = eventArtists.map((a)=> manualArtistOrder.indexOf(a)).filter(i=> i>=0).sort((a,b)=> a-b);
+        if(hits.length){
+          const best = hits[0];
+          if(best===0) rankBoost = 0.1; // top choice present
+          else if(best===1) rankBoost = 0.06;
+          else if(best===2) rankBoost = 0.04;
+          else rankBoost = 0.02;
+        }
+      }
+    } catch {}
     const similarFactor = 0; // placeholder, cap at 0.6 when enabled
     // Direct takes precedence; similar contributes up to 0.6
-    artistSim = Math.max(direct, Math.min(0.6, similarFactor));
+    artistSim = Math.min(1, Math.max(direct, Math.min(0.6, similarFactor)) + rankBoost);
   }
   const genreSim = (eventGenres.length && userGenres.length) ? jaccardSimilarity(eventGenres, userGenres) : 0;
   const SOUND_KEYS = ['energy', 'danceability', 'valence', 'acousticness'];
@@ -1103,6 +1129,16 @@ export default async function handler(req, res) {
           }
           if (tasteDoc?.audioHints && typeof tasteDoc.audioHints === 'object') {
             userPrefs.audioHints = tasteDoc.audioHints;
+          }
+        } catch {}
+        // Manual order from user_sound_profiles to inform artist priority
+        try {
+          const sp = await db.collection('user_sound_profiles').findOne(
+            { $or:[ { userId:userEmail }, { email:userEmail } ] },
+            { projection: { manualOrder:1 } }
+          );
+          if(sp?.manualOrder && typeof sp.manualOrder==='object'){
+            userProfile.manualOrder = sp.manualOrder;
           }
         } catch {}
         // Weekly deltas (7d liked tracks) to compute recent genre ups
