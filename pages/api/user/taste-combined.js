@@ -29,15 +29,16 @@ export default async function handler(req,res){
   const tasteProfileDoc = await db.collection('user_taste_profiles').findOne({ $or:[{ userId:userKey }, { userEmail: session.user.email.toLowerCase() }] }, { projection:{ manual_adjustments:1, manualGenreOverrides:1 } });
   const manualLegacyDoc = await db.collection('user_manual_adjustments').findOne({ userKey });
     const fullProfile = await db.collection('user_taste_profiles').findOne({ userEmail: session.user.email.toLowerCase() }); // holds incrementalInterest
-    const overridesDoc = await db.collection('user_genre_overrides')?.findOne?.({ userKey }) || null;
+  // Deprecated: old collection that stored absolute genre overrides. We now use user_taste_profiles.manualGenreOverrides only.
+  // const overridesDoc = await db.collection('user_genre_overrides')?.findOne?.({ userKey }) || null;
 
     // Normalize manual adjustments: convert manualGenreOverrides (0..100, 50=neutral) to buckets for compatibility
-    const overridesMap = (tasteProfileDoc?.manualGenreOverrides && typeof tasteProfileDoc.manualGenreOverrides==='object') ? tasteProfileDoc.manualGenreOverrides : (manualLegacyDoc?.manual_adjustments?.manualGenreOverrides||null);
+  const overridesMap = (tasteProfileDoc?.manualGenreOverrides && typeof tasteProfileDoc.manualGenreOverrides==='object') ? tasteProfileDoc.manualGenreOverrides : (manualLegacyDoc?.manual_adjustments?.manualGenreOverrides||null);
     const toBuckets = (overrides)=>{ if(!overrides) return null; const boosted={}, disliked={}; for(const [k,raw] of Object.entries(overrides)){ const v=Number(raw); if(!Number.isFinite(v)) continue; if(v>50) boosted[k]=+(((v-50)/50).toFixed(2)); else if(v<50) disliked[k]=+(((50-v)/50).toFixed(2)); }
       return { boosted_genres: boosted, disliked_genres: disliked };
     };
-    const manual = toBuckets(overridesMap) || tasteProfileDoc?.manual_adjustments || manualLegacyDoc?.manual_adjustments || {};
-    const overrides = overridesDoc?.overrides || {};
+  const manual = toBuckets(overridesMap) || tasteProfileDoc?.manual_adjustments || manualLegacyDoc?.manual_adjustments || {};
+  const overrides = {}; // ignore deprecated absolute overrides to keep views in sync
     const interest = fullProfile?.incrementalInterest || { genres:{}, artists:{} };
     const weekly = tasteDoc?.weeklyDeltas || {};
 
@@ -68,12 +69,10 @@ export default async function handler(req,res){
       const manualNet = manualBoost + manualDislike; // dislike subtracts
       const interestCount = interest.genres?.[name] || 0; // can be positive or negative once we support negative counts
       const interestAdj = scaleInterest(interestCount);
-      const overridePct = overrides[name] != null ? (overrides[name] > 1 ? overrides[name]/100 : overrides[name]) : null;
-
-      let preFinal = base + weeklyDelta + manualNet + interestAdj;
-      if(overridePct!=null) preFinal = overridePct; // overrides dominate
-      const final = clamp01(preFinal);
-      genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, interest_raw: interestCount, override: overridePct, final, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct, interest_raw: interestCount } });
+  const overridePct = null; // absolute overrides removed
+  const preFinal = base + weeklyDelta + manualNet + interestAdj;
+  const final = clamp01(preFinal);
+  genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, interest_raw: interestCount, override: overridePct, final, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct, interest_raw: interestCount } });
     }
 
     // Normalize finals to sum 1 (only genres without explicit override? for simplicity: normalize all)

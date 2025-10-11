@@ -109,11 +109,26 @@ export default async function handler(req, res) {
         updatedAt: now
       };
 
-      await coll.updateOne(
-        { userId: userKey },
-        { $set: payload },
-        { upsert: true }
-      );
+      // If all boosts were reset to neutral (i.e., overrides empty or all 50), clear persisted maps to avoid stale UI
+      const isEmpty = Object.keys(manualGenreOverrides||{}).length === 0;
+      if (isEmpty && excluded_genres.length === 0 && blocked_artists.length === 0) {
+        await coll.updateOne(
+          { userId: userKey },
+          { $unset: { manual_adjustments: "", manualGenreOverrides: "" }, $set: { updatedAt: now } },
+          { upsert: true }
+        );
+        // Also clear any legacy user_genre_overrides doc to prevent overridePct dominating final weights
+        try {
+          const legacy = db.collection('user_genre_overrides');
+          await legacy.deleteOne({ userKey });
+        } catch {}
+      } else {
+        await coll.updateOne(
+          { userId: userKey },
+          { $set: payload },
+          { upsert: true }
+        );
+      }
 
       const manual_adjustments = {
         ...overridesToBuckets(manualGenreOverrides),
