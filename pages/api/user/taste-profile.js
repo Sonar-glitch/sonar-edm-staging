@@ -330,7 +330,7 @@ export default async function handler(req, res) {
                     .map(k => ({ key: k, delta: 0, direction: 'flat' }))
                 };
 
-                // Store in database
+                // Store in database (core profile)
                 await db.collection('user_sound_profiles').replaceOne(
                   { $or: [ { userId }, { userId: normalizedEmail } ] },
                   {
@@ -356,6 +356,21 @@ export default async function handler(req, res) {
                   },
                   { upsert: true }
                 );
+
+                // Persist lightweight topTracks and derived topArtists for downstream consumers
+                try {
+                  const lightweightTopTracks = (topTracksData.items||[]).slice(0,50).map(t=>({ id:t.id, name:t.name, artist:t.artists?.[0]?.name }));
+                  // Derive top artists from track frequency with normalized weights
+                  const counts = {};
+                  (topTracksData.items||[]).forEach(t=>{ const nm=t?.artists?.[0]?.name; if(!nm) return; const key=String(nm).toLowerCase(); counts[key]=(counts[key]||0)+1; });
+                  const entries = Object.entries(counts).sort((a,b)=> b[1]-a[1]);
+                  const maxCnt = entries[0]?.[1] || 1;
+                  const derivedTopArtists = entries.map(([name,count])=>({ name, weight:+(count/maxCnt).toFixed(3) }));
+                  await db.collection('user_sound_profiles').updateOne(
+                    { $or:[ { userId }, { userId: normalizedEmail } ] },
+                    { $set: { topTracks: lightweightTopTracks, topArtists: derivedTopArtists } }
+                  );
+                } catch {}
 
                 // Format for frontend
                 const formattedProfile = {

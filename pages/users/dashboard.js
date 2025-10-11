@@ -377,6 +377,7 @@ export const DashboardPageStyles = () => (
 
     .tiko-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:9999px; border:1px solid var(--tiko-pill-border); background:var(--tiko-pill-bg); color:var(--tiko-pill-text); font-size:12px; font-weight:600; letter-spacing:0.01em; }
     .tiko-pill--active { background:var(--tiko-pill-active-bg); border-color:var(--tiko-pill-active-border); color:var(--tiko-pill-active-text); }
+  .pill-danger { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.38); color: #FCA5A5; }
     .tiko-pill .pct { opacity:0.65; font-variant-numeric:tabular-nums; }
     .tiko-section-title { font-size:13px; font-weight:700; letter-spacing:0.01em; color:var(--tiko-positive); }
     .tiko-section-title.danger { color:var(--tiko-danger); }
@@ -703,10 +704,27 @@ function ManualAdjustmentsPanel(){
 
       {/* Excluded Genres */}
       <div className="space-y-2">
-  <div className="flex items-center justify-between"><h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(Tap to exclude from taste profile)</span></h4><div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div></div>
-        <div className="flex flex-wrap gap-2">{topGenres.map(g=>{ const isExcluded=excludedSet.has(g.name); const isBoosted = !!(data?.boosted_genres||{})[g.name]; const cls = isExcluded? 'tiko-pill' : (isBoosted? 'tiko-pill tiko-pill--active': 'tiko-pill'); const baseP=Math.round((g.base||0)*100); const finalP=Math.round((g.final||0)*100); const label = g.name; return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}% • final ${finalP}%`}>
-          <span className="capitalize">{label}</span> <span className="pct">{baseP}%</span>
-        </button>; })}</div>
+        <div className="flex items-center justify-between">
+          <h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(Tap to exclude from taste profile)</span></h4>
+          <div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {topGenres.map(g=>{
+            const isExcluded=excludedSet.has(g.name);
+            const isBoosted = !!(data?.boosted_genres||{})[g.name];
+            const cls = isExcluded? 'tiko-pill pill-danger' : (isBoosted? 'tiko-pill tiko-pill--active': 'tiko-pill');
+            const baseP=Math.round((g.base||0)*100);
+            const label = g.name;
+            return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}%`}>
+              <span className="capitalize">{label}</span> <span className="pct">{baseP}%</span>
+            </button>;
+          })}
+        </div>
+        {Array.from(excludedSet).length>0 && (
+          <div className="text-[10px] opacity-75">
+            Excluded: {Array.from(excludedSet).map(g=> <span key={g} className="inline-block mr-1 px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 capitalize">{g}</span>)}
+          </div>
+        )}
         {topGenres.length===0 && <div className="text-[10px] opacity-60">No genres available — sign in to fetch your taste.</div>}
       </div>
 
@@ -729,7 +747,11 @@ function TasteCombinedPanel(){
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
-  const freshness = audioStatus?.freshness; const demoMode = tp?.demoMode || audioStatus?.demoMode; const sourceLabel = demoMode? 'demo':'real';
+  const freshness = audioStatus?.freshness;
+  const ds = tp?.dataSources || {};
+  const anyReal = Object.values(ds).some(m=> m && m.isRealData);
+  const demoMode = (!anyReal && tracksAnalyzed===0) || tp?.demoMode || audioStatus?.demoMode;
+  const sourceLabel = demoMode? 'demo':'real';
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
