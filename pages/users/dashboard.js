@@ -662,7 +662,7 @@ function ManualAdjustmentsPanel(){
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
     return n;}); setDirty(true); };
-  const save= async()=>{ try{ setSaving(true); const body={}; if(data?.boosted_genres) body.boosted_genres=data.boosted_genres; // artists buckets removed per new design
+  const save= async()=>{ try{ setSaving(true); const body={}; if(data?.boosted_genres) { const cleaned = Object.fromEntries(Object.entries(data.boosted_genres).filter(([_,v])=> Number(v))); body.boosted_genres=cleaned; } // artists buckets removed per new design
     // Convert excluded_genres object->array for API (server also accepts objects, but keep lean)
     if(data?.excluded_genres){ body.excluded_genres = Object.keys(data.excluded_genres); }
     const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1])); setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj }); setPreview(j.effectPreview||null); setDirty(false);} else setError('Save failed'); } finally { setSaving(false);} };
@@ -698,7 +698,16 @@ function ManualAdjustmentsPanel(){
           <div className="flex justify-between text-[10px] opacity-70 font-medium"><span>Manual {(manPct>=0? '+'+manPct: manPct)}%</span><span>Weekly {wkPct>=0? '+'+wkPct: wkPct}%</span></div>
         </div>; })}</div>
         {/* Add Suggested Boosts */}
-  {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, s.final||0.5)} className="tiko-pill"><span className="capitalize">{s.name}</span> <span className="pct">{Math.round((s.final||0)*100)}%</span></button>)}</div></div>}
+  {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> {
+    const base = Number(s.base)||0; const weekly = Number(s.weekly)||0; const target = Number(s.final||s.weight||0);
+    let manualDelta = target - base - weekly; // only add what's needed
+    if (!Number.isFinite(manualDelta)) manualDelta = 0.3;
+    const maxAllowed = Math.max(0, 1 - (base + weekly));
+    manualDelta = Math.max(0, Math.min(maxAllowed, manualDelta));
+    if (manualDelta <= 0) manualDelta = Math.min(0.3, maxAllowed);
+    manualDelta = +manualDelta.toFixed(2);
+    return <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, manualDelta)} className="tiko-pill"><span className="capitalize">{s.name}</span> <span className="pct">{Math.round((target||0)*100)}%</span></button>;
+  })}</div></div>}
   {suggested.length===0 && <div className="text-[10px] opacity-60">No suggestions yet — connect Spotify to populate top genres.</div>}
       </div>
 

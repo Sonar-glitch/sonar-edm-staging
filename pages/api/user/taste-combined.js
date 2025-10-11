@@ -25,11 +25,18 @@ export default async function handler(req,res){
 
     // Collections
     const tasteDoc = await db.collection('user_sound_profiles').findOne({ $or:[{ userId:userKey }, { email:userKey }] }); // baseline + weekly
-    const manualDoc = await db.collection('user_manual_adjustments').findOne({ userKey });
+  // Prefer unified taste profile store for manual overrides; fall back to legacy collection
+  const tasteProfileDoc = await db.collection('user_taste_profiles').findOne({ $or:[{ userId:userKey }, { userEmail: session.user.email.toLowerCase() }] }, { projection:{ manual_adjustments:1, manualGenreOverrides:1 } });
+  const manualLegacyDoc = await db.collection('user_manual_adjustments').findOne({ userKey });
     const fullProfile = await db.collection('user_taste_profiles').findOne({ userEmail: session.user.email.toLowerCase() }); // holds incrementalInterest
     const overridesDoc = await db.collection('user_genre_overrides')?.findOne?.({ userKey }) || null;
 
-    const manual = manualDoc?.manual_adjustments || {};
+    // Normalize manual adjustments: convert manualGenreOverrides (0..100, 50=neutral) to buckets for compatibility
+    const overridesMap = (tasteProfileDoc?.manualGenreOverrides && typeof tasteProfileDoc.manualGenreOverrides==='object') ? tasteProfileDoc.manualGenreOverrides : (manualLegacyDoc?.manual_adjustments?.manualGenreOverrides||null);
+    const toBuckets = (overrides)=>{ if(!overrides) return null; const boosted={}, disliked={}; for(const [k,raw] of Object.entries(overrides)){ const v=Number(raw); if(!Number.isFinite(v)) continue; if(v>50) boosted[k]=+(((v-50)/50).toFixed(2)); else if(v<50) disliked[k]=+(((50-v)/50).toFixed(2)); }
+      return { boosted_genres: boosted, disliked_genres: disliked };
+    };
+    const manual = toBuckets(overridesMap) || tasteProfileDoc?.manual_adjustments || manualLegacyDoc?.manual_adjustments || {};
     const overrides = overridesDoc?.overrides || {};
     const interest = fullProfile?.incrementalInterest || { genres:{}, artists:{} };
     const weekly = tasteDoc?.weeklyDeltas || {};
