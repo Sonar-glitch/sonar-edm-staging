@@ -629,6 +629,8 @@ function KPIAndAccountActions(){
 function ManualAdjustmentsPanel(){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [data,setData]=useState(null); const [saving,setSaving]=useState(false); const [dirty,setDirty]=useState(false); const [preview,setPreview]=useState(null); const [suggested,setSuggested]=useState([]); const [topGenres,setTopGenres]=useState([]);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); const tcP = fetch('/api/user/taste-combined').then(rr=> rr.ok? rr.json(): null);
+    // Kick a background weekly refresh if stale (non-blocking)
+    try { fetch('/api/user/ensure-weekly'); } catch {}
     if(r.ok){ const j=await r.json(); const tc = await tcP; if(!dead){
       const exclArr = Array.isArray(j.excluded_genres)? j.excluded_genres.map(s=> String(s).toLowerCase()): [];
       const excl = Object.fromEntries(exclArr.map(g=> [g,1]));
@@ -658,7 +660,7 @@ function ManualAdjustmentsPanel(){
       for(const g of union){ const n=(g?.name||'').toString().toLowerCase(); if(!n || seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
       const excludedSetPre = new Set(exclArr);
       setSuggested(uniq.filter(s=> !boostedClean[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
-    }} else if(!dead) setError('Failed to load'); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  }} else if(!dead) setError('Failed to load'); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
     return n;}); setDirty(true); };

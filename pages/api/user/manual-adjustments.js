@@ -112,18 +112,18 @@ export default async function handler(req, res) {
 
       // If all boosts were reset to neutral (i.e., overrides empty or all 50), clear persisted maps to avoid stale UI
       const isEmpty = Object.keys(manualGenreOverrides||{}).length === 0;
-      if (isEmpty && excluded_genres.length === 0 && blocked_artists.length === 0) {
+      if (isEmpty) {
         await coll.updateMany(
           orFilter,
-          { $unset: { manual_adjustments: "", manualGenreOverrides: "" }, $set: { updatedAt: now } },
+          { $unset: { manual_adjustments: "", manualGenreOverrides: "" }, $set: { blocked_artists, excluded_genres, updatedAt: now } },
           { upsert: false }
         );
-        // If no doc existed, create a minimal one to carry updatedAt for consistency
+        // If no doc existed, create with preserved exclusions/blocks
         const maybe = await coll.findOne(orFilter, { projection: { _id: 1 } });
         if (!maybe) {
           await coll.updateOne(
             { userId: userKey },
-            { $set: { userId: userKey, updatedAt: now } },
+            { $set: { userId: userKey, blocked_artists, excluded_genres, updatedAt: now } },
             { upsert: true }
           );
         }
