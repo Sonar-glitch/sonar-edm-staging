@@ -33,11 +33,12 @@ export default async function handler(req,res){
   // const overridesDoc = await db.collection('user_genre_overrides')?.findOne?.({ userKey }) || null;
 
     // Normalize manual adjustments: convert manualGenreOverrides (0..100, 50=neutral) to buckets for compatibility
-  const overridesMap = (tasteProfileDoc?.manualGenreOverrides && typeof tasteProfileDoc.manualGenreOverrides==='object') ? tasteProfileDoc.manualGenreOverrides : (manualLegacyDoc?.manual_adjustments?.manualGenreOverrides||null);
+  // STRICT: only trust unified manualGenreOverrides to avoid resurrecting stale legacy data
+  const overridesMap = (tasteProfileDoc?.manualGenreOverrides && typeof tasteProfileDoc.manualGenreOverrides==='object') ? tasteProfileDoc.manualGenreOverrides : null;
     const toBuckets = (overrides)=>{ if(!overrides) return null; const boosted={}, disliked={}; for(const [k,raw] of Object.entries(overrides)){ const v=Number(raw); if(!Number.isFinite(v)) continue; if(v>50) boosted[k]=+(((v-50)/50).toFixed(2)); else if(v<50) disliked[k]=+(((50-v)/50).toFixed(2)); }
       return { boosted_genres: boosted, disliked_genres: disliked };
     };
-  const manual = toBuckets(overridesMap) || tasteProfileDoc?.manual_adjustments || manualLegacyDoc?.manual_adjustments || {};
+  const manual = toBuckets(overridesMap) || {};
   const overrides = {}; // ignore deprecated absolute overrides to keep views in sync
     const interest = fullProfile?.incrementalInterest || { genres:{}, artists:{} };
   const weekly = tasteDoc?.weeklyDeltas || {};

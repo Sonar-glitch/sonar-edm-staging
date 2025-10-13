@@ -63,7 +63,11 @@ export default async function handler(req, res) {
 
   const { db } = await connectToDatabase();
   const coll = db.collection('user_taste_profiles');
-  const orFilter = { $or: [{ userId: userKey }, { userEmail: userKey }] };
+    const orFilter = { $or: [
+      { userId: userKey },
+      { userEmail: userKey },
+      { email: userKey }
+    ] };
 
     if (req.method === 'GET') {
       const doc = await coll.findOne(
@@ -71,7 +75,8 @@ export default async function handler(req, res) {
         { projection: { manual_adjustments: 1, manualGenreOverrides: 1, blocked_artists: 1, excluded_genres: 1, updatedAt: 1 } }
       );
       const legacy = doc?.manual_adjustments || {};
-      const manualGenreOverrides = normalizeOverrides(doc?.manualGenreOverrides || legacy.manualGenreOverrides || bucketsToOverrides(legacy));
+      // STRICT: only trust unified manualGenreOverrides; do not reconstitute from legacy to avoid stale resurrection
+      const manualGenreOverrides = normalizeOverrides(doc?.manualGenreOverrides || {});
       const blocked_artists = toLowerArray(doc?.blocked_artists || legacy.blocked_artists || []);
       const excluded_genres = toLowerArray(doc?.excluded_genres || legacy.excluded_genres || []);
       // Back-compat echo for current UI expecting manual_adjustments buckets
