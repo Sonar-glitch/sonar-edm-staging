@@ -667,7 +667,29 @@ function ManualAdjustmentsPanel(){
   const save= async()=>{ try{ setSaving(true); const body={}; if(data?.boosted_genres) { const cleaned = Object.fromEntries(Object.entries(data.boosted_genres).filter(([_,v])=> Number(v))); body.boosted_genres=cleaned; } // artists buckets removed per new design
     // Convert excluded_genres object->array for API (server also accepts objects, but keep lean)
     if(data?.excluded_genres){ body.excluded_genres = Object.keys(data.excluded_genres); }
-    const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); if(r.ok){ const j=await r.json(); const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1])); setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj }); setPreview(j.effectPreview||null); setDirty(false);} else setError('Save failed'); } finally { setSaving(false);} };
+    const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    if(r.ok){
+      // Force-refresh from server to eliminate any stale local state
+      const j=await r.json();
+      try{
+        const r2 = await fetch('/api/user/manual-adjustments');
+        if(r2.ok){
+          const fresh = await r2.json();
+          const exclObj = Object.fromEntries((fresh.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1]));
+          setData({ ...(fresh.manual_adjustments||{}), excluded_genres: exclObj });
+          setPreview(fresh.effectPreview||null);
+        } else {
+          const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1]));
+          setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj });
+          setPreview(j.effectPreview||null);
+        }
+      } catch {
+        const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1]));
+        setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj });
+        setPreview(j.effectPreview||null);
+      }
+      setDirty(false);
+    } else setError('Save failed'); } finally { setSaving(false);} };
 
   const excludedSet = new Set(Object.keys(data?.excluded_genres||{}));
   const toggleExclude = (name)=> updateBucket('excluded_genres', name, !excludedSet.has(name));
@@ -680,9 +702,9 @@ function ManualAdjustmentsPanel(){
       {/* Boosted Genres */}
     <div className="space-y-2">
   <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><div className="flex items-center gap-2"><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> { setData(d=> ({...d, boosted_genres:{}})); setDirty(true); }}>Clear</button><button className="text-[10px] opacity-60 hover:opacity-100" title="Set all manual boosts to 0; keeps your selection" onClick={()=> { setData(d=> { const next={...(d||{})}; const bg=next.boosted_genres||{}; const reset=Object.fromEntries(Object.keys(bg).map(k=> [k,0])); next.boosted_genres=reset; return next; }); setDirty(true); }}>Reset Genres</button></div></div>
-        {Object.keys(data?.boosted_genres||{}).length===0 && <div className="text-[10px] opacity-50">None</div>}
-        {/* Selected boosts editor uses same visual rhythm as GenreWeightBar */}
-  <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const manual=v||0; const fallbackWeekly = clamp01((tg.final||0) - base - manual); const weekly = (typeof tg.weekly === 'number' ? tg.weekly : fallbackWeekly); const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } return <div key={k} className="space-y-1">
+    {Object.keys(data?.boosted_genres||{}).filter(k=> Number(data?.boosted_genres?.[k]||0)).length===0 && <div className="text-[10px] opacity-50">None</div>}
+    {/* Selected boosts editor uses same visual rhythm as GenreWeightBar */}
+  <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).filter(([_,v])=> Number(v)).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const manual=v||0; const fallbackWeekly = clamp01((tg.final||0) - base - manual); const weekly = (typeof tg.weekly === 'number' ? tg.weekly : fallbackWeekly); const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } return <div key={k} className="space-y-1">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2 text-sm font-semibold capitalize">{k}{wkPct!==0 && <span className={wkPct>0? 'text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300':'text-[10px] px-1 rounded bg-red-500/20 text-red-300'}>wk {wkPct>=0? '+'+wkPct: wkPct}%</span>}</div>
             <div className="text-pink-300 font-bold text-sm tabular-nums">{finPct}%</div>
