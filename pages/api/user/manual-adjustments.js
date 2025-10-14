@@ -127,8 +127,9 @@ export default async function handler(req, res) {
       const excluded_genres = toLowerArray(body.excluded_genres || []);
       const now = new Date();
 
-      // Preserve explicit UI-provided boosted_genres (including zeros) so Reset Genres persists visually
-      const boosted_genres_ui = normalizeBucketMap(body.boosted_genres || {}, true);
+  // Preserve ONLY zero-valued UI boosted_genres as reset markers (others are real boosts and should remain in manualGenreOverrides)
+  const rawBoostedMap = normalizeBucketMap(body.boosted_genres || {}, true);
+  const boosted_genres_ui = Object.fromEntries(Object.entries(rawBoostedMap).filter(([_,v])=> v === 0));
 
       const payload = {
         manual_adjustments: {
@@ -198,8 +199,8 @@ export default async function handler(req, res) {
         console.warn('Failed to invalidate taste profile cache:', e.message);
       }
 
-      // Build response manual_adjustments buckets. Intentionally do NOT merge zeroed UI entries back into boosted_genres,
-      // so the client view clears after a successful reset.
+  // Build response manual_adjustments buckets. Intentionally do NOT merge zeroed UI entries back into boosted_genres,
+  // so the client view clears after a successful reset (only zero markers were kept above).
       const buckets = overridesToBuckets(manualGenreOverrides);
       const manual_adjustments = {
         ...buckets,

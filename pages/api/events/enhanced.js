@@ -36,21 +36,17 @@ function applyScoringMode(details, mode = 'v1') {
   try {
     if (!details || !Array.isArray(details.breakdown)) return { score: Number(details?.score) || 0, breakdown: details?.breakdown || [] };
     if (mode !== 'v2') return { score: Number(details.score) || 0, breakdown: details.breakdown };
-
     const removeLabels = new Set([
-      'timing-0-7d', 'timing-8-30d', 'timing-30d+',
-      'venue-bonus', 'venue-penalty'
+      'timing_bonus','timing_penalty','venue_size_bonus','venue_penalty'
     ]);
-    let adjusted = Number(details.rawScore) || Number(details.score) || 0;
     const filtered = [];
-    for (const [label, value] of details.breakdown) {
-      if (removeLabels.has(label)) {
-        adjusted -= value; // remove their contribution
-      } else {
-        filtered.push([label, value]);
-      }
+    let adjusted = 0;
+    for (const part of details.breakdown) {
+      if (!part || typeof part !== 'object') continue;
+      if (removeLabels.has(part.label)) continue; // drop timing + venue in v2
+      filtered.push(part);
+      adjusted += Number(part.value) || 0;
     }
-    // Clamp to same hardCap and floor as original
     const clamped = Math.max(10, Math.min(details.hardCap || 96, Math.round(adjusted)));
     return { score: clamped, breakdown: filtered };
   } catch {
@@ -90,31 +86,18 @@ function extractArtistNames(ev) {
       const cleaned = cleanArtistCandidate(stripVenueSuffix(candidate));
       if (cleaned) names.add(cleaned);
     };
-
-    const collectFromArray = (collection) => {
-      if (!Array.isArray(collection)) return;
-      collection.forEach((item) => {
-        if (!item) return;
-        if (typeof item === 'string') {
-          addName(item);
-        } else if (typeof item === 'object') {
-          addName(item?.name || item?.artist || item?.title || item?.label);
-          if (Array.isArray(item?.lineup)) item.lineup.forEach(addName);
-        }
-      });
-    };
-
-    collectFromArray(ev?.artists);
-    collectFromArray(ev?.performers);
-    collectFromArray(ev?.artistList);
-
-    const stringSources = [ev?.lineup, ev?.headliner, ev?.headliners, ev?.headline, ev?.title, ev?.name];
-    stringSources.forEach((source) => {
-      if (typeof source !== 'string' || !source.trim()) return;
-      const normalized = source
-        .replace(/\s+&\s+/g, ',')
-        .replace(/\s+x\s+/gi, ',')
-        .replace(/\s+b2b\s+/gi, ',')
+    // From explicit artists list
+    if (Array.isArray(ev?.artists)) {
+      for (const a of ev.artists) {
+        if (!a) continue;
+        if (typeof a === 'string') addName(a);
+        else if (a && a.name) addName(a.name);
+      }
+    }
+    // Derive from name/description heuristics
+    const textSources = [ev?.name, ev?.description].filter(Boolean);
+    for (const src of textSources) {
+      const normalized = String(src || '')
         .replace(/\s+vs\.?\s+/gi, ',')
         .replace(/\s+with\s+/gi, ',')
         .replace(/\s+feat\.?\s*/gi, ',')
@@ -127,8 +110,7 @@ function extractArtistNames(ev) {
         .map((chunk) => chunk.trim())
         .filter(Boolean)
         .forEach(addName);
-    });
-
+    }
     return Array.from(names);
   } catch {
     return [];
@@ -1123,6 +1105,17 @@ export default async function handler(req, res) {
           );
           if (tasteDoc && tasteDoc.manualGenreOverrides && typeof tasteDoc.manualGenreOverrides === 'object') {
             userPrefs.manualGenreOverrides = { ...tasteDoc.manualGenreOverrides };
+          }
+          // Neutralize only explicit reset markers (boosted_genres_ui entries with value 0) so positive boosts persist
+          const resetMarkers = tasteDoc?.manual_adjustments?.boosted_genres_ui;
+          if (resetMarkers && typeof resetMarkers === 'object') {
+            for (const [g,val] of Object.entries(resetMarkers)) {
+              if (val === 0) {
+                const key = String(g).toLowerCase();
+                if (!userPrefs.manualGenreOverrides) userPrefs.manualGenreOverrides = {};
+                userPrefs.manualGenreOverrides[key] = 50; // neutral level
+              }
+            }
           }
           // Enforce explicit UI resets (boosted_genres_ui) as neutral (50) to prevent resurrection in scoring
           try {
