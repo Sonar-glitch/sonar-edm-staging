@@ -108,9 +108,11 @@ export default async function handler(req, res) {
       (existingProfile && existingProfile.soundCharacteristicsSummary && existingProfile.soundCharacteristicsSummary.tracksAnalyzed)
     );
 
-  // Fetch manual adjustments in parallel once we know user key/email
-  const manualColl = db.collection('user_manual_adjustments');
-  const manualDocPromise = manualColl.findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
+  // Fetch unified taste profile doc (manual overrides/exclusions) early; prefer over legacy collections
+  const tasteProfileDocPromise = db.collection('user_taste_profiles').findOne(
+    { $or:[ { userId: (session.user.id || '').toLowerCase() }, { userEmail: normalizedEmail }, { email: normalizedEmail } ] },
+    { projection: { manualGenreOverrides:1, blocked_artists:1, excluded_genres:1, manual_adjustments:1 } }
+  );
 
   if (!force && existingProfile && isProfileFresh && hasAudio) {
       console.log(`✅ Using cached Essentia profile for user: ${userId}`);
@@ -178,8 +180,27 @@ export default async function handler(req, res) {
         demoMode: false,
       };
 
-  const manualDoc = await manualDocPromise;
-      if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
+      // Prefer unified manual overrides from user_taste_profiles (ignore legacy user_manual_adjustments)
+      try {
+        const tdoc = await tasteProfileDocPromise;
+        const overrides = (tdoc && tdoc.manualGenreOverrides && typeof tdoc.manualGenreOverrides==='object') ? tdoc.manualGenreOverrides : null;
+        const toBuckets = (ov)=>{ if(!ov) return { boosted_genres:{}, disliked_genres:{} };
+          const boosted={}, disliked={};
+          for(const [k,raw] of Object.entries(ov)){
+            const v = Number(raw);
+            if(!Number.isFinite(v)) continue;
+            if(v>50) boosted[String(k).toLowerCase()] = +(((v-50)/50).toFixed(2));
+            else if(v<50) disliked[String(k).toLowerCase()] = +(((50-v)/50).toFixed(2));
+          }
+          return { boosted_genres:boosted, disliked_genres:disliked };
+        };
+        const buckets = toBuckets(overrides);
+        formattedProfile.manual_adjustments = {
+          ...buckets,
+          blocked_artists: Array.isArray(tdoc?.blocked_artists)? tdoc.blocked_artists.map(s=> String(s).toLowerCase()) : [],
+          excluded_genres: Array.isArray(tdoc?.excluded_genres)? tdoc.excluded_genres.map(s=> String(s).toLowerCase()) : []
+        };
+      } catch {}
       // 🔧 Flatten soundCharacteristics to primitive numbers (retain original under soundCharacteristicsRaw)
       if (formattedProfile.soundCharacteristics) {
         formattedProfile.soundCharacteristicsRaw = formattedProfile.soundCharacteristics;
@@ -459,8 +480,26 @@ export default async function handler(req, res) {
                   }
                 } catch {}
 
-                const manualDoc = await manualDocPromise;
-                if (manualDoc?.manual_adjustments) formattedProfile.manual_adjustments = manualDoc.manual_adjustments;
+                try {
+                  const tdoc = await tasteProfileDocPromise;
+                  const overrides = (tdoc && tdoc.manualGenreOverrides && typeof tdoc.manualGenreOverrides==='object') ? tdoc.manualGenreOverrides : null;
+                  const toBuckets = (ov)=>{ if(!ov) return { boosted_genres:{}, disliked_genres:{} };
+                    const boosted={}, disliked={};
+                    for(const [k,raw] of Object.entries(ov)){
+                      const v = Number(raw);
+                      if(!Number.isFinite(v)) continue;
+                      if(v>50) boosted[String(k).toLowerCase()] = +(((v-50)/50).toFixed(2));
+                      else if(v<50) disliked[String(k).toLowerCase()] = +(((50-v)/50).toFixed(2));
+                    }
+                    return { boosted_genres:boosted, disliked_genres:disliked };
+                  };
+                  const buckets = toBuckets(overrides);
+                  formattedProfile.manual_adjustments = {
+                    ...buckets,
+                    blocked_artists: Array.isArray(tdoc?.blocked_artists)? tdoc.blocked_artists.map(s=> String(s).toLowerCase()) : [],
+                    excluded_genres: Array.isArray(tdoc?.excluded_genres)? tdoc.excluded_genres.map(s=> String(s).toLowerCase()) : []
+                  };
+                } catch {}
                 // Flatten nested soundCharacteristics objects BEFORE send
                 if (formattedProfile.soundCharacteristics) {
                   formattedProfile.soundCharacteristicsRaw = formattedProfile.soundCharacteristics;
@@ -586,9 +625,30 @@ export default async function handler(req, res) {
 
     // FALLBACK: Return demo data if Essentia analysis fails
     console.log(`🔄 Using fallback profile for user: ${userId}`);
-    const manualDoc = await db.collection('user_manual_adjustments').findOne({ userKey: (session.user.id || session.user.email || '').toLowerCase() });
   const fallbackProfile = { ...getFallbackTasteProfile(userId), email: normalizedEmail, demoMode: true };
-    if (manualDoc?.manual_adjustments) fallbackProfile.manual_adjustments = manualDoc.manual_adjustments;
+    try {
+      const tdoc = await db.collection('user_taste_profiles').findOne(
+        { $or:[ { userId: (session.user.id || '').toLowerCase() }, { userEmail: normalizedEmail }, { email: normalizedEmail } ] },
+        { projection: { manualGenreOverrides:1, blocked_artists:1, excluded_genres:1 } }
+      );
+      const overrides = (tdoc && tdoc.manualGenreOverrides && typeof tdoc.manualGenreOverrides==='object') ? tdoc.manualGenreOverrides : null;
+      const toBuckets = (ov)=>{ if(!ov) return { boosted_genres:{}, disliked_genres:{} };
+        const boosted={}, disliked={};
+        for(const [k,raw] of Object.entries(ov)){
+          const v = Number(raw);
+          if(!Number.isFinite(v)) continue;
+          if(v>50) boosted[String(k).toLowerCase()] = +(((v-50)/50).toFixed(2));
+          else if(v<50) disliked[String(k).toLowerCase()] = +(((50-v)/50).toFixed(2));
+        }
+        return { boosted_genres:boosted, disliked_genres:disliked };
+      };
+      const buckets = toBuckets(overrides);
+      fallbackProfile.manual_adjustments = {
+        ...buckets,
+        blocked_artists: Array.isArray(tdoc?.blocked_artists)? tdoc.blocked_artists.map(s=> String(s).toLowerCase()) : [],
+        excluded_genres: Array.isArray(tdoc?.excluded_genres)? tdoc.excluded_genres.map(s=> String(s).toLowerCase()) : []
+      };
+    } catch {}
     return res.status(200).json(fallbackProfile);
 
   } catch (error) {
