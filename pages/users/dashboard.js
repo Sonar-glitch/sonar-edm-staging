@@ -813,12 +813,17 @@ function ManualAdjustmentsPanel({ onSaved }){
         <div className="flex flex-wrap gap-2">
           {topGenres.map(g=>{
             const isExcluded=excludedSet.has(g.name);
-            const isBoosted = !!(data?.boosted_genres||{})[g.name];
+            const manualVal = Number((data?.boosted_genres||{})[g.name]||0); // 0..1
+            const finalVal = clamp01((g.base||0) + (g.weekly||0) + manualVal);
+            const isBoosted = manualVal>0;
             const cls = isExcluded? 'tiko-pill pill-danger' : (isBoosted? 'tiko-pill tiko-pill--active': 'tiko-pill');
             const baseP=Math.round((g.base||0)*100);
+            const wkP=Math.round((g.weekly||0)*100);
+            const manP=Math.round(manualVal*100);
+            const finalP=Math.round(finalVal*100);
             const label = g.name;
-            return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}%`}>
-              <span className="capitalize">{label}</span> <span className="pct">{baseP}%</span>
+            return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}% • weekly ${wkP}% • manual ${manP}% → final ${finalP}%`}>
+              <span className="capitalize">{label}</span> <span className="pct">{finalP}%</span>
             </button>;
           })}
         </div>
