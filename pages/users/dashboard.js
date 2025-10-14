@@ -813,13 +813,17 @@ function ManualAdjustmentsPanel({ onSaved }){
         <div className="flex flex-wrap gap-2">
           {topGenres.map(g=>{
             const isExcluded=excludedSet.has(g.name);
-            const manualVal = Number((data?.boosted_genres||{})[g.name]||0); // 0..1
-            const finalVal = clamp01((g.base||0) + (g.weekly||0) + manualVal);
-            const isBoosted = manualVal>0;
+            const base = Number(g.base||0);
+            const weekly = Number(g.weekly||0);
+            const manualLocal = Number((data?.boosted_genres||{})[g.name]||0); // 0..1
+            const showPersisted = !dirty; // after Clear (not dirty), keep showing persisted finals
+            const manualUsed = showPersisted ? clamp01((Number(g.final||0)) - base - weekly) : manualLocal;
+            const finalVal = showPersisted ? Number(g.final||0) : clamp01(base + weekly + manualUsed);
+            const isBoosted = manualUsed>0;
             const cls = isExcluded? 'tiko-pill pill-danger' : (isBoosted? 'tiko-pill tiko-pill--active': 'tiko-pill');
-            const baseP=Math.round((g.base||0)*100);
-            const wkP=Math.round((g.weekly||0)*100);
-            const manP=Math.round(manualVal*100);
+            const baseP=Math.round(base*100);
+            const wkP=Math.round(weekly*100);
+            const manP=Math.round(manualUsed*100);
             const finalP=Math.round(finalVal*100);
             const label = g.name;
             return <button key={g.name} onClick={()=> toggleExclude(g.name)} className={cls} title={`base ${baseP}% • weekly ${wkP}% • manual ${manP}% → final ${finalP}%`}>
