@@ -160,6 +160,17 @@ export default async function handler(req, res) {
         }
       }
 
+      // Invalidate taste profile cache to force rebuild with new manual adjustments
+      try {
+        const soundColl = db.collection('user_sound_profiles');
+        await soundColl.updateMany(
+          orFilter,
+          { $unset: { profileBuiltAt: "" } }
+        );
+      } catch (e) {
+        console.warn('Failed to invalidate taste profile cache:', e.message);
+      }
+
       const manual_adjustments = {
         ...overridesToBuckets(manualGenreOverrides),
         boosted_artists: body.boosted_artists || {},
