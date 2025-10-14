@@ -211,7 +211,7 @@ export default function Dashboard(){
           {showDebug && <DebugPanel adaptive={adaptiveEnabled} />}
           {isAdmin && <BuildFooter buildInfo={buildInfo} buildError={buildError} />}
         </TabsContent>
-        <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel /></TabsContent>
+        <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel onManualAdjustmentsSaved={()=> setReloadEvents(r=> r+1)} /></TabsContent>
         <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} isAdmin={isAdmin} /><KPIAndAccountActions kpiData={kpiData} /></TabsContent>
       </Tabs>
     </div>
@@ -337,11 +337,11 @@ function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalM
 function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opacity-60 text-[10px] flex flex-wrap gap-2 items-center"><span>Source build:</span>{buildInfo && <span className="font-mono">{buildInfo.commit?.slice(0,7)} • {buildInfo.timestamp}</span>}{buildError && <span className="text-red-400">{buildError}</span>}{!buildInfo && !buildError && <span>loading…</span>}<span className="opacity-40">• {DASHBOARD_UI_REV}</span></div>; }
 
 // ---------- Music Taste Panel ----------
-function MusicTastePanel(){
+function MusicTastePanel({ onManualAdjustmentsSaved }){
   // Music Taste tab: detailed per-source raw taste views (legacy interactive + future tracks/artists sections)
   return <div className="space-y-10">
     {/* Removed CompactGenreWeights block per spec; show only Manual Adjustments and Artists & Tracks */}
-    <ManualAdjustmentsPanel />
+    <ManualAdjustmentsPanel onSaved={onManualAdjustmentsSaved} />
     <TracksAndArtistsPanel />
   </div>;
 }
@@ -626,7 +626,7 @@ function KPIAndAccountActions(){
 // (DataProvenancePanel removed – will reappear in admin / diagnostics view.)
 
 // ---------- Manual Adjustments ----------
-function ManualAdjustmentsPanel(){
+function ManualAdjustmentsPanel({ onSaved }){
   const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [data,setData]=useState(null); const [saving,setSaving]=useState(false); const [dirty,setDirty]=useState(false); const [preview,setPreview]=useState(null); const [suggested,setSuggested]=useState([]); const [topGenres,setTopGenres]=useState([]);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/user/manual-adjustments'); const tcP = fetch('/api/user/taste-combined').then(rr=> rr.ok? rr.json(): null);
     // Kick a background weekly refresh if stale (non-blocking)
@@ -689,6 +689,8 @@ function ManualAdjustmentsPanel(){
         setPreview(j.effectPreview||null);
       }
       setDirty(false);
+      // Trigger events refetch so adaptiveMeta reflects new manual adjustments
+      if(onSaved) onSaved();
     } else setError('Save failed'); } finally { setSaving(false);} };
 
   const excludedSet = new Set(Object.keys(data?.excluded_genres||{}));
