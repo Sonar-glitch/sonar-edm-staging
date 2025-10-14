@@ -671,6 +671,19 @@ function ManualAdjustmentsPanel({ onSaved }){
     if(data?.boosted_genres) { 
       body.boosted_genres = data.boosted_genres; 
     } // artists buckets removed per new design
+    // Also send manualGenreOverrides explicitly to prevent accidental clears if boosted_genres shape is empty
+    try {
+      const bg = data?.boosted_genres || {};
+      const overrides = {};
+      for (const [k,v] of Object.entries(bg)) {
+        const num = Number(v);
+        if (!Number.isFinite(num)) continue;
+        // Map 0..1 manual delta to 0..100 slider scale (50=neutral)
+        const val = 50 + Math.round(num * 50);
+        if (val !== 50) overrides[String(k).toLowerCase()] = Math.max(0, Math.min(100, val));
+      }
+      if (Object.keys(overrides).length) body.manualGenreOverrides = overrides;
+    } catch {}
     // Convert excluded_genres object->array for API (server also accepts objects, but keep lean)
     if(data?.excluded_genres){ body.excluded_genres = Object.keys(data.excluded_genres); }
     const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
