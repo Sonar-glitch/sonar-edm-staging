@@ -24,6 +24,25 @@ function normalizeOverrides(obj) {
   return out;
 }
 
+// Normalize a bucket map (e.g., boosted_genres) into 0..1 values with lower-cased keys.
+// If allowZero is true, retain explicit zeros; otherwise drop falsy/zero values.
+function normalizeBucketMap(obj = {}, allowZero = false) {
+  const out = {};
+  if (!obj || typeof obj !== 'object') return out;
+  for (const [k, v] of Object.entries(obj)) {
+    const key = String(k).trim().toLowerCase();
+    if (!key) continue;
+    let num = Number(v);
+    if (!Number.isFinite(num)) continue;
+    if (num > 1) num = num / 100;
+    if (num < 0) num = 0;
+    if (num > 1) num = 1;
+    if (num === 0 && !allowZero) continue;
+    out[key] = +num;
+  }
+  return out;
+}
+
 // Convert legacy bucket shape to manualGenreOverrides (0..100 where 50 is neutral)
 function bucketsToOverrides(buckets = {}){
   const boosted = buckets.boosted_genres || {};
@@ -84,6 +103,21 @@ export default async function handler(req, res) {
       const excluded_genres = toLowerArray(doc?.excluded_genres || legacy.excluded_genres || []);
       // Back-compat echo for current UI expecting manual_adjustments buckets
       const buckets = overridesToBuckets(manualGenreOverrides);
+      // Preserve explicitly reset (0) boosts from UI so they remain visible after Save
+      const preservedZeros = (legacy && typeof legacy.boosted_genres_ui === 'object') ? legacy.boosted_genres_ui : {};
+      if (preservedZeros && Object.keys(preservedZeros).length) {
+        for (const [name, val] of Object.entries(preservedZeros)) {
+          const key = String(name).toLowerCase();
+          // Only add if not already present in non-zero buckets
+          const alreadyBoosted = buckets.boosted_genres && Object.prototype.hasOwnProperty.call(buckets.boosted_genres, key);
+          const alreadyDisliked = buckets.disliked_genres && Object.prototype.hasOwnProperty.call(buckets.disliked_genres, key);
+          if (!alreadyBoosted && !alreadyDisliked) {
+            // Include as zero to keep row visible client-side
+            if (!buckets.boosted_genres) buckets.boosted_genres = {};
+            buckets.boosted_genres[key] = 0;
+          }
+        }
+      }
       const manual_adjustments = {
         ...buckets,
         boosted_artists: legacy.boosted_artists || {},
@@ -105,9 +139,13 @@ export default async function handler(req, res) {
       const excluded_genres = toLowerArray(body.excluded_genres || []);
       const now = new Date();
 
+      // Preserve explicit UI-provided boosted_genres (including zeros) so Reset Genres persists visually
+      const boosted_genres_ui = normalizeBucketMap(body.boosted_genres || {}, true);
+
       const payload = {
         manual_adjustments: {
           manualGenreOverrides,
+          boosted_genres_ui, // UI-preserved map (0..1), zeros included for visibility
           blocked_artists,
           excluded_genres,
           updatedAt: now
@@ -118,8 +156,9 @@ export default async function handler(req, res) {
         updatedAt: now
       };
 
-      // If all boosts were reset to neutral (i.e., overrides empty or all 50), clear persisted maps to avoid stale UI
-      const isEmpty = Object.keys(manualGenreOverrides||{}).length === 0;
+      // If all boosts were reset to neutral AND there are no explicit UI keys, clear persisted maps
+      const hasUIBoosts = Object.keys(boosted_genres_ui||{}).length > 0;
+      const isEmpty = Object.keys(manualGenreOverrides||{}).length === 0 && !hasUIBoosts;
       if (isEmpty) {
         await coll.updateMany(
           orFilter,
@@ -171,8 +210,21 @@ export default async function handler(req, res) {
         console.warn('Failed to invalidate taste profile cache:', e.message);
       }
 
+      // Build response manual_adjustments buckets and merge preserved zeros for UI
+      const buckets = overridesToBuckets(manualGenreOverrides);
+      if (Object.keys(boosted_genres_ui).length) {
+        for (const [name, val] of Object.entries(boosted_genres_ui)) {
+          const key = String(name).toLowerCase();
+          const alreadyBoosted = buckets.boosted_genres && Object.prototype.hasOwnProperty.call(buckets.boosted_genres, key);
+          const alreadyDisliked = buckets.disliked_genres && Object.prototype.hasOwnProperty.call(buckets.disliked_genres, key);
+          if (!alreadyBoosted && !alreadyDisliked) {
+            if (!buckets.boosted_genres) buckets.boosted_genres = {};
+            buckets.boosted_genres[key] = 0;
+          }
+        }
+      }
       const manual_adjustments = {
-        ...overridesToBuckets(manualGenreOverrides),
+        ...buckets,
         boosted_artists: body.boosted_artists || {},
         disliked_artists: body.disliked_artists || {}
       };
