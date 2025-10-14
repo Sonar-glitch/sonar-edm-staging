@@ -736,13 +736,9 @@ function ManualAdjustmentsPanel({ onSaved }){
         {/* Add Suggested Boosts */}
   {suggested.length>0 && <div className="text-[10px] opacity-80 bg-white/5 rounded p-2"><div className="font-semibold mb-1">Add Suggested Boosts</div><div className="flex flex-wrap gap-2">{suggested.map(s=> {
     const base = Number(s.base)||0; const weekly = Number(s.weekly)||0; const target = Number(s.final||s.weight||0);
-    let manualDelta = target - base - weekly; // only add what's needed
-    if (!Number.isFinite(manualDelta)) manualDelta = 0.3;
-    const maxAllowed = Math.max(0, 1 - (base + weekly));
-    manualDelta = Math.max(0, Math.min(maxAllowed, manualDelta));
-    if (manualDelta <= 0) manualDelta = Math.min(0.3, maxAllowed);
-    manualDelta = +manualDelta.toFixed(2);
-    return <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, manualDelta)} className="tiko-pill"><span className="capitalize">{s.name}</span> <span className="pct">{Math.round((target||0)*100)}%</span></button>;
+    // Add with neutral manual value (0). User can slide to adjust; avoids reintroducing boosts after a reset.
+    const manualDelta = 0;
+    return <button key={s.name} onClick={()=> updateBucket('boosted_genres', s.name, manualDelta)} className="tiko-pill" title={`Base ${Math.round(base*100)}% • Weekly ${Math.round(weekly*100)}% • Target ${Math.round((target||0)*100)}%`}><span className="capitalize">{s.name}</span> <span className="pct">{Math.round((target||0)*100)}%</span></button>;
   })}</div></div>}
   {suggested.length===0 && <div className="text-[10px] opacity-60">No suggestions yet — connect Spotify to populate top genres.</div>}
       </div>
