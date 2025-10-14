@@ -1119,11 +1119,22 @@ export default async function handler(req, res) {
         try {
           const tasteDoc = await db.collection('user_taste_profiles').findOne(
             { userId: userEmail },
-            { projection: { manualGenreOverrides: 1, excluded_genres: 1, audioHints: 1 } }
+            { projection: { manualGenreOverrides: 1, excluded_genres: 1, audioHints: 1, manual_adjustments: 1 } }
           );
           if (tasteDoc && tasteDoc.manualGenreOverrides && typeof tasteDoc.manualGenreOverrides === 'object') {
-            userPrefs.manualGenreOverrides = tasteDoc.manualGenreOverrides;
+            userPrefs.manualGenreOverrides = { ...tasteDoc.manualGenreOverrides };
           }
+          // Enforce explicit UI resets (boosted_genres_ui) as neutral (50) to prevent resurrection in scoring
+          try {
+            const zeros = tasteDoc?.manual_adjustments?.boosted_genres_ui;
+            if (zeros && typeof zeros === 'object') {
+              if (!userPrefs.manualGenreOverrides) userPrefs.manualGenreOverrides = {};
+              for (const name of Object.keys(zeros)) {
+                const key = String(name).toLowerCase();
+                userPrefs.manualGenreOverrides[key] = 50;
+              }
+            }
+          } catch {}
           if (Array.isArray(tasteDoc?.excluded_genres)) {
             userPrefs.excluded_genres = tasteDoc.excluded_genres.map((g)=> String(g).toLowerCase());
           }

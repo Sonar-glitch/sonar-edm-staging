@@ -635,7 +635,8 @@ function ManualAdjustmentsPanel({ onSaved }){
       const exclArr = Array.isArray(j.excluded_genres)? j.excluded_genres.map(s=> String(s).toLowerCase()): [];
       const excl = Object.fromEntries(exclArr.map(g=> [g,1]));
       // Resolve conflicts: if a genre is both boosted and excluded, prefer explicit exclusion by default (remove from boosts)
-      const boostedClean = { ...(j.manual_adjustments?.boosted_genres||{}) };
+  // Strip zero-valued boosts from initial state so a prior Reset appears cleared
+  const boostedClean = Object.fromEntries(Object.entries(j.manual_adjustments?.boosted_genres||{}).filter(([_,v])=> Number(v)>0));
       for(const g of Object.keys(boostedClean)){
         if(excl[g]) delete boostedClean[g];
       }
@@ -680,16 +681,21 @@ function ManualAdjustmentsPanel({ onSaved }){
         if(r2.ok){
           const fresh = await r2.json();
           const exclObj = Object.fromEntries((fresh.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1]));
-          setData({ ...(fresh.manual_adjustments||{}), excluded_genres: exclObj });
+          // Filter out zero-valued boosted genres so the selection clears after reset
+          const mj = fresh.manual_adjustments||{};
+          const boosted = Object.fromEntries(Object.entries(mj.boosted_genres||{}).filter(([_,v])=> Number(v)>0));
+          setData({ ...mj, boosted_genres: boosted, excluded_genres: exclObj });
           setPreview(fresh.effectPreview||null);
         } else {
           const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1]));
-          setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj });
+          const mj=j.manual_adjustments||{}; const boosted=Object.fromEntries(Object.entries(mj.boosted_genres||{}).filter(([_,v])=> Number(v)>0));
+          setData({ ...mj, boosted_genres: boosted, excluded_genres: exclObj });
           setPreview(j.effectPreview||null);
         }
       } catch {
         const exclObj = Object.fromEntries((j.excluded_genres||[]).map(g=> [String(g).toLowerCase(),1]));
-        setData({ ...(j.manual_adjustments||{}), excluded_genres: exclObj });
+        const mj=j.manual_adjustments||{}; const boosted=Object.fromEntries(Object.entries(mj.boosted_genres||{}).filter(([_,v])=> Number(v)>0));
+        setData({ ...mj, boosted_genres: boosted, excluded_genres: exclObj });
         setPreview(j.effectPreview||null);
       }
       setDirty(false);
