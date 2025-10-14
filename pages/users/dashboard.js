@@ -660,7 +660,8 @@ function ManualAdjustmentsPanel({ onSaved }){
       const seen = new Set();
       for(const g of union){ const n=(g?.name||'').toString().toLowerCase(); if(!n || seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
       const excludedSetPre = new Set(exclArr);
-      setSuggested(uniq.filter(s=> !boostedClean[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
+  // Suggestions now include boosted genres (only exclude explicitly excluded ones)
+  setSuggested(uniq.filter(s=> !excludedSetPre.has(s.name)).slice(0,12));
   }} else if(!dead) setError('Failed to load'); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
@@ -714,7 +715,8 @@ function ManualAdjustmentsPanel({ onSaved }){
           const uniq=[]; const seen=new Set();
           for(const g of union){ const n=(g?.name||'').toString().toLowerCase(); if(!n||seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
           const excludedSetPre = new Set(exclArr);
-          setSuggested(uniq.filter(s=> !(data?.boosted_genres||{})[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
+          // Include boosted genres in suggestions (only exclude explicitly excluded ones)
+          setSuggested(uniq.filter(s=> !excludedSetPre.has(s.name)).slice(0,12));
         }
       } catch {}
       setDirty(false);
@@ -762,10 +764,10 @@ function ManualAdjustmentsPanel({ onSaved }){
   {suggested.length===0 && <div className="text-[10px] opacity-60">No suggestions yet — connect Spotify to populate top genres.</div>}
       </div>
 
-      {/* Excluded Genres */}
+  {/* Unified Genre Toggle List */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h4 className="tiko-section-title danger">Excluded Genres <span className="text-[10px] opacity-60">(Tap to exclude from taste profile)</span></h4>
+          <h4 className="tiko-section-title danger">Genres <span className="text-[10px] opacity-60">(Tap to exclude)</span></h4>
           <div className="text-[10px] opacity-70">{Array.from(excludedSet).length} excluded</div>
         </div>
         <div className="flex flex-wrap gap-2">
