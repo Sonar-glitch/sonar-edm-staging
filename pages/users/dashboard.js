@@ -698,6 +698,25 @@ function ManualAdjustmentsPanel({ onSaved }){
         setData({ ...mj, boosted_genres: boosted, excluded_genres: exclObj });
         setPreview(j.effectPreview||null);
       }
+      // Refresh taste-combined so topGenres & suggestions reflect new manual boosts
+      try {
+        const tc = await fetch('/api/user/taste-combined').then(rr=> rr.ok? rr.json(): null);
+        if(tc){
+          const topG = (tc.genres||[]).slice(0,20).map(g=> ({ name:String(g.name||'').toLowerCase(), base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }));
+          const boostedNames = Object.keys(data?.boosted_genres||{}).map(s=> String(s).toLowerCase());
+          const exclArr = Object.keys(data?.excluded_genres||{});
+          const allNames = Array.from(new Set([...topG.map(x=>x.name), ...boostedNames, ...exclArr]));
+          const unionRows = allNames.map(name=> topG.find(x=> x.name===name) || { name, base:0, weekly:0, final:0 });
+          setTopGenres(unionRows);
+          const byBase = [...(tc.genres||[])].sort((a,b)=> (b.base||0)-(a.base||0)).slice(0,20);
+          const byFinal = (tc.genres||[]).slice(0,20);
+          const union = [...byFinal, ...byBase];
+          const uniq=[]; const seen=new Set();
+          for(const g of union){ const n=(g?.name||'').toString().toLowerCase(); if(!n||seen.has(n)) continue; seen.add(n); uniq.push({ name:n, base:g.base||0, weekly:g.weekly||0, final:g.final||g.weight||0 }); }
+          const excludedSetPre = new Set(exclArr);
+          setSuggested(uniq.filter(s=> !(data?.boosted_genres||{})[s.name] && !excludedSetPre.has(s.name)).slice(0,12));
+        }
+      } catch {}
       setDirty(false);
       // Trigger events refetch so adaptiveMeta reflects new manual adjustments
       if(onSaved) onSaved();
