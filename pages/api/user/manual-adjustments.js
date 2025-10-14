@@ -103,19 +103,21 @@ export default async function handler(req, res) {
       const excluded_genres = toLowerArray(doc?.excluded_genres || legacy.excluded_genres || []);
       // Back-compat echo for current UI expecting manual_adjustments buckets
       const buckets = overridesToBuckets(manualGenreOverrides);
-      // Preserve explicitly reset (0) boosts from UI so they remain visible after Save
+      // Preserve and enforce explicit resets (0) from UI so they remain visible AND override any non-zero bucket entries
       const preservedZeros = (legacy && typeof legacy.boosted_genres_ui === 'object') ? legacy.boosted_genres_ui : {};
       if (preservedZeros && Object.keys(preservedZeros).length) {
-        for (const [name, val] of Object.entries(preservedZeros)) {
+        for (const [name] of Object.entries(preservedZeros)) {
           const key = String(name).toLowerCase();
-          // Only add if not already present in non-zero buckets
-          const alreadyBoosted = buckets.boosted_genres && Object.prototype.hasOwnProperty.call(buckets.boosted_genres, key);
-          const alreadyDisliked = buckets.disliked_genres && Object.prototype.hasOwnProperty.call(buckets.disliked_genres, key);
-          if (!alreadyBoosted && !alreadyDisliked) {
-            // Include as zero to keep row visible client-side
-            if (!buckets.boosted_genres) buckets.boosted_genres = {};
-            buckets.boosted_genres[key] = 0;
+          // If bucket has a non-zero boost/dislike for this key, remove it in favor of explicit zero
+          if (buckets.boosted_genres && Object.prototype.hasOwnProperty.call(buckets.boosted_genres, key)) {
+            delete buckets.boosted_genres[key];
           }
+          if (buckets.disliked_genres && Object.prototype.hasOwnProperty.call(buckets.disliked_genres, key)) {
+            delete buckets.disliked_genres[key];
+          }
+          // Ensure zero entry exists to keep row visible
+          if (!buckets.boosted_genres) buckets.boosted_genres = {};
+          buckets.boosted_genres[key] = 0;
         }
       }
       const manual_adjustments = {
