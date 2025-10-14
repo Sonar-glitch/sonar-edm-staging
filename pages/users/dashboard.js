@@ -664,7 +664,11 @@ function ManualAdjustmentsPanel({ onSaved }){
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
     return n;}); setDirty(true); };
-  const save= async()=>{ try{ setSaving(true); const body={}; if(data?.boosted_genres) { const cleaned = Object.fromEntries(Object.entries(data.boosted_genres).filter(([_,v])=> Number(v))); body.boosted_genres=cleaned; } // artists buckets removed per new design
+  const save= async()=>{ try{ setSaving(true); const body={}; 
+    // Include ALL boosted_genres (even zeros) so server knows to reset them explicitly
+    if(data?.boosted_genres) { 
+      body.boosted_genres = data.boosted_genres; 
+    } // artists buckets removed per new design
     // Convert excluded_genres object->array for API (server also accepts objects, but keep lean)
     if(data?.excluded_genres){ body.excluded_genres = Object.keys(data.excluded_genres); }
     const r=await fetch('/api/user/manual-adjustments',{ method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});

@@ -35,7 +35,10 @@ function bucketsToOverrides(buckets = {}){
     const d = Number(disliked[name]||0); // expect 0..1
     const net = (isFinite(b)? b:0) - (isFinite(d)? d:0);
     const val = 50 + Math.round(net * 50); // move from neutral by net
-    result[String(name).toLowerCase()] = Math.max(0, Math.min(100, val));
+    // Only store non-neutral values (50 = neutral = no manual adjustment)
+    if(val !== 50) {
+      result[String(name).toLowerCase()] = Math.max(0, Math.min(100, val));
+    }
   }
   return result;
 }
