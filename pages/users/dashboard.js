@@ -666,7 +666,17 @@ function ManualAdjustmentsPanel({ onSaved }){
   const updateBucket=(bucket,key,val)=>{ setData(d=>{ const n={...(d||{})}; if(bucket==='excluded_genres'){ const set=new Set(n.excluded_genres? Object.keys(n.excluded_genres).filter(k=> n.excluded_genres[k]>0): (Array.isArray(n.excluded_genres)? n.excluded_genres: [])); if(val){ set.add(key); } else { set.delete(key); } n.excluded_genres = Object.fromEntries(Array.from(set).map(k=> [k,1])); }
     else { n[bucket]={...(n[bucket]||{})}; if(val===null){ delete n[bucket][key]; if(!Object.keys(n[bucket]).length) delete n[bucket]; } else { n[bucket][key]=val; } }
     return n;}); setDirty(true); };
-  const save= async()=>{ try{ setSaving(true); const body={}; 
+  const save= async()=>{ try{ setSaving(true); 
+    // Guard: If user cleared all boosts but there are saved overrides, confirm before wiping them
+    try {
+      const hadSaved = !!(preview && preview.genres && Object.keys(preview.genres||{}).length);
+      const nowEmpty = !(data?.boosted_genres) || Object.keys(data.boosted_genres||{}).length===0;
+      if (hadSaved && nowEmpty) {
+        const proceed = typeof window!=='undefined' ? window.confirm('You cleared all manual boosts. Saving will remove your saved boosts. Proceed?') : true;
+        if (!proceed) { setSaving(false); return; }
+      }
+    } catch {}
+    const body={}; 
     // Include ALL boosted_genres (even zeros) so server knows to reset them explicitly
     if(data?.boosted_genres) { 
       body.boosted_genres = data.boosted_genres; 
@@ -764,7 +774,7 @@ function ManualAdjustmentsPanel({ onSaved }){
     {!loading && !error && <>
       {/* Boosted Genres */}
     <div className="space-y-2">
-  <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><div className="flex items-center gap-2"><button className="text-[10px] opacity-60 hover:opacity-100" onClick={()=> { setData(d=> ({...d, boosted_genres:{}})); setDirty(true); }}>Clear</button><button className="text-[10px] opacity-60 hover:opacity-100" title="Set all manual boosts to 0 (keeps genres visible for saving)" onClick={()=> { setData(d=> { const next={...(d||{})}; const bg=next.boosted_genres||{}; const reset=Object.fromEntries(Object.keys(bg).map(k=> [k,0])); next.boosted_genres=reset; return next; }); setDirty(true); }}>Reset Genres</button></div></div>
+  <div className="flex items-center justify-between"><h4 className="tiko-section-title">Boosted Genres</h4><div className="flex items-center gap-2"><button className="text-[10px] opacity-60 hover:opacity-100" title="Clears local view; won’t persist unless you Save and confirm" onClick={()=> { setData(d=> ({...d, boosted_genres:{}})); /* do not mark dirty to avoid accidental persist */ }}>Clear</button><button className="text-[10px] opacity-60 hover:opacity-100" title="Set all manual boosts to 0 (keeps genres visible for saving)" onClick={()=> { setData(d=> { const next={...(d||{})}; const bg=next.boosted_genres||{}; const reset=Object.fromEntries(Object.keys(bg).map(k=> [k,0])); next.boosted_genres=reset; return next; }); setDirty(true); }}>Reset Genres</button></div></div>
     {Object.keys(data?.boosted_genres||{}).length===0 && <div className="text-[10px] opacity-50">None</div>}
     {/* Selected boosts editor uses same visual rhythm as GenreWeightBar - NOW shows genres with 0 values */}
   <div className="space-y-3">{Object.entries(data?.boosted_genres||{}).map(([k,v])=>{ const tg=topGenres.find(g=> g.name===k)||{base:0,weekly:0,final:0}; const base=tg.base||0; const manual=v||0; const fallbackWeekly = clamp01((tg.final||0) - base - manual); const weekly = (typeof tg.weekly === 'number' ? tg.weekly : fallbackWeekly); const final=clamp01(base+weekly+manual); const basePct=Math.round(base*100); const wkPct=Math.round(weekly*100); const manPct=Math.round(manual*100); const finPct=Math.round(final*100); const basePos=base*100; const finalPos=final*100; const manualPositive=manual>0; let overlayLeft=null, overlayWidth=0; if(manual>0){ overlayLeft=basePos; overlayWidth=Math.min(100-basePos, manual*100); } else if(manual<0){ const reduced=basePos + (manual*100); overlayLeft=Math.max(0,reduced); overlayWidth=basePos-overlayLeft; } const isReset = manual===0; return <div key={k} className={cn("space-y-1", isReset && "opacity-50 bg-yellow-500/5 rounded p-2 border border-yellow-500/20")}>
