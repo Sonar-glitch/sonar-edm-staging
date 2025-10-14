@@ -677,6 +677,23 @@ function ManualAdjustmentsPanel({ onSaved }){
     if(r.ok){
       // Force-refresh from server to eliminate any stale local state
       const j=await r.json();
+      // Optimistic recompute of topGenres for boosted entries so bars update immediately
+      try {
+        const mjTemp = j.manual_adjustments || {};
+        const boostedTemp = mjTemp.boosted_genres || {};
+        if (Object.keys(boostedTemp).length) {
+          setTopGenres(prev => {
+            const map = new Map(prev.map(g => [g.name, { ...g }]));
+            for (const [k,v] of Object.entries(boostedTemp)) {
+              const existing = map.get(k) || { name:k, base:0, weekly:0, final:0 };
+              const manual = Number(v)||0; // 0..1
+              const final = clamp01((existing.base||0) + (existing.weekly||0) + manual);
+              map.set(k, { ...existing, final });
+            }
+            return Array.from(map.values());
+          });
+        }
+      } catch {}
       try{
         const r2 = await fetch('/api/user/manual-adjustments');
         if(r2.ok){
