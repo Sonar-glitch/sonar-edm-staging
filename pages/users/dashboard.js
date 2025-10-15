@@ -558,7 +558,10 @@ function ConnectedServicesCard(){
   const [taste,setTaste]=useState(null);
   const [prefs,setPrefs]=useState({});
   const [busy,setBusy]=useState(null); // provider key during action
-  const [ytNudge,setYtNudge]=useState(null); // holds a short message/cta when YouTube needs a channel
+  const [ytNudge,setYtNudge]=useState(null); // legacy inline hint (kept but superseded by modal)
+  const [ytModalOpen,setYtModalOpen]=useState(false);
+  const [ytModalBusy,setYtModalBusy]=useState(false);
+  const [ytModalMsg,setYtModalMsg]=useState('');
 
   // helper to (re)load service state + counts + preferences
   const loadAll = async()=>{
@@ -585,9 +588,17 @@ function ConnectedServicesCard(){
       if(!r.ok) return;
       const j = await r.json();
       const ch = j?.probe?.channels; const mr=j?.probe?.myRating; const pls=j?.probe?.playlists;
-      if(ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403)){
-        setYtNudge({ reason:'403', message:'To sync your YouTube Music, enable your YouTube channel (1 click) and we’ll finish setup automatically.' });
-      } else setYtNudge(null);
+      const needsChannel = (ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403));
+      // If user just connected or triggered a refresh, open the guided modal instead of a passive hint
+      const hadIntent = (()=>{ try{ return localStorage.getItem('yt-connect-intent')==='1' || localStorage.getItem('yt-refresh-intent')==='1'; } catch { return false; } })();
+      if(needsChannel){
+        if(hadIntent){ setYtModalOpen(true); setYtModalMsg('You’re almost done. Create your YouTube channel in one click and we’ll finish syncing automatically.'); }
+        else setYtNudge({ reason:'403', message:'To sync your YouTube Music, enable your YouTube channel (1 click) and we’ll finish setup automatically.' });
+      } else {
+        setYtNudge(null);
+        // Clear intent once we detect items
+        if(ytItems>0){ try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} }
+      }
     } catch { /* ignore */ }
   })(); return ()=>{dead=true}; },[services,dash]);
   const ds = dash?.dataSources || {};
@@ -631,7 +642,8 @@ function ConnectedServicesCard(){
           // Feature-flagged: use Google OAuth with YouTube scope (backend must be configured)
           const enabled = process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true';
           if(!enabled){ alert('YouTube integration is not enabled yet.'); return; }
-          await signIn('google', { callbackUrl: '/users/dashboard?tab=profile', prompt:'consent', access_type:'offline', scope:'https://www.googleapis.com/auth/youtube.readonly' });
+          try{ localStorage.setItem('yt-connect-intent','1'); } catch{}
+          await signIn('google', { callbackUrl: '/users/dashboard?tab=profile', prompt:'consent', access_type:'offline', scope:'https://www.googleapis.com/auth/youtube.readonly openid profile email' });
           return;
         }
         if(k==='soundcloud'){
@@ -650,6 +662,7 @@ function ConnectedServicesCard(){
       // Background refresh: enqueue provider refresh and poll for updated counts
       try{
         setBusy(k);
+        if(k==='youtube'){ try{ localStorage.setItem('yt-refresh-intent','1'); } catch{} }
         // Kick server-side refresh (non-blocking)
   const resp = await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k }) });
         if(!resp.ok){
@@ -667,23 +680,31 @@ function ConnectedServicesCard(){
           const cur = tracks(k);
           if(cur>start){ break; }
         }
+        if(k==='youtube'){
+          // After polling, if still zero items, run probe and open modal if 403
+          try{
+            const pr = await fetch('/api/qa/refresh-diagnostics?probe=1');
+            if(pr.ok){ const jj=await pr.json(); const ch=jj?.probe?.channels; const mr=jj?.probe?.myRating; const pls=jj?.probe?.playlists; const needs=(ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403)); if(needs) setYtModalOpen(true); }
+          } catch{}
+        }
       } finally { setBusy(null); }
     };
     const openYouTubeAndAutoFinish = async()=>{
       // Open YouTube in a new tab so user can click Create channel, we keep polling and auto-finish once API starts returning items
       try{
+        setYtModalBusy(true);
         window.open('https://www.youtube.com/', '_blank', 'noopener');
         // Start polling diagnostics for up to ~60s
         const start = Date.now();
-        while(Date.now()-start < 60000){
-          await new Promise(r=> setTimeout(r, 4000));
+        while(Date.now()-start < 90000){
+          await new Promise(r=> setTimeout(r, 3500));
           await loadAll();
           const ytNum = tracks('youtube');
-          if(ytNum>0){ setYtNudge(null); break; }
-          // also trigger a refresh attempt every few cycles
-          if(((Date.now()-start)/4000) % 3 === 0){ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); }
+          if(ytNum>0){ setYtNudge(null); setYtModalOpen(false); try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} break; }
+          // also trigger a refresh attempt every ~10s
+          if(((Date.now()-start)/3500) % 3 === 0){ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); }
         }
-      } catch {}
+      } catch {} finally { setYtModalBusy(false); }
     };
     const toggleInclude = async(e)=>{
       try{
@@ -714,8 +735,8 @@ function ConnectedServicesCard(){
               <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
-              {k==='youtube' && ytNudge && ytNudge.reason==='403' && (
-                <button className="text-[11px] underline opacity-90 hover:opacity-100" onClick={openYouTubeAndAutoFinish}>Fix: Open YouTube, then we’ll finish</button>
+              {k==='youtube' && ytNudge && ytNudge.reason==='403' && !ytModalOpen && (
+                <button className="text-[11px] underline opacity-90 hover:opacity-100" onClick={()=> setYtModalOpen(true)}>Finish setup</button>
               )}
             </div>
           : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
@@ -733,6 +754,19 @@ function ConnectedServicesCard(){
         <Row k="youtube" label="YouTube" color="#FF0000" showDivider />
       )}
     </div> : <div className="text-xs opacity-60">Loading…</div>}
+    {ytModalOpen && (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
+        <div className="rounded-2xl bg-[var(--tiko-page-bg)] border border-white/10 shadow-xl max-w-md w-full mx-4 p-5 space-y-3">
+          <div className="text-lg font-bold">Finish YouTube setup</div>
+          <div className="text-[12px] opacity-80">{ytModalMsg || 'We detected your Google account hasn’t finished YouTube setup. Create your channel in one click; we’ll monitor and complete the sync automatically without leaving this page.'}</div>
+          <div className="flex items-center gap-2">
+            <Button className="rounded-full px-4 py-2 text-sm" onClick={openYouTubeAndAutoFinish} disabled={ytModalBusy}>{ytModalBusy? 'Waiting for YouTube…':'Open YouTube to create channel'}</Button>
+            <Button variant="outline" className="rounded-full px-4 py-2 text-sm" onClick={()=> setYtModalOpen(false)} disabled={ytModalBusy}>Later</Button>
+          </div>
+          <div className="text-[11px] opacity-60">Tip: Keep this page open. We’ll refresh in the background and close this once we see your library.</div>
+        </div>
+      </div>
+    )}
   </CardContent></Card>;
 }
 
