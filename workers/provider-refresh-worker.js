@@ -44,6 +44,7 @@ async function getSyncControls(db){
 }
 
 async function processSpotify(db, email){
+  console.log('[worker] spotify: start', { email });
   const creds = await getUserTokens(db, email);
   const tok = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
   if (!tok?.accessToken) {
@@ -88,6 +89,7 @@ async function processSpotify(db, email){
     },
     { upsert: true }
   );
+  console.log('[worker] spotify: updated user_sound_profiles', { email, trackCount });
 }
 
 // ----- YouTube helpers -----
@@ -175,7 +177,8 @@ async function mapYouTubeToSpotify(db, email, lib){
 }
 
 async function processYouTube(db, email){
-  if (!ENABLE_YOUTUBE) return;
+  if (!ENABLE_YOUTUBE) { console.log('[worker] youtube: skipped (flag disabled)'); return; }
+  console.log('[worker] youtube: start', { email });
   const creds = await getUserTokens(db, email);
   const tok = await refreshGoogleAccess({ refreshToken: creds.google?.refreshToken });
   if (!tok?.accessToken) { console.warn('[worker] youtube: no access token for', email); return; }
@@ -204,6 +207,7 @@ async function processYouTube(db, email){
       { $set: { email, provider:'youtube', items: lib, updatedAt: new Date() } },
       { upsert: true }
     );
+    console.log('[worker] youtube: saved library', { email, items: lib.length });
   }
   // Attempt Spotify mapping for liked videos
   let mappedCount = 0;
@@ -217,6 +221,7 @@ async function processYouTube(db, email){
       { $set: { 'derived.youtube': { likesCount, playlistsCount, mappedCount, updatedAt: new Date() } } },
       { upsert: true }
     );
+    console.log('[worker] youtube: updated derived counts', { email, likesCount, playlistsCount, mappedCount });
   } catch {}
 }
 
@@ -230,6 +235,7 @@ async function runOnce(){
     if (!email) return true; // drop malformed
     if (r.provider === 'spotify') await processSpotify(db, email);
     if (r.provider === 'youtube') await processYouTube(db, email);
+    console.log('[worker] processed request', { provider: r.provider, email });
   } catch (e) {
     console.error('[worker] failed processing request:', e);
   }

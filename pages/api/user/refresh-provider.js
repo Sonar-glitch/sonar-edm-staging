@@ -16,28 +16,31 @@ export default async function handler(req,res){
   try{
     const { db } = await connectToDatabase();
     // Insert a refresh request for this user
-    await db.collection('provider_refresh_requests').insertOne({
+    const ins = await db.collection('provider_refresh_requests').insertOne({
       provider,
       userEmail: email,
       requestedAt: new Date(),
       requestedBy: email,
       source: 'user_api'
     });
+    console.log('[api] refresh-provider: queued', { provider, email, insertedId: ins.insertedId?.toString?.() });
 
     // Optional inline processing for staging/dev when worker dyno isn't running
     if (process.env.ENABLE_INLINE_PROVIDER_REFRESH === '1') {
       try {
         const mod = require('../../../workers/provider-refresh-worker.js');
         if (typeof mod.runOnce === 'function') {
+          console.log('[api] refresh-provider: inline runOnce start', { provider, email });
           await mod.runOnce();
+          console.log('[api] refresh-provider: inline runOnce done', { provider, email });
         }
       } catch (e) {
-        console.warn('inline provider refresh failed (ignored):', e.message);
+        console.warn('[api] refresh-provider: inline failed (ignored):', e.message);
       }
     }
     return res.status(200).json({ ok:true });
   }catch(e){
-    console.error('refresh-provider (user) failed:', e);
+    console.error('[api] refresh-provider failed:', e);
     return res.status(500).json({ error:'Internal server error', message:e.message });
   }
 }
