@@ -39,6 +39,94 @@ export default async function handler(req, res) {
       .limit(5)
       .toArray();
 
+    // Optionally run a live Google/YouTube probe for the target user to expose exact statuses
+    const wantProbe = (req.query.probe === '1' || req.query.probe === 'true');
+    let probe = null;
+    if (wantProbe) {
+      // helper: refresh Google access
+      async function refreshGoogleAccess(currentRefresh){
+        if (!currentRefresh) return { ok:false, error:'NO_REFRESH_TOKEN' };
+        const body = new URLSearchParams({
+          client_id: process.env.GOOGLE_CLIENT_ID,
+          client_secret: process.env.GOOGLE_CLIENT_SECRET,
+          refresh_token: currentRefresh,
+          grant_type: 'refresh_token'
+        });
+        const r = await fetch('https://oauth2.googleapis.com/token', { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body });
+        if (!r.ok) return { ok:false, status:r.status, error:'TOKEN_REFRESH_FAILED' };
+        const j = await r.json();
+        return { ok:true, accessToken: j.access_token, expiresIn: j.expires_in };
+      }
+
+      const gtok = await refreshGoogleAccess(profile?.googleAuth?.refreshToken);
+      probe = { googleToken: { ok: gtok.ok, status: gtok.status||200 } };
+      if (gtok.ok && gtok.accessToken) {
+        // token scopes diagnostic
+        try {
+          const tinfo = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(gtok.accessToken)}`);
+          if (tinfo.ok) {
+            const tj = await tinfo.json();
+            probe.googleToken.scopes = typeof tj.scope === 'string' ? tj.scope.split(' ') : [];
+          } else {
+            probe.googleToken.scopeStatus = tinfo.status;
+          }
+        } catch {}
+        const headers = { Authorization: `Bearer ${gtok.accessToken}` };
+        // channels -> likes playlist id
+        try {
+          const chR = await fetch('https://www.googleapis.com/youtube/v3/channels?mine=true&part=contentDetails', { headers });
+          probe.channels = { ok: chR.ok, status: chR.status };
+          const chJ = chR.ok ? await chR.json() : null;
+          const rel = chJ?.items?.[0]?.contentDetails?.relatedPlaylists;
+          probe.channels.itemsCount = Array.isArray(chJ?.items) ? chJ.items.length : 0;
+          if (rel?.likes) probe.likesPlaylistId = rel.likes; else if (probe.channels.itemsCount>0) probe.likesPlaylistId = 'LL';
+        } catch (e) {
+          probe.channels = { ok:false, error: e.message };
+        }
+        // playlistItems for Likes (sample up to 5)
+        if (probe.likesPlaylistId) {
+          try {
+            const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+            url.searchParams.set('playlistId', probe.likesPlaylistId);
+            url.searchParams.set('part', 'snippet,contentDetails');
+            url.searchParams.set('maxResults', '5');
+            const r = await fetch(url.toString(), { headers });
+            probe.playlistItems = { ok: r.ok, status: r.status };
+            const j = r.ok ? await r.json() : null;
+            probe.playlistItems.itemsCount = Array.isArray(j?.items) ? j.items.length : 0;
+          } catch (e) {
+            probe.playlistItems = { ok:false, error: e.message };
+          }
+        }
+        // myRating=like (sample up to 5)
+        try {
+          const url = new URL('https://www.googleapis.com/youtube/v3/videos');
+          url.searchParams.set('myRating', 'like');
+          url.searchParams.set('part', 'snippet,contentDetails');
+          url.searchParams.set('maxResults', '5');
+          const r = await fetch(url.toString(), { headers });
+          probe.myRating = { ok: r.ok, status: r.status };
+          const j = r.ok ? await r.json() : null;
+          probe.myRating.itemsCount = Array.isArray(j?.items) ? j.items.length : 0;
+        } catch (e) {
+          probe.myRating = { ok:false, error: e.message };
+        }
+        // playlists (mine)
+        try {
+          const url = new URL('https://www.googleapis.com/youtube/v3/playlists');
+          url.searchParams.set('mine', 'true');
+          url.searchParams.set('part', 'snippet,contentDetails');
+          url.searchParams.set('maxResults', '5');
+          const r = await fetch(url.toString(), { headers });
+          probe.playlists = { ok: r.ok, status: r.status };
+          const j = r.ok ? await r.json() : null;
+          probe.playlists.itemsCount = Array.isArray(j?.items) ? j.items.length : 0;
+        } catch (e) {
+          probe.playlists = { ok:false, error: e.message };
+        }
+      }
+    }
+
     // recent logs for visibility into worker steps
     const logs = await db.collection('provider_refresh_logs')
       .find({ email: target })
@@ -69,6 +157,7 @@ export default async function handler(req, res) {
       },
       queueRecent: queueRecent.map(q => ({ provider: q.provider, requestedAt: q.requestedAt, source: q.source })),
       recentLogs: logs,
+      probe,
     });
   } catch (e) {
     console.error('[admin] refresh-diagnostics failed:', e);
