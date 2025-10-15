@@ -2,8 +2,11 @@
 
 Authoritative list of environment variables to set on the staging app (users/sonar-edm-user). This ensures provider refresh, OAuth, and the dashboard work end-to-end.
 
-App URL (staging)
-- Example: https://sonar-edm-staging-ef96efd71e8e.herokuapp.com
+Current Staging Baseline (authoritative)
+- App URL: https://sonar-edm-staging-ef96efd71e8e.herokuapp.com
+- Admin email(s): furqanz.email@gmail.com
+- Provider Refresh mode: Inline preferred on staging (ENABLE_INLINE_PROVIDER_REFRESH=1)
+- YouTube: Optional; enable only when Google OAuth is fully configured
 
 Core NextAuth
 - NEXTAUTH_URL = https://<app>.herokuapp.com
@@ -30,7 +33,7 @@ YouTube feature flags
 
 Provider refresh
 - ENABLE_INLINE_PROVIDER_REFRESH = 1     (optional; processes refresh queue inline during POST for staging)
-- ADMIN_EMAILS = you@example.com,other@example.com  (enables admin endpoints like /api/admin/run-provider-refresh-once)
+- ADMIN_EMAILS = furqanz.email@gmail.com           (enables admin endpoints like /api/admin/run-provider-refresh-once)
 
 Optional operational flags
 - ROBUST_FETCH_URL = https://<robust-fetch-app>.herokuapp.com/fetch
@@ -49,6 +52,7 @@ For quick verification
   - youtube.uiEnabled: true (if NEXT_PUBLIC_ENABLE_YOUTUBE=1)
   - youtube.workerEnabled: true (if ENABLE_YOUTUBE=1)
   - providersRefresh.inlineEnabled: true (if using inline mode instead of scaling the providers dyno)
+  - admin.configuredEmails >= 1 (ensure ADMIN_EMAILS is set)
 
 E2E Refresh smoke (after setting env)
 1) Sign in on staging. Connect Spotify. Optionally connect Google (YouTube).
