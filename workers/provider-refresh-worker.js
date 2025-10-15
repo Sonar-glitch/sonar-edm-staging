@@ -194,19 +194,44 @@ async function processYouTube(db, email){
   if (!tok?.accessToken) { console.warn('[worker] youtube: no access token for', email); return; }
   const { youtubeLikesLimit, youtubePlaylistsLimit } = await getSyncControls(db);
   const headers = { Authorization: `Bearer ${tok.accessToken}` };
-  // Likes: use Liked Videos playlist (id 'LL') to list items, then fetch video details for durations
-  const likedListR = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?playlistId=LL&part=snippet,contentDetails&maxResults=${youtubeLikesLimit}`, { headers });
-  const playlistsR = await fetch(`https://www.googleapis.com/youtube/v3/playlists?mine=true&part=snippet,contentDetails&maxResults=${youtubePlaylistsLimit}`, { headers });
-  const [likedListJ, playlistsJ] = await Promise.all([ likedListR.ok? likedListR.json():null, playlistsR.ok? playlistsR.json():null ]);
-  const likedItems = Array.isArray(likedListJ?.items)? likedListJ.items : [];
-  let likes = [];
-  if (likedItems.length) {
-    const ids = likedItems.map(it=> it?.contentDetails?.videoId).filter(Boolean).slice(0, youtubeLikesLimit);
-    if (ids.length) {
-      const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
-      const vidsJ = vidsR.ok? await vidsR.json(): null;
-      likes = Array.isArray(vidsJ?.items)? vidsJ.items : [];
+  // Likes robust strategy:
+  // 1) Get the liked playlist id via channels?mine=true -> relatedPlaylists.likes
+  // 2) Page through playlistItems until we reach youtubeLikesLimit or no more pages
+  // 3) Fetch details for collected video IDs
+  let likedPlaylistId = 'LL';
+  try {
+    const chR = await fetch('https://www.googleapis.com/youtube/v3/channels?mine=true&part=contentDetails', { headers });
+    if (!chR.ok) console.warn('[worker] youtube: channels mine failed', { status: chR.status });
+    const chJ = chR.ok ? await chR.json() : null;
+    const rel = chJ?.items?.[0]?.contentDetails?.relatedPlaylists;
+    if (rel?.likes) likedPlaylistId = rel.likes;
+  } catch (e) {
+    console.warn('[worker] youtube: channels lookup failed', e.message);
+  }
+  let likedItems = [];
+  if (likedPlaylistId) {
+    let next = undefined;
+    while (likedItems.length < youtubeLikesLimit) {
+      const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+      url.searchParams.set('playlistId', likedPlaylistId);
+      url.searchParams.set('part', 'snippet,contentDetails');
+      url.searchParams.set('maxResults', String(Math.min(50, youtubeLikesLimit - likedItems.length)));
+      if (next) url.searchParams.set('pageToken', next);
+      const r = await fetch(url.toString(), { headers });
+      if (!r.ok) { console.warn('[worker] youtube: playlistItems failed', { status: r.status }); break; }
+      const j = await r.json();
+      likedItems.push(...(Array.isArray(j?.items)? j.items: []));
+      next = j?.nextPageToken;
+      if (!next) break;
     }
+  }
+  let likes = [];
+  const ids = likedItems.map(it=> it?.contentDetails?.videoId).filter(Boolean).slice(0, youtubeLikesLimit);
+  if (ids.length) {
+    const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
+    if (!vidsR.ok) console.warn('[worker] youtube: videos details failed', { status: vidsR.status });
+    const vidsJ = vidsR.ok? await vidsR.json(): null;
+    likes = Array.isArray(vidsJ?.items)? vidsJ.items : [];
   }
   const playlists = Array.isArray(playlistsJ?.items)? playlistsJ.items : [];
   const libRaw = normalizeYouTubeItems(likes, playlists);

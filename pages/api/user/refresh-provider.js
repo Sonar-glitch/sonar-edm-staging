@@ -31,8 +31,12 @@ export default async function handler(req,res){
         const mod = require('../../../workers/provider-refresh-worker.js');
         if (typeof mod.runOnce === 'function') {
           console.log('[api] refresh-provider: inline runOnce start', { provider, email });
-          await mod.runOnce();
-          console.log('[api] refresh-provider: inline runOnce done', { provider, email });
+          // Drain a few items to ensure the just-queued request is handled
+          for (let i=0;i<5;i++) {
+            const had = await mod.runOnce();
+            if (!had) break;
+          }
+          console.log('[api] refresh-provider: inline runOnce done/drained', { provider, email });
         }
       } catch (e) {
         console.warn('[api] refresh-provider: inline failed (ignored):', e.message);
