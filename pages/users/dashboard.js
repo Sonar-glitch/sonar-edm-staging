@@ -472,25 +472,78 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
 function ConnectedServicesCard(){
   const [services,setServices]=useState(null);
   const [dash,setDash]=useState(null);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ const [s,cd]=await Promise.all([
+  const [taste,setTaste]=useState(null);
+  const [busy,setBusy]=useState(null); // provider key during action
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const [s,cd,tp]=await Promise.all([
     fetch('/api/user/services-status').then(r=> r.ok?r.json():null),
-    fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null)
-  ]); if(!dead){ setServices(s?.services||null); setDash(cd);} } catch{} })(); return ()=>{dead=true}; },[]);
+    fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
+    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
+  ]); if(!dead){ setServices(s?.services||null); setDash(cd); setTaste(tp);} } catch{} })(); return ()=>{dead=true}; },[]);
   const ds = dash?.dataSources || {};
-  const tracks=(k)=> k==='spotify'? (ds.spotify?.tracksAnalyzed||0) : (k==='soundcloud'? (ds.soundstat?.tracksAnalyzed||0) : (ds.seasonal?.tracksAnalyzed||0));
-  const Row=({k,label,color})=>{
+  const fallbackTracksFromTaste = ()=>{
+    // Conservative fallback: use topTracks count if available
+    const tt = Array.isArray(taste?.topTracks)? taste.topTracks.length: (Array.isArray(taste?.tracks)? taste.tracks.length: 0);
+    return tt || 0;
+  };
+  const tracks=(k)=>{
+    // Prefer cached dashboard data source counters; otherwise fall back to taste-profile breadth
+    if(k==='spotify'){
+      const n = (ds.spotify?.tracksAnalyzed ?? 0);
+      return n>0? n : fallbackTracksFromTaste();
+    }
+    if(k==='soundcloud'){
+      const n = (ds.soundstat?.tracksAnalyzed ?? ds.soundcloud?.tracksAnalyzed ?? 0);
+      return n>0? n : fallbackTracksFromTaste();
+    }
+    // appleMusic or unknown: no reliable per-source count yet; use fallback breadth as indicative
+    const n = (ds.appleMusic?.tracksAnalyzed ?? 0);
+    return n>0? n : fallbackTracksFromTaste();
+  };
+  const Row=({k,label,color, showDivider})=>{
     const connected = !!services?.[k]?.connected;
-    return <div className="flex items-center justify-between text-sm">
+    const doConnect= async()=>{
+      try{
+        setBusy(k);
+        if(k==='spotify'){
+          // Force re-consent to ensure fresh tokens and scopes
+          await signIn('spotify', { callbackUrl: '/users/dashboard?tab=profile', prompt:'consent', showDialog:true });
+          return;
+        }
+        if(k==='soundcloud'){
+          await signIn('soundcloud', { callbackUrl: '/users/dashboard?tab=profile' });
+          return;
+        }
+        if(k==='appleMusic'){
+          // Apple Music will use MusicKit JS flow (wired later)
+          alert('Apple Music connect coming soon');
+          return;
+        }
+      } finally { setBusy(null); }
+    };
+    const doRefresh= async()=>{
+      // For now, refresh == re-consent for Spotify to force latest sync
+      return doConnect();
+    };
+    return <div className={cn("flex items-center justify-between text-sm py-2", showDivider && "border-t border-white/10") }>
       <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
-      <div className="text-xs opacity-80">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}</div>
+      <div className="flex items-center gap-3">
+        <div className="text-xs opacity-80 min-w-[180px] text-right">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}</div>
+        {connected
+          ? <div className="flex items-center gap-2">
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px] opacity-60 cursor-not-allowed" title="Disconnect will fully unlink account (coming soon)">Disconnect</Button>
+            </div>
+          : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
+        }
+      </div>
     </div>;
   };
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Connected Services</h3>
-    {services? <div className="space-y-2">
+    {services? <div className="space-y-0">
       <Row k="spotify" label="Spotify" color="#1DB954" />
-      <Row k="appleMusic" label="Apple Music" color="#FA2450" />
-      <Row k="soundcloud" label="SoundCloud" color="#ff5500" />
+      <Row k="appleMusic" label="Apple Music" color="#FA2450" showDivider />
+      <Row k="soundcloud" label="SoundCloud" color="#ff5500" showDivider />
     </div> : <div className="text-xs opacity-60">Loading…</div>}
   </CardContent></Card>;
 }
@@ -514,7 +567,13 @@ function TasteSummaryCard(){
       </div>
       <div>
         <div className="text-[10px] uppercase opacity-60 mb-1">Sound</div>
-        <ul className="space-y-1">{soundKeys.map(k=> <li key={k} className="flex justify-between capitalize"><span>{k}</span><span className="tabular-nums">{pct(data?.sound?.[k]?.final)}</span></li>)}</ul>
+        <ul className="space-y-2">{soundKeys.map(k=> {
+          const val=pct(data?.sound?.[k]?.final);
+          return <li key={k} className="space-y-1 capitalize">
+            <div className="flex items-center justify-between"><span>{k}</span><span className="tabular-nums">{val}%</span></div>
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full" style={{width:val+'%', background: k==='energy'? '#FF1FB8': (k==='danceability'? '#00B7D9':'#5558DD')}} /></div>
+          </li>;
+        })}</ul>
       </div>
     </div>
   </CardContent></Card>;
