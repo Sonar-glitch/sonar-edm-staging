@@ -198,6 +198,7 @@ async function processYouTube(db, email){
   // 1) Get the liked playlist id via channels?mine=true -> relatedPlaylists.likes
   // 2) Page through playlistItems until we reach youtubeLikesLimit or no more pages
   // 3) Fetch details for collected video IDs
+  // 4) Fallback: if liked playlist path yields 0 items, use videos?myRating=like pagination
   let likedPlaylistId = 'LL';
   try {
     const chR = await fetch('https://www.googleapis.com/youtube/v3/channels?mine=true&part=contentDetails', { headers });
@@ -228,12 +229,58 @@ async function processYouTube(db, email){
   let likes = [];
   const ids = likedItems.map(it=> it?.contentDetails?.videoId).filter(Boolean).slice(0, youtubeLikesLimit);
   if (ids.length) {
-    const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
-    if (!vidsR.ok) console.warn('[worker] youtube: videos details failed', { status: vidsR.status });
-    const vidsJ = vidsR.ok? await vidsR.json(): null;
-    likes = Array.isArray(vidsJ?.items)? vidsJ.items : [];
+    try {
+      const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
+      if (!vidsR.ok) console.warn('[worker] youtube: videos details failed', { status: vidsR.status });
+      const vidsJ = vidsR.ok? await vidsR.json(): null;
+      likes = Array.isArray(vidsJ?.items)? vidsJ.items : [];
+    } catch (e) {
+      console.warn('[worker] youtube: videos details exception', e.message);
+    }
   }
-  const playlists = Array.isArray(playlistsJ?.items)? playlistsJ.items : [];
+  // Fallback: use myRating=like if liked playlist path yielded nothing
+  if (!likes.length) {
+    try {
+      let next = undefined;
+      while (likes.length < youtubeLikesLimit) {
+        const url = new URL('https://www.googleapis.com/youtube/v3/videos');
+        url.searchParams.set('myRating', 'like');
+        url.searchParams.set('part', 'snippet,contentDetails');
+        url.searchParams.set('maxResults', String(Math.min(50, youtubeLikesLimit - likes.length)));
+        if (next) url.searchParams.set('pageToken', next);
+        const r = await fetch(url.toString(), { headers });
+        if (!r.ok) { console.warn('[worker] youtube: videos?myRating=like failed', { status: r.status }); break; }
+        const j = await r.json();
+        likes.push(...(Array.isArray(j?.items)? j.items : []));
+        next = j?.nextPageToken;
+        if (!next) break;
+      }
+      console.log('[worker] youtube: fallback myRating collected', { count: likes.length });
+    } catch (e) {
+      console.warn('[worker] youtube: fallback myRating exception', e.message);
+    }
+  }
+
+  // Fetch user playlists (mine=true) with pagination
+  let playlists = [];
+  try {
+    let nextPl = undefined;
+    while (playlists.length < youtubePlaylistsLimit) {
+      const url = new URL('https://www.googleapis.com/youtube/v3/playlists');
+      url.searchParams.set('mine', 'true');
+      url.searchParams.set('part', 'snippet,contentDetails');
+      url.searchParams.set('maxResults', String(Math.min(50, youtubePlaylistsLimit - playlists.length)));
+      if (nextPl) url.searchParams.set('pageToken', nextPl);
+      const r = await fetch(url.toString(), { headers });
+      if (!r.ok) { console.warn('[worker] youtube: playlists mine failed', { status: r.status }); break; }
+      const j = await r.json();
+      playlists.push(...(Array.isArray(j?.items)? j.items : []));
+      nextPl = j?.nextPageToken;
+      if (!nextPl) break;
+    }
+  } catch (e) {
+    console.warn('[worker] youtube: playlists fetch exception', e.message);
+  }
   const libRaw = normalizeYouTubeItems(likes, playlists);
   // augment with durations when available
   const lib = libRaw.map(x=> x);
