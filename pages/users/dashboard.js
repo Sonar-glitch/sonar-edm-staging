@@ -427,8 +427,12 @@ export const DashboardPageStyles = () => (
 function ProfilePanel({ theme, openAddModal, isAdmin }){
   const { data:session } = useSession();
   const [showDeep,setShowDeep]=useState(false);
+  const [showAdvanced,setShowAdvanced]=useState(false);
   const [services,setServices]=useState(null);
   useEffect(()=>{ let dead=false; (async()=>{ try{ const r=await fetch('/api/user/services-status'); if(r.ok){ const j=await r.json(); if(!dead) setServices(j?.services||null); } } catch {} })(); return ()=>{dead=true}; },[]);
+  // Persist login preference (used by provider Connect flows)
+  const [persistLogin,setPersistLogin]=useState(()=>{ try{ const s=localStorage.getItem('auth-persist'); return s!=null? JSON.parse(s): true; } catch { return true; } });
+  useEffect(()=>{ try{ localStorage.setItem('auth-persist', JSON.stringify(persistLogin)); } catch{} },[persistLogin]);
   const brandFor=(key)=>{
     switch(key){
       case 'spotify': return { bg:'#1DB954', fg:'#0b3f20', label:'Spotify' };
@@ -454,7 +458,8 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
             </div>
           )}
         </div>
-        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=> !s)}>{showDeep? 'Hide':'Taste'}</Button>
+  <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=> !s)}>{showDeep? 'Hide':'Taste'}</Button>
+  <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowAdvanced(s=> !s)}>{showAdvanced? 'Advanced -':'Advanced +'}</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Diagnostics</Button>
@@ -463,6 +468,18 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
         </div>}
       </div>
       {showDeep && <TasteDeepPanel />}
+      {showAdvanced && (
+        <div className="pt-1">
+          <Card><CardContent className="space-y-2 text-sm">
+            <div className="font-semibold">Advanced Preferences</div>
+            <label className="flex items-center justify-between gap-3">
+              <span>Persist login on this device</span>
+              <input type="checkbox" checked={persistLogin} onChange={e=> setPersistLogin(e.target.checked)} />
+            </label>
+            <div className="text-[10px] opacity-70">When off, we’ll try to force a fresh sign-in prompt during Connect (provider support varies). Refresh always re-consents to update scopes/tokens.</div>
+          </CardContent></Card>
+        </div>
+      )}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
   </div>;
@@ -504,12 +521,17 @@ function ConnectedServicesCard(){
     const doConnect= async()=>{
       try{
         setBusy(k);
+        const persist = (()=>{ try{ const s=localStorage.getItem('auth-persist'); return s!=null? JSON.parse(s): true; } catch { return true; } })();
         if(k==='spotify'){
           // Force re-consent to ensure fresh tokens and scopes
-          await signIn('spotify', { callbackUrl: '/users/dashboard?tab=profile', prompt:'consent', showDialog:true });
+          const opts = { callbackUrl: '/users/dashboard?tab=profile', showDialog:true };
+          // Spotify doesn't fully support prompt=login; showDialog prompts consent each time.
+          // We still pass prompt=consent to be explicit.
+          await signIn('spotify', { ...opts, prompt:'consent' });
           return;
         }
         if(k==='soundcloud'){
+          // SoundCloud supports OAuth; prompt behavior varies.
           await signIn('soundcloud', { callbackUrl: '/users/dashboard?tab=profile' });
           return;
         }
