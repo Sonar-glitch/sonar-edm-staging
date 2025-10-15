@@ -49,8 +49,20 @@ function useKV(key, initial){
 const TabsContext = React.createContext(null);
 function Tabs({ defaultValue, children }){ const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
 function TabsList({ children, className='' }){ return <div className={className}>{children}</div>; }
-function TabsTrigger({ value, children, className='' }){ const ctx=useContext(TabsContext); const active=ctx.value===value; return <button onClick={()=> ctx.setValue(value)} className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border transition-colors', active? 'bg-white/10 border-white/30':'bg-transparent border-white/10 hover:bg-white/5', className)}>{children}</button>; }
-function TabsContent({ value, children, className='' }){ const ctx=useContext(TabsContext); if(ctx.value!==value) return null; return <div className={className}>{children}</div>; }
+function TabsTrigger({ value, children, className='' }){
+  const ctx = useContext(TabsContext);
+  if (!ctx) {
+    // Fallback: render non-interactive button if provider missing
+    return <button className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border bg-transparent border-white/10', className)}>{children}</button>;
+  }
+  const active = ctx.value === value;
+  return <button onClick={()=> ctx.setValue(value)} className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border transition-colors', active? 'bg-white/10 border-white/30':'bg-transparent border-white/10 hover:bg-white/5', className)}>{children}</button>;
+}
+function TabsContent({ value, children, className='' }){
+  const ctx = useContext(TabsContext);
+  if (!ctx || ctx.value !== value) return null;
+  return <div className={className}>{children}</div>;
+}
 
 // Basic Input component
 const Input = ({ className='', ...props }) => <input {...props} className={cn('border rounded px-3 py-2 bg-white/5 border-white/10 focus:outline-none focus:ring-1 ring-cyan-400 text-sm', className)} />;
@@ -116,6 +128,16 @@ export default function Dashboard(){
   const userTopGenres = useMemo(()=>{ const raw=(tasteProfile?.topGenres||tasteProfile?.genres)||[]; return raw.map(g=> (g?.name||g)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const userTopArtists = useMemo(()=>{ const raw=(tasteProfile?.topArtists||tasteProfile?.artists)||[]; return raw.map(a=> (a?.name||a?.artist||a)?.toString().toLowerCase()).filter(Boolean); },[tasteProfile]);
   const kpiData = useMemo(()=>{ const total=events.length; const providerCounts = events.reduce((acc,e)=>{ const p=e.provider||'unknown'; acc[p]=(acc[p]||0)+1; return acc; },{}); const distinctProviders = Object.keys(providerCounts).length; const uniqueIds = new Set(events.map(e=> e.id)).size; const duplicates = total - uniqueIds; const ts = tasteProfile?.generated_at||tasteProfile?.updated_at||tasteProfile?.timestamp; let freshnessHours = null; if(ts){ const tMs=Date.parse(ts); if(!isNaN(tMs)) freshnessHours = Math.round((Date.now()-tMs)/(1000*60*60)); } const modelVersion = buildInfo?.scoringModelVersion || buildInfo?.modelVersion || (buildInfo?.commit? buildInfo.commit.slice(0,7): null); return { sourceCoverage:{ distinct:distinctProviders, total, providerCounts }, personalizationFreshnessHours:freshnessHours, dedupeQuality:{ unique:uniqueIds, total, duplicates }, modelVersion}; },[events,tasteProfile,buildInfo]);
+
+  // Tab selection (moved before early return to keep hook order consistent across renders)
+  const [initialTab,setInitialTab] = useState('events');
+  useEffect(()=>{
+    try{
+      const qs = new URLSearchParams(window.location.search);
+      const tab = qs.get('tab');
+      if(tab && ['events','music-taste','profile'].includes(tab)) setInitialTab(tab);
+    }catch{}
+  },[]);
 
   // If not authenticated, redirect to branded sign-in surface (/) instead of NextAuth built-in UI
   useEffect(()=>{ if(status==='unauthenticated'){ try{ window.location.href='/?callbackUrl='+ encodeURIComponent('/users/dashboard'); } catch{} } },[status]);
@@ -186,20 +208,13 @@ export default function Dashboard(){
   // Main return
 
   // Allow selecting initial tab via query param (?tab=events|music-taste|profile)
-  const [initialTab,setInitialTab] = useState('events');
-  useEffect(()=>{
-    try{
-      const qs = new URLSearchParams(window.location.search);
-      const tab = qs.get('tab');
-      if(tab && ['events','music-taste','profile'].includes(tab)) setInitialTab(tab);
-    }catch{}
-  },[]);
+  
 
   return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)} data-ui-rev={DASHBOARD_UI_REV}>
     <DashboardPageStyles />
+    <ErrorBoundary>
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
-      <ErrorBoundary>
       <Tabs key={initialTab} defaultValue={initialTab}>
         <TabsList className="grid grid-cols-3 h-12">
           <TabsTrigger value="events" className="text-sm px-2 py-3"><Music size={18} /><span className="ml-2">Events</span></TabsTrigger>
@@ -230,9 +245,10 @@ export default function Dashboard(){
           <KPIAndAccountActions kpiData={kpiData} />
         </TabsContent>
       </Tabs>
-      </ErrorBoundary>
+      
     </div>
   {showAddModal && <AddEventModal onClose={()=> setShowAddModal(false)} onSubmitted={()=>{ setShowAddModal(false); setReloadEvents(v=> v+1); }} />}
+    </ErrorBoundary>
   </div>;
 }
 
