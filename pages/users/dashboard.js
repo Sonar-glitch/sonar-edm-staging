@@ -480,8 +480,32 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           </CardContent></Card>
         </div>
       )}
+      {isAdmin && <AdminSyncControls />}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
+  </div>;
+}
+
+function AdminSyncControls(){
+  const [loading,setLoading]=useState(false);
+  const [cfg,setCfg]=useState(null);
+  const [saving,setSaving]=useState(false);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/admin/sync-controls'); if(r.ok){ const j=await r.json(); if(!dead) setCfg(j);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const save= async()=>{ try{ setSaving(true); await fetch('/api/admin/sync-controls',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ spotifyTTLMinutes: cfg.spotifyTTLMinutes, youtubeTTLMinutes: cfg.youtubeTTLMinutes, jitterPct: cfg.jitterPct }) }); } finally { setSaving(false);} };
+  const doRefresh= async(provider)=>{ await fetch('/api/admin/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider }) }); };
+  if(!cfg) return <div className="text-[10px] opacity-60">Loading sync controls…</div>;
+  return <div className="space-y-2 border-t border-white/10 pt-3">
+    <div className="font-semibold">Admin • Sync Controls</div>
+    <div className="grid md:grid-cols-3 gap-3 text-[11px]">
+      <label className="flex items-center justify-between gap-2"><span>Spotify TTL (min)</span><input type="number" className="w-20 bg-white/10 rounded px-2 py-1" value={cfg.spotifyTTLMinutes} onChange={e=> setCfg({...cfg, spotifyTTLMinutes: Number(e.target.value)||60})} /></label>
+      <label className="flex items-center justify-between gap-2"><span>YouTube TTL (min)</span><input type="number" className="w-20 bg-white/10 rounded px-2 py-1" value={cfg.youtubeTTLMinutes} onChange={e=> setCfg({...cfg, youtubeTTLMinutes: Number(e.target.value)||1440})} /></label>
+      <label className="flex items-center justify-between gap-2"><span>Jitter %</span><input type="number" className="w-20 bg-white/10 rounded px-2 py-1" value={cfg.jitterPct} onChange={e=> setCfg({...cfg, jitterPct: Number(e.target.value)||20})} /></label>
+    </div>
+    <div className="flex items-center gap-2">
+      <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={saving} onClick={save}>{saving? 'Saving…':'Save'}</Button>
+      <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('spotify')}>Refresh Spotify now</Button>
+      <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('youtube')}>Refresh YouTube now</Button>
+    </div>
   </div>;
 }
 
@@ -546,14 +570,31 @@ function ConnectedServicesCard(){
       // For now, refresh == re-consent for Spotify to force latest sync
       return doConnect();
     };
+    const toggleInclude = async(e)=>{
+      try{
+        const include = !!e.target.checked;
+        await fetch('/api/user/provider-preferences',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k, include }) });
+      } catch {}
+    };
+    const doDisconnect = async()=>{
+      try{
+        setBusy(k);
+        const r = await fetch('/api/user/unlink-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k }) });
+        if(r.ok){
+          // Locally mark as disconnected
+          setServices(s=> ({ ...(s||{}), [k]: { ...(s?.[k]||{}), connected:false } }));
+        }
+      } finally { setBusy(null); }
+    };
     return <div className={cn("flex items-center justify-between text-sm py-2", showDivider && "border-t border-white/10") }>
       <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
       <div className="flex items-center gap-3">
         <div className="text-xs opacity-80 min-w-[180px] text-right">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}</div>
         {connected
           ? <div className="flex items-center gap-2">
+              <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" defaultChecked onChange={toggleInclude} /> Include in blend</label>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
-              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px] opacity-60 cursor-not-allowed" title="Disconnect will fully unlink account (coming soon)">Disconnect</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
             </div>
           : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
         }
