@@ -185,11 +185,21 @@ export default function Dashboard(){
 
   // Main return
 
+  // Allow selecting initial tab via query param (?tab=events|music-taste|profile)
+  const [initialTab,setInitialTab] = useState('events');
+  useEffect(()=>{
+    try{
+      const qs = new URLSearchParams(window.location.search);
+      const tab = qs.get('tab');
+      if(tab && ['events','music-taste','profile'].includes(tab)) setInitialTab(tab);
+    }catch{}
+  },[]);
+
   return <div className={cn('min-h-screen transition-colors font-[var(--tiko-font-family)]', rootBg)} data-ui-rev={DASHBOARD_UI_REV}>
     <DashboardPageStyles />
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
-      <Tabs defaultValue="events">
+  <Tabs key={initialTab} defaultValue={initialTab}>
         <TabsList className="grid grid-cols-3 h-12">
           <TabsTrigger value="events" className="text-sm px-2 py-3"><Music size={18} /><span className="ml-2">Events</span></TabsTrigger>
           <TabsTrigger value="music-taste" className="text-sm px-2 py-3"><Headphones size={18} /><span className="ml-2">Music Taste</span></TabsTrigger>
@@ -211,8 +221,13 @@ export default function Dashboard(){
           {showDebug && <DebugPanel adaptive={adaptiveEnabled} />}
           {isAdmin && <BuildFooter buildInfo={buildInfo} buildError={buildError} />}
         </TabsContent>
-        <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel onManualAdjustmentsSaved={()=> setReloadEvents(r=> r+1)} /></TabsContent>
-        <TabsContent value="profile" className="space-y-4 mt-4"><ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} isAdmin={isAdmin} /><KPIAndAccountActions kpiData={kpiData} /></TabsContent>
+  <TabsContent value="music-taste" className="space-y-4 mt-4"><MusicTastePanel isAdmin={isAdmin} onManualAdjustmentsSaved={()=> setReloadEvents(r=> r+1)} /></TabsContent>
+        <TabsContent value="profile" className="space-y-4 mt-4">
+          <ProfilePanel theme={theme} openAddModal={()=> setShowAddModal(true)} isAdmin={isAdmin} />
+          <ConnectedServicesCard />
+          <TasteSummaryCard />
+          <KPIAndAccountActions kpiData={kpiData} />
+        </TabsContent>
       </Tabs>
     </div>
   {showAddModal && <AddEventModal onClose={()=> setShowAddModal(false)} onSubmitted={()=>{ setShowAddModal(false); setReloadEvents(v=> v+1); }} />}
@@ -337,10 +352,16 @@ function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalM
 function BuildFooter({ buildInfo, buildError }){ return <div className="pt-6 opacity-60 text-[10px] flex flex-wrap gap-2 items-center"><span>Source build:</span>{buildInfo && <span className="font-mono">{buildInfo.commit?.slice(0,7)} • {buildInfo.timestamp}</span>}{buildError && <span className="text-red-400">{buildError}</span>}{!buildInfo && !buildError && <span>loading…</span>}<span className="opacity-40">• {DASHBOARD_UI_REV}</span></div>; }
 
 // ---------- Music Taste Panel ----------
-function MusicTastePanel({ onManualAdjustmentsSaved }){
+function MusicTastePanel({ onManualAdjustmentsSaved, isAdmin }){
   // Music Taste tab: detailed per-source raw taste views (legacy interactive + future tracks/artists sections)
   return <div className="space-y-10">
     {/* Removed CompactGenreWeights block per spec; show only Manual Adjustments and Artists & Tracks */}
+    <div className="flex items-center justify-between">
+      <div />
+      {isAdmin && (
+        <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Diagnostics</Button>
+      )}
+    </div>
     <ManualAdjustmentsPanel onSaved={onManualAdjustmentsSaved} />
     <TracksAndArtistsPanel />
   </div>;
@@ -388,6 +409,18 @@ export const DashboardPageStyles = () => (
 function ProfilePanel({ theme, openAddModal, isAdmin }){
   const { data:session } = useSession();
   const [showDeep,setShowDeep]=useState(false);
+  const [services,setServices]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const r=await fetch('/api/user/services-status'); if(r.ok){ const j=await r.json(); if(!dead) setServices(j?.services||null); } } catch {} })(); return ()=>{dead=true}; },[]);
+  const brandFor=(key)=>{
+    switch(key){
+      case 'spotify': return { bg:'#1DB954', fg:'#0b3f20', label:'Spotify' };
+      case 'appleMusic': return { bg:'#FA2450', fg:'#ffffff', label:'Apple Music' };
+      case 'soundcloud': return { bg:'#ff5500', fg:'#2b1200', label:'SoundCloud' };
+      default: return { bg:'#334155', fg:'#ffffff', label:'Service' };
+    }
+  };
+  const primary = ['spotify','appleMusic','soundcloud'].find(k=> services?.[k]?.connected);
+  const brand = brandFor(primary||'spotify');
   return <div className="space-y-4">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Profile Settings</h2>
     <Card><CardContent className="space-y-3 text-sm">
@@ -396,10 +429,17 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
         <div className="flex-1">
           <div className="font-semibold">{session?.user?.name||'—'}</div>
           <div className="text-xs opacity-80">{session?.user?.email||'—'}</div>
+          {primary && (
+            <div className="flex items-center gap-2 mt-1">
+              <div className="w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-bold" style={{background:brand.bg,color:brand.fg}}>♪</div>
+              <div className="text-[11px] opacity-90">Connected via {brand.label}</div>
+            </div>
+          )}
         </div>
         <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowDeep(s=> !s)}>{showDeep? 'Hide':'Taste'}</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
+          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Diagnostics</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
         </div>}
@@ -408,6 +448,58 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
   </div>;
+}
+
+// Connected Services card showing per-service connection state and tracks analyzed
+function ConnectedServicesCard(){
+  const [services,setServices]=useState(null);
+  const [dash,setDash]=useState(null);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const [s,cd]=await Promise.all([
+    fetch('/api/user/services-status').then(r=> r.ok?r.json():null),
+    fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null)
+  ]); if(!dead){ setServices(s?.services||null); setDash(cd);} } catch{} })(); return ()=>{dead=true}; },[]);
+  const ds = dash?.dataSources || {};
+  const tracks=(k)=> k==='spotify'? (ds.spotify?.tracksAnalyzed||0) : (k==='soundcloud'? (ds.soundstat?.tracksAnalyzed||0) : (ds.seasonal?.tracksAnalyzed||0));
+  const Row=({k,label,color})=>{
+    const connected = !!services?.[k]?.connected;
+    return <div className="flex items-center justify-between text-sm">
+      <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
+      <div className="text-xs opacity-80">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}</div>
+    </div>;
+  };
+  return <Card><CardContent className="space-y-3">
+    <h3 className="font-semibold">Connected Services</h3>
+    {services? <div className="space-y-2">
+      <Row k="spotify" label="Spotify" color="#1DB954" />
+      <Row k="appleMusic" label="Apple Music" color="#FA2450" />
+      <Row k="soundcloud" label="SoundCloud" color="#ff5500" />
+    </div> : <div className="text-xs opacity-60">Loading…</div>}
+  </CardContent></Card>;
+}
+
+// Compact Music Taste summary for Profile tab
+function TasteSummaryCard(){
+  const [data,setData]=useState(null);
+  const [loading,setLoading]=useState(true);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const r=await fetch('/api/user/taste-combined'); const j=r.ok? await r.json(): null; if(!dead) setData(j);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  if(loading) return <Card><CardContent className="text-xs opacity-60">Loading taste…</CardContent></Card>;
+  const topGenres=(data?.genres||[]).slice(0,5);
+  const soundKeys=['energy','danceability','valence'];
+  const pct=v=> Math.round((v||0)*100);
+  return <Card><CardContent className="space-y-3">
+    <h3 className="font-semibold">Music Taste Summary</h3>
+    <div className="grid md:grid-cols-2 gap-3 text-[11px]">
+      <div>
+        <div className="text-[10px] uppercase opacity-60 mb-1">Top Genres</div>
+        <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
+        {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
+      </div>
+      <div>
+        <div className="text-[10px] uppercase opacity-60 mb-1">Sound</div>
+        <ul className="space-y-1">{soundKeys.map(k=> <li key={k} className="flex justify-between capitalize"><span>{k}</span><span className="tabular-nums">{pct(data?.sound?.[k]?.final)}</span></li>)}</ul>
+      </div>
+    </div>
+  </CardContent></Card>;
 }
 
 // Collapsible taste deep panel inside Profile (merged distribution + characteristics + sources)

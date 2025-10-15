@@ -585,5 +585,12 @@ export async function getServerSideProps(ctx){
     const cb = encodeURIComponent('/users/profile');
   return { redirect: { destination: `/?callbackUrl=${cb}`, permanent:false } };
   }
+  // Post-approval redirect: route legacy profile to Dashboard Profile tab
+  try{
+    const shouldRedirect = process.env.REDIRECT_PROFILE_TO_DASHBOARD === '1' || process.env.REDIRECT_PROFILE_TO_DASHBOARD === 'true';
+    if(shouldRedirect){
+      return { redirect: { destination: '/users/dashboard?tab=profile', permanent: false } };
+    }
+  } catch {}
   return { props: {} };
 }
