@@ -206,7 +206,18 @@ async function processYouTube(db, email){
     );
   }
   // Attempt Spotify mapping for liked videos
-  try { await mapYouTubeToSpotify(db, email, lib); } catch {}
+  let mappedCount = 0;
+  try { const m = await mapYouTubeToSpotify(db, email, lib); mappedCount = m||0; } catch {}
+  // Update derived taste_profile metrics
+  try {
+    const likesCount = lib.filter(x=> x.type==='like').length;
+    const playlistsCount = lib.filter(x=> x.type==='playlist').length;
+    await db.collection('user_taste_profiles').updateOne(
+      { $or:[ { userEmail: email }, { email } ] },
+      { $set: { 'derived.youtube': { likesCount, playlistsCount, mappedCount, updatedAt: new Date() } } },
+      { upsert: true }
+    );
+  } catch {}
 }
 
 async function runOnce(){

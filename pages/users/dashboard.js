@@ -564,9 +564,8 @@ function ConnectedServicesCard(){
         if(k==='spotify'){
           // Force re-consent to ensure fresh tokens and scopes
           const opts = { callbackUrl: '/users/dashboard?tab=profile', showDialog:true };
-          // Spotify doesn't fully support prompt=login; showDialog prompts consent each time.
-          // We still pass prompt=consent to be explicit.
-          await signIn('spotify', { ...opts, prompt:'consent' });
+          // Spotify: ensure show_dialog is forwarded
+          await signIn('spotify', { ...opts, prompt:'consent', show_dialog: true });
           return;
         }
         if(k==='youtube'){
