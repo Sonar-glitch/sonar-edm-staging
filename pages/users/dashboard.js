@@ -482,7 +482,9 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           </CardContent></Card>
         </div>
       )}
-  {isAdmin && adminModalOpen && <AdminControlsModal onClose={()=> setAdminModalOpen(false)} />}
+      {isAdmin && (typeof adminModalOpen !== 'undefined') && adminModalOpen && (
+        <AdminControlsModal onClose={()=> setAdminModalOpen(false)} />
+      )}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
   </div>;
