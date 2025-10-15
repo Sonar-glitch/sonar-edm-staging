@@ -426,6 +426,8 @@ export const DashboardPageStyles = () => (
 
 // ---------- Profile / Provenance / KPIs ----------
 function ProfilePanel({ theme, openAddModal, isAdmin }){
+  // Local state for Admin modal; avoids referencing a setter outside this component's scope
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const { data:session } = useSession();
   const [showDeep,setShowDeep]=useState(false);
   const [showAdvanced,setShowAdvanced]=useState(false);
