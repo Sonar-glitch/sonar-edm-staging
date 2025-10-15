@@ -35,7 +35,8 @@ export default async function handler(req, res) {
     // ---- YouTube connected state ----
     // Only consider connected if we actually ingested any items for this user.
     // This avoids showing "Connected" when tokens exist but no usable data can be fetched.
-    let youtubeConnected = false;
+  let youtubeConnected = false;
+  const youtubeHasToken = !!(userProfile?.googleAuth?.refreshToken);
     try {
       const lib = await db.collection('user_provider_library').findOne(
         { email, provider: 'youtube' },
@@ -49,7 +50,7 @@ export default async function handler(req, res) {
         spotify: { connected: spotifyConnected },
         soundcloud: { connected: false },
         appleMusic: { connected: false },
-        youtube: { connected: youtubeConnected }
+        youtube: { connected: youtubeConnected, hasToken: youtubeHasToken }
       },
       hasSoundProfile: !!sound
     });

@@ -564,6 +564,7 @@ function ConnectedServicesCard(){
   const [ytModalMsg,setYtModalMsg]=useState('');
   const [toasts,setToasts]=useState([]);
   const [ytNeedsChannel,setYtNeedsChannel]=useState(false);
+  const youtubeHasToken = !!services?.youtube?.hasToken;
   const pushToast = (text, type='info', ttl=4500)=>{
     const id = Math.random().toString(36).slice(2);
     setToasts(prev=> [...prev, { id, text, type }]);
@@ -603,15 +604,16 @@ function ConnectedServicesCard(){
   };
 
   useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
-  // Probe lightweight to decide if YouTube needs a setup nudge
+  // Probe lightweight to decide if YouTube needs a setup nudge (now also when token exists but not yet connected)
   useEffect(()=>{ let dead=false; (async()=>{
     try{
       const enabled = (process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true');
       if(!enabled) return;
-      // Only probe if user appears connected but has zero items
       const isConnected = !!services?.youtube?.connected;
+      const hasToken = !!services?.youtube?.hasToken;
       const ytItems = (dash?.dataSources?.youtube?.tracksAnalyzed||dash?.dataSources?.youtube?.trackCount||0) + (Array.isArray(dash?.dataSources?.youtube?.items)? dash.dataSources.youtube.items.length:0);
-      if(!isConnected || ytItems>0) return;
+      // Only probe when we have a token and still have zero items
+      if(!hasToken || ytItems>0) return;
       const r = await fetch('/api/qa/refresh-diagnostics?probe=1');
       if(!r.ok) return;
       const j = await r.json();
@@ -630,6 +632,38 @@ function ConnectedServicesCard(){
       }
     } catch { /* ignore */ }
   })(); return ()=>{dead=true}; },[services,dash]);
+
+  // Auto-refresh YouTube after returning from OAuth if we have a token but aren't connected yet
+  useEffect(()=>{ let cancelled=false; (async()=>{
+    try{
+      if(!youtubeHasToken) return;
+      if(services?.youtube?.connected) return;
+      const hadIntent = (()=>{ try{ return localStorage.getItem('yt-connect-intent')==='1'; } catch { return false; } })();
+      if(!hadIntent) return;
+      // Kick a refresh and poll briefly; fall back to guided modal if API indicates missing channel
+      setBusy('youtube');
+      try{
+        await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) });
+      } catch{}
+      const startCount = tracks('youtube');
+      const maxAttempts=10;
+      for(let i=0;i<maxAttempts;i++){
+        if(cancelled) break;
+        await new Promise(r=> setTimeout(r, 2500));
+        await loadAll();
+        const cur = tracks('youtube');
+        if(cur>startCount){ try{ localStorage.removeItem('yt-connect-intent'); } catch{}; break; }
+      }
+      // If still zero, run probe and open modal on 403 to guide channel creation
+      if(!services?.youtube?.connected){
+        try{
+          const pr = await fetch('/api/qa/refresh-diagnostics?probe=1');
+          if(pr.ok){ const jj=await pr.json(); const ch=jj?.probe?.channels; const mr=jj?.probe?.myRating; const pls=jj?.probe?.playlists; const needs=(ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403)); if(needs) setYtModalOpen(true); }
+        } catch{}
+      }
+    } finally { setBusy(null); }
+    } catch{}
+  })(); return ()=>{cancelled=true}; },[youtubeHasToken, services?.youtube?.connected]);
   const ds = dash?.dataSources || {};
   // Count logic tightened to avoid misleading fallback of "50" across all services
   const getNumeric = (obj)=>{
@@ -756,7 +790,9 @@ function ConnectedServicesCard(){
                   </>)
               }
             </div>
-          : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
+          : (k==='youtube' && (services?.youtube?.hasToken))
+              ? <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Finish setup'}</Button>
+              : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
         }
       </div>
     </div>;
