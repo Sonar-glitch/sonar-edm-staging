@@ -514,30 +514,45 @@ function ConnectedServicesCard(){
   const [services,setServices]=useState(null);
   const [dash,setDash]=useState(null);
   const [taste,setTaste]=useState(null);
+  const [prefs,setPrefs]=useState({});
   const [busy,setBusy]=useState(null); // provider key during action
-  useEffect(()=>{ let dead=false; (async()=>{ try{ const [s,cd,tp]=await Promise.all([
-    fetch('/api/user/services-status').then(r=> r.ok?r.json():null),
-    fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
-    fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null)
-  ]); if(!dead){ setServices(s?.services||null); setDash(cd); setTaste(tp);} } catch{} })(); return ()=>{dead=true}; },[]);
+
+  // helper to (re)load service state + counts + preferences
+  const loadAll = async()=>{
+    const [s,cd,tp,pf] = await Promise.all([
+      fetch('/api/user/services-status').then(r=> r.ok?r.json():null),
+      fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
+      fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
+      fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
+    ]);
+    setServices(s?.services||null); setDash(cd); setTaste(tp); setPrefs(pf?.preferences||{});
+  };
+
+  useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
   const ds = dash?.dataSources || {};
   const fallbackTracksFromTaste = ()=>{
     // Conservative fallback: use topTracks count if available
     const tt = Array.isArray(taste?.topTracks)? taste.topTracks.length: (Array.isArray(taste?.tracks)? taste.tracks.length: 0);
     return tt || 0;
   };
+  const getCountFromObj = (obj)=>{
+    if(!obj) return 0;
+    const keysNum = ['tracksAnalyzed','totalTracks','trackCount','count'];
+    for(const k of keysNum){ const v=obj[k]; if(typeof v==='number' && v>0) return v; }
+    const keysArr = ['tracks','items'];
+    for(const k of keysArr){ const v=obj[k]; if(Array.isArray(v) && v.length>0) return v.length; }
+    return 0;
+  };
   const tracks=(k)=>{
-    // Prefer cached dashboard data source counters; otherwise fall back to taste-profile breadth
-    if(k==='spotify'){
-      const n = (ds.spotify?.tracksAnalyzed ?? 0);
-      return n>0? n : fallbackTracksFromTaste();
+    // Prefer cached dashboard data-source counters; otherwise fall back to taste-profile breadth
+    let n = 0;
+    switch(k){
+      case 'spotify': n = getCountFromObj(ds.spotify); break;
+      case 'soundcloud': n = getCountFromObj(ds.soundstat) || getCountFromObj(ds.soundcloud); break;
+      case 'appleMusic': n = getCountFromObj(ds.appleMusic); break;
+      case 'youtube': n = getCountFromObj(ds.youtube); break;
+      default: n = 0;
     }
-    if(k==='soundcloud'){
-      const n = (ds.soundstat?.tracksAnalyzed ?? ds.soundcloud?.tracksAnalyzed ?? 0);
-      return n>0? n : fallbackTracksFromTaste();
-    }
-    // appleMusic or unknown: no reliable per-source count yet; use fallback breadth as indicative
-    const n = (ds.appleMusic?.tracksAnalyzed ?? 0);
     return n>0? n : fallbackTracksFromTaste();
   };
   const Row=({k,label,color, showDivider})=>{
@@ -554,6 +569,13 @@ function ConnectedServicesCard(){
           await signIn('spotify', { ...opts, prompt:'consent' });
           return;
         }
+        if(k==='youtube'){
+          // Feature-flagged: use Google OAuth with YouTube scope (backend must be configured)
+          const enabled = process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true';
+          if(!enabled){ alert('YouTube integration is not enabled yet.'); return; }
+          await signIn('google', { callbackUrl: '/users/dashboard?tab=profile', prompt:'consent', access_type:'offline', scope:'https://www.googleapis.com/auth/youtube.readonly' });
+          return;
+        }
         if(k==='soundcloud'){
           // SoundCloud supports OAuth; prompt behavior varies.
           await signIn('soundcloud', { callbackUrl: '/users/dashboard?tab=profile' });
@@ -567,13 +589,27 @@ function ConnectedServicesCard(){
       } finally { setBusy(null); }
     };
     const doRefresh= async()=>{
-      // For now, refresh == re-consent for Spotify to force latest sync
-      return doConnect();
+      // Background refresh: enqueue provider refresh and poll for updated counts
+      try{
+        setBusy(k);
+        // Kick server-side refresh (non-blocking)
+        await fetch('/api/admin/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k }) });
+        // Poll for up to ~25s for counts/state to change
+        const start = tracks(k);
+        const maxAttempts = 10; // 10 * 2.5s = 25s
+        for(let i=0;i<maxAttempts;i++){
+          await new Promise(r=> setTimeout(r, 2500));
+          await loadAll();
+          const cur = tracks(k);
+          if(cur>start){ break; }
+        }
+      } finally { setBusy(null); }
     };
     const toggleInclude = async(e)=>{
       try{
         const include = !!e.target.checked;
         await fetch('/api/user/provider-preferences',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k, include }) });
+        setPrefs(p=> ({ ...(p||{}), [k]: { ...(p?.[k]||{}), include } }));
       } catch {}
     };
     const doDisconnect = async()=>{
@@ -583,6 +619,9 @@ function ConnectedServicesCard(){
         if(r.ok){
           // Locally mark as disconnected
           setServices(s=> ({ ...(s||{}), [k]: { ...(s?.[k]||{}), connected:false } }));
+          // Update preferences to exclude from blend after unlink
+          setPrefs(p=> ({ ...(p||{}), [k]: { ...(p?.[k]||{}), include:false } }));
+          await loadAll();
         }
       } finally { setBusy(null); }
     };
@@ -592,7 +631,7 @@ function ConnectedServicesCard(){
         <div className="text-xs opacity-80 min-w-[180px] text-right">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}</div>
         {connected
           ? <div className="flex items-center gap-2">
-              <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" defaultChecked onChange={toggleInclude} /> Include in blend</label>
+              <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
             </div>
@@ -607,6 +646,7 @@ function ConnectedServicesCard(){
       <Row k="spotify" label="Spotify" color="#1DB954" />
       <Row k="appleMusic" label="Apple Music" color="#FA2450" showDivider />
       <Row k="soundcloud" label="SoundCloud" color="#ff5500" showDivider />
+      <Row k="youtube" label="YouTube" color="#FF0000" showDivider />
     </div> : <div className="text-xs opacity-60">Loading…</div>}
   </CardContent></Card>;
 }
