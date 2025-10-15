@@ -492,6 +492,7 @@ function AdminControlsModal({ onClose }){
   const [loading,setLoading]=useState(false);
   const [cfg,setCfg]=useState(null);
   const [saving,setSaving]=useState(false);
+  const [loadError,setLoadError]=useState(null);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/admin/sync-controls'); if(r.ok){ const j=await r.json(); if(!dead) setCfg({
         spotifyTTLMinutes:j.spotifyTTLMinutes??60,
         youtubeTTLMinutes:j.youtubeTTLMinutes??1440,
@@ -499,7 +500,7 @@ function AdminControlsModal({ onClose }){
         spotifyTrackLimit:j.spotifyTrackLimit??50,
         youtubeLikesLimit:j.youtubeLikesLimit??50,
         youtubePlaylistsLimit:j.youtubePlaylistsLimit??50
-      }); } } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+      }); } else { const msg = `Admin controls unavailable (${r.status})`; if(!dead) setLoadError(msg); } } catch(e){ if(!dead) setLoadError(e.message||'Failed to load admin controls'); } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const save= async()=>{ try{ setSaving(true); await fetch('/api/admin/sync-controls',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg) }); } finally { setSaving(false);} };
   const doRefresh= async(provider)=>{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider }) }); };
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
@@ -508,6 +509,7 @@ function AdminControlsModal({ onClose }){
         <CardContent className="space-y-3">
           <div className="flex items-center justify-between"><div className="font-semibold">Admin Controls</div><Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={onClose}>Close</Button></div>
           {loading && <div className="text-[10px] opacity-60">Loading…</div>}
+          {loadError && <div className="text-[11px] text-yellow-300">{loadError}. Quick links below may still help diagnose.</div>}
           {cfg && <>
             {/* Quick links consolidated here to reduce header clutter */}
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -531,7 +533,16 @@ function AdminControlsModal({ onClose }){
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('spotify')}>Refresh Spotify now</Button>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('youtube')}>Refresh YouTube now</Button>
             </div>
-          </>}
+           </>}
+           {!cfg && !loading && (
+             <div className="space-y-2 text-[11px]">
+               <div className="opacity-80">Admin config not loaded.</div>
+               <div className="flex flex-wrap items-center gap-2">
+                 <Button variant="outline" className="rounded-full px-3 py-1" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Overrides Diagnostics</Button>
+                 <Button variant="outline" className="rounded-full px-3 py-1" onClick={()=> window.open('/api/qa/refresh-diagnostics','_blank')}>Refresh Diagnostics</Button>
+               </div>
+             </div>
+           )}
         </CardContent>
       </Card>
     </div>
