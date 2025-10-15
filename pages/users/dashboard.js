@@ -492,7 +492,7 @@ function AdminSyncControls(){
   const [saving,setSaving]=useState(false);
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/admin/sync-controls'); if(r.ok){ const j=await r.json(); if(!dead) setCfg(j);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const save= async()=>{ try{ setSaving(true); await fetch('/api/admin/sync-controls',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ spotifyTTLMinutes: cfg.spotifyTTLMinutes, youtubeTTLMinutes: cfg.youtubeTTLMinutes, jitterPct: cfg.jitterPct }) }); } finally { setSaving(false);} };
-  const doRefresh= async(provider)=>{ await fetch('/api/admin/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider }) }); };
+  const doRefresh= async(provider)=>{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider }) }); };
   if(!cfg) return <div className="text-[10px] opacity-60">Loading sync controls…</div>;
   return <div className="space-y-2 border-t border-white/10 pt-3">
     <div className="font-semibold">Admin • Sync Controls</div>
@@ -525,7 +525,7 @@ function ConnectedServicesCard(){
       fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
     ]);
-    setServices(s?.services||null); setDash(cd); setTaste(tp); setPrefs(pf?.preferences||{});
+    setServices(s?.services||null); setDash(cd); setTaste(tp); setPrefs(pf?.providerInclusion||{});
   };
 
   useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
@@ -593,7 +593,13 @@ function ConnectedServicesCard(){
       try{
         setBusy(k);
         // Kick server-side refresh (non-blocking)
-        await fetch('/api/admin/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k }) });
+  const resp = await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k }) });
+        if(!resp.ok){
+          // If admin-only endpoint rejects, fall back to re-consent connect for providers that support it
+          if(resp.status===401 || resp.status===403){
+            return doConnect();
+          }
+        }
         // Poll for up to ~25s for counts/state to change
         const start = tracks(k);
         const maxAttempts = 10; // 10 * 2.5s = 25s
@@ -646,7 +652,9 @@ function ConnectedServicesCard(){
       <Row k="spotify" label="Spotify" color="#1DB954" />
       <Row k="appleMusic" label="Apple Music" color="#FA2450" showDivider />
       <Row k="soundcloud" label="SoundCloud" color="#ff5500" showDivider />
-      <Row k="youtube" label="YouTube" color="#FF0000" showDivider />
+      {(process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true') && (
+        <Row k="youtube" label="YouTube" color="#FF0000" showDivider />
+      )}
     </div> : <div className="text-xs opacity-60">Loading…</div>}
   </CardContent></Card>;
 }

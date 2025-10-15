@@ -1,0 +1,241 @@
+/*
+ Minimal provider refresh worker
+ - Polls provider_refresh_requests
+ - Spotify: refresh top tracks/artists/recent, update user_sound_profiles and cached dataSources.spotify
+ - YouTube (feature-flagged via ENABLE_YOUTUBE): fetch likes + user playlists, normalize to user_provider_library, update cached counts
+*/
+
+require('dotenv').config();
+const { connectToDatabase } = require('../lib/mongodb');
+
+const ENABLE_YOUTUBE = (process.env.ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true');
+
+async function getUserTokens(db, email){
+  const p = await db.collection('userProfiles').findOne({ email }, { projection: { spotifyAuth:1, googleAuth:1 } });
+  return {
+    spotify: p?.spotifyAuth || {},
+    google: p?.googleAuth || {}
+  };
+}
+
+async function refreshSpotifyAccess(current){
+  if (!current?.refreshToken) return null;
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: current.refreshToken });
+  const resp = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Authorization: 'Basic ' + Buffer.from(`${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`).toString('base64')
+    },
+    body
+  });
+  if (!resp.ok) return null;
+  const j = await resp.json();
+  return {
+    accessToken: j.access_token,
+    refreshToken: j.refresh_token || current.refreshToken,
+    expiresAt: Math.floor(Date.now()/1000) + (j.expires_in||3600)
+  };
+}
+
+async function getSyncControls(db){
+  const doc = await db.collection('meta').findOne({ key:'sync-controls' }) || { spotifyTTLMinutes:60, youtubeTTLMinutes:1440 };
+  return { spotifyTTLMinutes: Number(doc.spotifyTTLMinutes)||60, youtubeTTLMinutes: Number(doc.youtubeTTLMinutes)||1440 };
+}
+
+async function processSpotify(db, email){
+  const creds = await getUserTokens(db, email);
+  const tok = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
+  if (!tok?.accessToken) {
+    console.warn('[worker] spotify: no access token for', email);
+    return;
+  }
+  const headers = { Authorization: `Bearer ${tok.accessToken}` };
+  const [topTracksR, topArtistsR, recentR] = await Promise.all([
+    fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', { headers }),
+    fetch('https://api.spotify.com/v1/me/top/artists?limit=50&time_range=medium_term', { headers }),
+    fetch('https://api.spotify.com/v1/me/player/recently-played?limit=50', { headers })
+  ]);
+  const [topTracks, topArtists, recent] = await Promise.all([
+    topTracksR.ok ? topTracksR.json() : null,
+    topArtistsR.ok ? topArtistsR.json() : null,
+    recentR.ok ? recentR.json() : null
+  ]);
+
+  const lightweightTopTracks = Array.isArray(topTracks?.items)? topTracks.items.map(t=>({ id:t.id, name:t.name, artist:t.artists?.[0]?.name })) : [];
+  const recentTracks = Array.isArray(recent?.items)? recent.items.map(x=>({ id:x.track?.id, name:x.track?.name, artist:x.track?.artists?.[0]?.name, playedAt: x.played_at })) : [];
+  const counts = {};
+  (Array.isArray(lightweightTopTracks)?lightweightTopTracks:[]).forEach(t=>{ const k=(t.artist||'').toLowerCase(); if(!k) return; counts[k]=(counts[k]||0)+1; });
+  const entries = Object.entries(counts).sort((a,b)=> b[1]-a[1]);
+  const maxCnt = entries[0]?.[1] || 1;
+  const derivedTopArtists = entries.map(([name,count])=>({ name, weight:+(count/maxCnt).toFixed(3) }));
+  const trackCount = lightweightTopTracks.length;
+  const { spotifyTTLMinutes } = await getSyncControls(db);
+  const expiresAt = new Date(Date.now() + spotifyTTLMinutes*60*1000);
+
+  // Persist in user_sound_profiles and cached-dashboard-style shape
+  await db.collection('user_sound_profiles').updateOne(
+    { email },
+    { $set: {
+        topTracks: lightweightTopTracks,
+        recentTracks,
+        topArtists: derivedTopArtists,
+        trackCount,
+        tracksAnalyzed: Math.max(trackCount, 0),
+        profileBuiltAt: new Date(),
+        expiresAt
+      }
+    },
+    { upsert: true }
+  );
+}
+
+// ----- YouTube helpers -----
+async function refreshGoogleAccess(current){
+  if (!current?.refreshToken) return null;
+  const body = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID,
+    client_secret: process.env.GOOGLE_CLIENT_SECRET,
+    refresh_token: current.refreshToken,
+    grant_type: 'refresh_token'
+  });
+  const resp = await fetch('https://oauth2.googleapis.com/token', { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body });
+  if (!resp.ok) return null;
+  const j = await resp.json();
+  return {
+    accessToken: j.access_token,
+    expiresAt: Math.floor(Date.now()/1000) + (j.expires_in||3600)
+  };
+}
+
+function normalizeYouTubeItems(likes, playlists){
+  const lib = [];
+  if (Array.isArray(likes)) {
+    for (const it of likes) {
+      const id = it?.contentDetails?.videoId || it?.id?.videoId || it?.id;
+      const title = it?.snippet?.title;
+      const channel = it?.snippet?.channelTitle || it?.snippet?.videoOwnerChannelTitle;
+      if (!id || !title) continue;
+      lib.push({ provider:'youtube', type:'like', videoId: id, title, channel, addedAt: it?.snippet?.publishedAt || null });
+    }
+  }
+  if (Array.isArray(playlists)) {
+    for (const pl of playlists) {
+      lib.push({ provider:'youtube', type:'playlist', playlistId: pl?.id, title: pl?.snippet?.title, count: pl?.contentDetails?.itemCount||0, addedAt: pl?.snippet?.publishedAt||null });
+    }
+  }
+  return lib;
+}
+
+function parseISODurationToSeconds(iso){
+  // e.g., PT3M45S
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso||'');
+  if (!m) return null;
+  const h = +(m[1]||0), min = +(m[2]||0), s = +(m[3]||0);
+  return h*3600 + min*60 + s;
+}
+
+async function mapYouTubeToSpotify(db, email, lib){
+  // get spotify access token
+  const creds = await getUserTokens(db, email);
+  const st = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
+  if (!st?.accessToken) return null;
+  const headers = { Authorization: `Bearer ${st.accessToken}` };
+  const mappings = [];
+  const likes = lib.filter(x=> x.type==='like').slice(0, 25); // cap to avoid rate limiting
+  for (const item of likes) {
+    const qTitle = (item.title||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+\[.*?\]/g,' ').trim();
+    if (!qTitle) continue;
+    const url = `https://api.spotify.com/v1/search?type=track&limit=5&q=${encodeURIComponent(qTitle)}`;
+    try {
+      const r = await fetch(url, { headers });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const cand = Array.isArray(j?.tracks?.items)? j.tracks.items : [];
+      const ytDur = typeof item.durationSec==='number' ? item.durationSec : parseISODurationToSeconds(item.durationISO||'');
+      let best = null, bestScore = Infinity;
+      for (const t of cand) {
+        const dur = (t?.duration_ms||0)/1000;
+        const diff = ytDur ? Math.abs(dur - ytDur) : 0;
+        if (diff < bestScore) { bestScore = diff; best = t; }
+      }
+      if (best) {
+        mappings.push({ videoId: item.videoId, spotifyTrackId: best.id, title: item.title, channel: item.channel, durationSec: ytDur||null, matchedDurationSec: (best.duration_ms||0)/1000, score: bestScore });
+      }
+    } catch {}
+  }
+  if (mappings.length) {
+    await db.collection('track_mappings').updateOne(
+      { email, provider:'youtube' },
+      { $set: { email, provider:'youtube', items: mappings, updatedAt: new Date() } },
+      { upsert: true }
+    );
+  }
+  return mappings.length;
+}
+
+async function processYouTube(db, email){
+  if (!ENABLE_YOUTUBE) return;
+  const creds = await getUserTokens(db, email);
+  const tok = await refreshGoogleAccess({ refreshToken: creds.google?.refreshToken });
+  if (!tok?.accessToken) { console.warn('[worker] youtube: no access token for', email); return; }
+  const headers = { Authorization: `Bearer ${tok.accessToken}` };
+  // Likes: myRating=like; note: YouTube Data API v3 returns videos with snippet and contentDetails
+  const likesR = await fetch('https://www.googleapis.com/youtube/v3/videos?myRating=like&part=snippet,contentDetails&maxResults=50', { headers });
+  const playlistsR = await fetch('https://www.googleapis.com/youtube/v3/playlists?mine=true&part=snippet,contentDetails&maxResults=50', { headers });
+  const [likesJ, playlistsJ] = await Promise.all([ likesR.ok? likesR.json():null, playlistsR.ok? playlistsR.json():null ]);
+  const likes = Array.isArray(likesJ?.items)? likesJ.items : [];
+  const playlists = Array.isArray(playlistsJ?.items)? playlistsJ.items : [];
+  const libRaw = normalizeYouTubeItems(likes, playlists);
+  // augment with durations when available
+  const lib = libRaw.map(x=> x);
+  for (let i=0;i<lib.length;i++){
+    if (lib[i].type==='like') {
+      const src = likes.find(it=> (it?.contentDetails?.videoId||it?.id) === lib[i].videoId);
+      const iso = src?.contentDetails?.duration || null;
+      lib[i].durationISO = iso;
+      lib[i].durationSec = iso ? parseISODurationToSeconds(iso) : null;
+    }
+  }
+
+  if (lib.length) {
+    await db.collection('user_provider_library').updateOne(
+      { email, provider:'youtube' },
+      { $set: { email, provider:'youtube', items: lib, updatedAt: new Date() } },
+      { upsert: true }
+    );
+  }
+  // Attempt Spotify mapping for liked videos
+  try { await mapYouTubeToSpotify(db, email, lib); } catch {}
+}
+
+async function runOnce(){
+  const { db } = await connectToDatabase();
+  const req = await db.collection('provider_refresh_requests').findOneAndDelete({}, { sort: { requestedAt: 1 } });
+  const r = req.value;
+  if (!r) return false;
+  try {
+    const email = (r.userEmail||'').toLowerCase();
+    if (!email) return true; // drop malformed
+    if (r.provider === 'spotify') await processSpotify(db, email);
+    if (r.provider === 'youtube') await processYouTube(db, email);
+  } catch (e) {
+    console.error('[worker] failed processing request:', e);
+  }
+  return true;
+}
+
+async function main(){
+  console.log('[worker] provider refresh worker started');
+  // Simple poll loop
+  while (true) {
+    const had = await runOnce().catch(()=>false);
+    await new Promise(r=> setTimeout(r, had ? 250 : 2000));
+  }
+}
+
+if (require.main === module) {
+  main().catch(e=>{ console.error('worker crashed', e); process.exit(1); });
+}
+
+module.exports = { runOnce };

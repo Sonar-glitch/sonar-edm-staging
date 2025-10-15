@@ -2,6 +2,8 @@
 // SURGICAL FIX: Only changed import syntax to resolve SpotifyProvider function issue
 const NextAuth = require("next-auth").default;
 const SpotifyProvider = require("next-auth/providers/spotify").default;
+const GoogleProvider = require("next-auth/providers/google").default;
+const { connectToDatabase } = require("../../../lib/mongodb");
 
 export const authOptions = {
   trustHost: true,
@@ -13,6 +15,19 @@ export const authOptions = {
         url: 'https://accounts.spotify.com/authorize',
         params: {
           scope: 'user-read-email user-top-read user-read-recently-played user-read-private user-library-read'
+        }
+      }
+    }),
+    // Google OAuth (YouTube readonly)
+    GoogleProvider({
+      clientId: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      authorization: {
+        params: {
+          // Ensure offline access for refresh_token and YouTube readonly scope
+          access_type: 'offline',
+          prompt: 'consent',
+          scope: 'openid email profile https://www.googleapis.com/auth/youtube.readonly'
         }
       }
     })
@@ -40,19 +55,65 @@ export const authOptions = {
     async jwt({ token, account, profile }) {
       // Initial sign in
       if (account && profile) {
-        token.accessToken = account.access_token;
-        token.refreshToken = account.refresh_token;
-        token.expiresAt = account.expires_at;
+        // Stash provider-scoped info on token and persist in DB for workers
+        const provider = account.provider;
         token.profile = profile;
+        token.provider = provider;
+        token[`${provider}AccessToken`] = account.access_token;
+        token[`${provider}RefreshToken`] = account.refresh_token || token[`${provider}RefreshToken`];
+        token[`${provider}ExpiresAt`] = account.expires_at || (account.expires_in ? Math.floor(Date.now()/1000) + account.expires_in : undefined);
+
+        // Persist refresh credentials for background workers
+        try {
+          const email = (profile.email || token.email || token.user?.email || '').toLowerCase();
+          if (email) {
+            const { db } = await connectToDatabase();
+            if (provider === 'spotify') {
+              await db.collection('userProfiles').updateOne(
+                { email },
+                { $set: {
+                    'spotifyAuth.refreshToken': account.refresh_token || null,
+                    'spotifyAuth.accessToken': account.access_token || null,
+                    'spotifyAuth.expiresAt': token.spotifyExpiresAt || null,
+                    'spotifyAuth.scope': account.scope || null,
+                    updatedAt: new Date()
+                  }
+                },
+                { upsert: true }
+              );
+            }
+            if (provider === 'google') {
+              await db.collection('userProfiles').updateOne(
+                { email },
+                { $set: {
+                    'googleAuth.refreshToken': account.refresh_token || null,
+                    'googleAuth.accessToken': account.access_token || null,
+                    'googleAuth.expiresAt': token.googleExpiresAt || null,
+                    'googleAuth.scope': account.scope || 'https://www.googleapis.com/auth/youtube.readonly',
+                    'googleAuth.sub': profile.sub || null,
+                    updatedAt: new Date()
+                  }
+                },
+                { upsert: true }
+              );
+            }
+          }
+        } catch (e) {
+          console.warn('[auth] failed to persist provider tokens:', e.message);
+        }
       }
       
-      // Return the token if it's still valid
-      if (Date.now() < token.expiresAt * 1000) {
+      // Return the token if Spotify is still valid (legacy fields)
+      if (token.expiresAt && Date.now() < token.expiresAt * 1000) {
         return token;
       }
       
       // Token has expired, try to refresh it
       try {
+        // Only attempt auto-refresh for Spotify here; Google will be refreshed on-demand by worker
+        if (!token.refreshToken) {
+          return token;
+        }
         const response = await fetch("https://accounts.spotify.com/api/token", {
           method: "POST",
           headers: {
@@ -71,12 +132,34 @@ export const authOptions = {
 
         if (!response.ok) throw data;
 
-        return {
+        const next = {
           ...token,
           accessToken: data.access_token,
           expiresAt: Math.floor(Date.now() / 1000 + data.expires_in),
           refreshToken: data.refresh_token ?? token.refreshToken,
         };
+        // Also mirror into provider-scoped keys for consistency
+        next.spotifyAccessToken = next.accessToken;
+        next.spotifyRefreshToken = next.refreshToken;
+        next.spotifyExpiresAt = next.expiresAt;
+        // Persist updated tokens for worker
+        try {
+          const email = (token?.profile?.email || token.email || '').toLowerCase();
+          if (email) {
+            const { db } = await connectToDatabase();
+            await db.collection('userProfiles').updateOne(
+              { email },
+              { $set: {
+                  'spotifyAuth.refreshToken': next.spotifyRefreshToken,
+                  'spotifyAuth.accessToken': next.spotifyAccessToken,
+                  'spotifyAuth.expiresAt': next.spotifyExpiresAt,
+                  updatedAt: new Date()
+                }
+              }
+            );
+          }
+        } catch {}
+        return next;
       } catch (error) {
         console.error("Error refreshing access token", error);
         // Clear token on error to force re-authentication
@@ -101,6 +184,9 @@ export const authOptions = {
           image: token.profile.images?.[0]?.url
         };
       }
+      // Expose YouTube connection indicator
+      session.providers = session.providers || {};
+      session.providers.youtube = !!token.googleRefreshToken;
       
       return session;
     },

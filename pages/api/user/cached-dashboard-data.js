@@ -122,6 +122,25 @@ export default async function handler(req, res) {
         }
       } : {};
 
+      // Optional YouTube source (feature-flagged)
+      let youtubeSource = null;
+      try {
+        const YT_ENABLED = (process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true' || process.env.ENABLE_YOUTUBE === '1');
+        if (YT_ENABLED) {
+          const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' });
+          const ytCount = Array.isArray(ytDoc?.items) ? ytDoc.items.length : 0;
+          youtubeSource = {
+            lastFetch: ytDoc?.updatedAt || null,
+            source: 'user_provider_library',
+            items: ytCount,
+            trackCount: ytCount,
+            tracksAnalyzed: ytCount,
+            isReal: ytCount > 0,
+            error: null
+          };
+        }
+      } catch {}
+
       const dataSourcesAggregate = {
         spotify: {
           ...baseSource,
@@ -147,7 +166,8 @@ export default async function handler(req, res) {
             error: seasonalReal ? null : 'NO_SEASONAL_PROFILE',
             demoReason: seasonalReal ? null : demoReason
         },
-        ...weeklyDeltasSource
+        ...weeklyDeltasSource,
+        ...(youtubeSource ? { youtube: youtubeSource } : {})
       };
 
   const aggregatedDemo = !dataSourcesAggregate.spotify.isReal && !dataSourcesAggregate.soundstat.isReal && !dataSourcesAggregate.seasonal.isReal;
