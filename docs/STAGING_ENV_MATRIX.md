@@ -5,8 +5,8 @@ Authoritative list of environment variables to set on the staging app (users/son
 Current Staging Baseline (authoritative)
 - App URL: https://sonar-edm-staging-ef96efd71e8e.herokuapp.com
 - Admin email(s): furqanz.email@gmail.com
-- Provider Refresh mode: Inline preferred on staging (ENABLE_INLINE_PROVIDER_REFRESH=1)
-- YouTube: Optional; enable only when Google OAuth is fully configured
+- Provider Refresh mode: Inline ENABLED (ENABLE_INLINE_PROVIDER_REFRESH=1)
+- YouTube: ENABLED (Google OAuth configured; youtube.readonly scope)
 
 Core NextAuth
 - NEXTAUTH_URL = https://<app>.herokuapp.com
@@ -22,8 +22,8 @@ Spotify OAuth
 - Redirect URI to add in Spotify dashboard: ${NEXTAUTH_URL}/api/auth/callback/spotify
 
 Google OAuth (YouTube)
-- GOOGLE_CLIENT_ID = <client id>
-- GOOGLE_CLIENT_SECRET = <client secret>
+- GOOGLE_CLIENT_ID = 727727766680-54kh260b3kf26t4e47mvcg491ekarie0.apps.googleusercontent.com
+- GOOGLE_CLIENT_SECRET = <set in Heroku config> (stored locally at users/sonar-edm-user/.secrets/google-staging.env; NOT committed)
 - Required scope: https://www.googleapis.com/auth/youtube.readonly
 - Redirect URI to add in Google Cloud: ${NEXTAUTH_URL}/api/auth/callback/google
 
@@ -32,8 +32,8 @@ YouTube feature flags
 - ENABLE_YOUTUBE = 1                    (enables worker ingestion)
 
 Provider refresh
-- ENABLE_INLINE_PROVIDER_REFRESH = 1     (optional; processes refresh queue inline during POST for staging)
-- ADMIN_EMAILS = furqanz.email@gmail.com           (enables admin endpoints like /api/admin/run-provider-refresh-once)
+- ENABLE_INLINE_PROVIDER_REFRESH = 1     (enabled on staging)
+- ADMIN_EMAILS = furqanz.email@gmail.com (enables admin endpoints like /api/admin/run-provider-refresh-once)
 
 Optional operational flags
 - ROBUST_FETCH_URL = https://<robust-fetch-app>.herokuapp.com/fetch
@@ -48,11 +48,11 @@ For quick verification
 - Open GET /api/auth/env-status
   - nextauthUrlSet and nextauthSecretSet should be true
   - spotify.clientIdSet/clientSecretSet: true
-  - google.clientIdSet/clientSecretSet: true (if enabling YouTube)
-  - youtube.uiEnabled: true (if NEXT_PUBLIC_ENABLE_YOUTUBE=1)
-  - youtube.workerEnabled: true (if ENABLE_YOUTUBE=1)
-  - providersRefresh.inlineEnabled: true (if using inline mode instead of scaling the providers dyno)
-  - admin.configuredEmails >= 1 (ensure ADMIN_EMAILS is set)
+  - google.clientIdSet/clientSecretSet: true
+  - youtube.uiEnabled: true
+  - youtube.workerEnabled: true
+  - providersRefresh.inlineEnabled: true
+  - admin.configuredEmails >= 1
 
 E2E Refresh smoke (after setting env)
 1) Sign in on staging. Connect Spotify. Optionally connect Google (YouTube).
