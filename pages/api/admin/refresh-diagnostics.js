@@ -39,6 +39,14 @@ export default async function handler(req, res) {
       .limit(5)
       .toArray();
 
+    // recent logs for visibility into worker steps
+    const logs = await db.collection('provider_refresh_logs')
+      .find({ email: target })
+      .sort({ startedAt: -1 })
+      .limit(3)
+      .project({ provider:1, startedAt:1, finishedAt:1, status:1, summary:1, steps:1, requestId:1 })
+      .toArray();
+
     return res.status(200).json({
       ok: true,
       target,
@@ -60,6 +68,7 @@ export default async function handler(req, res) {
         updatedAt: sound?.updatedAt || null,
       },
       queueRecent: queueRecent.map(q => ({ provider: q.provider, requestedAt: q.requestedAt, source: q.source })),
+      recentLogs: logs,
     });
   } catch (e) {
     console.error('[admin] refresh-diagnostics failed:', e);

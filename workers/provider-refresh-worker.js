@@ -52,12 +52,24 @@ async function getSyncControls(db){
   };
 }
 
-async function processSpotify(db, email){
+async function logUpdate(db, requestId, patch){
+  try{
+    await db.collection('provider_refresh_logs').updateOne(
+      { requestId },
+      { $setOnInsert: { requestId, createdAt: new Date() }, ...patch },
+      { upsert: true }
+    );
+  } catch {}
+}
+
+async function processSpotify(db, email, req){
   console.log('[worker] spotify: start', { email });
+  if (req?._id) await logUpdate(db, req._id, { $set: { provider:'spotify', email, startedAt: new Date(), status:'running' }, $push: { steps: { at: new Date(), name:'start', info:'spotify refresh started' } } });
   const creds = await getUserTokens(db, email);
   const tok = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
   if (!tok?.accessToken) {
     console.warn('[worker] spotify: no access token for', email);
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'token', error:'no access token' } }, $set: { status:'failed', finishedAt: new Date() } });
     return;
   }
   const { spotifyTrackLimit } = await getSyncControls(db);
@@ -100,6 +112,7 @@ async function processSpotify(db, email){
     { upsert: true }
   );
   console.log('[worker] spotify: updated user_sound_profiles', { email, trackCount });
+  if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'persist', info:`updated user_sound_profiles trackCount=${trackCount}` } }, $set: { status:'ok', finishedAt: new Date() } });
 }
 
 // ----- YouTube helpers -----
@@ -186,12 +199,17 @@ async function mapYouTubeToSpotify(db, email, lib){
   return mappings.length;
 }
 
-async function processYouTube(db, email){
+async function processYouTube(db, email, req){
   if (!ENABLE_YOUTUBE) { console.log('[worker] youtube: skipped (flag disabled)'); return; }
   console.log('[worker] youtube: start', { email });
+  if (req?._id) await logUpdate(db, req._id, { $set: { provider:'youtube', email, startedAt: new Date(), status:'running' }, $push: { steps: { at: new Date(), name:'start', info:'youtube refresh started' } } });
   const creds = await getUserTokens(db, email);
   const tok = await refreshGoogleAccess({ refreshToken: creds.google?.refreshToken });
-  if (!tok?.accessToken) { console.warn('[worker] youtube: no access token for', email); return; }
+  if (!tok?.accessToken) { 
+    console.warn('[worker] youtube: no access token for', email); 
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'token', error:'no access token' } }, $set: { status:'failed', finishedAt: new Date() } });
+    return; 
+  }
   const { youtubeLikesLimit, youtubePlaylistsLimit } = await getSyncControls(db);
   const headers = { Authorization: `Bearer ${tok.accessToken}` };
   // Likes robust strategy:
@@ -206,8 +224,10 @@ async function processYouTube(db, email){
     const chJ = chR.ok ? await chR.json() : null;
     const rel = chJ?.items?.[0]?.contentDetails?.relatedPlaylists;
     if (rel?.likes) likedPlaylistId = rel.likes;
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'discoverLikesPlaylist', info:`likedPlaylistId=${likedPlaylistId}` } } });
   } catch (e) {
     console.warn('[worker] youtube: channels lookup failed', e.message);
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'discoverLikesPlaylist', error:e.message } } });
   }
   let likedItems = [];
   if (likedPlaylistId) {
@@ -225,6 +245,7 @@ async function processYouTube(db, email){
       next = j?.nextPageToken;
       if (!next) break;
     }
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'pageLikesPlaylist', info:`playlistItems=${likedItems.length}` } } });
   }
   let likes = [];
   const ids = likedItems.map(it=> it?.contentDetails?.videoId).filter(Boolean).slice(0, youtubeLikesLimit);
@@ -256,8 +277,10 @@ async function processYouTube(db, email){
         if (!next) break;
       }
       console.log('[worker] youtube: fallback myRating collected', { count: likes.length });
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fallbackMyRating', info:`likes=${likes.length}` } } });
     } catch (e) {
       console.warn('[worker] youtube: fallback myRating exception', e.message);
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fallbackMyRating', error:e.message } } });
     }
   }
 
@@ -278,8 +301,10 @@ async function processYouTube(db, email){
       nextPl = j?.nextPageToken;
       if (!nextPl) break;
     }
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fetchPlaylists', info:`playlists=${playlists.length}` } } });
   } catch (e) {
     console.warn('[worker] youtube: playlists fetch exception', e.message);
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fetchPlaylists', error:e.message } } });
   }
   const libRaw = normalizeYouTubeItems(likes, playlists);
   // augment with durations when available
@@ -300,10 +325,11 @@ async function processYouTube(db, email){
       { upsert: true }
     );
     console.log('[worker] youtube: saved library', { email, items: lib.length });
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'persistLibrary', info:`itemsSaved=${lib.length}` } } });
   }
   // Attempt Spotify mapping for liked videos
   let mappedCount = 0;
-  try { const m = await mapYouTubeToSpotify(db, email, lib); mappedCount = m||0; } catch {}
+  try { const m = await mapYouTubeToSpotify(db, email, lib); mappedCount = m||0; if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'mapToSpotify', info:`mapped=${mappedCount}` } } }); } catch (e) { if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'mapToSpotify', error:e.message } } }); }
   // Update derived taste_profile metrics
   try {
     const likesCount = lib.filter(x=> x.type==='like').length;
@@ -314,22 +340,26 @@ async function processYouTube(db, email){
       { upsert: true }
     );
     console.log('[worker] youtube: updated derived counts', { email, likesCount, playlistsCount, mappedCount });
+    if (req?._id) await logUpdate(db, req._id, { $set: { status:'ok', finishedAt: new Date(), summary: { likedPlaylistId, likesFromPlaylist: (Array.isArray(likedItems)? likedItems.length: 0), likesFromMyRating: Math.max(0, (likes?.length||0) - (Array.isArray(likedItems)? likedItems.length: 0)), playlistsCount, itemsSaved: lib.length, mappedCount } } });
   } catch {}
 }
 
 async function runOnce(){
   const { db } = await connectToDatabase();
-  const req = await db.collection('provider_refresh_requests').findOneAndDelete({}, { sort: { requestedAt: 1 } });
-  const r = req.value;
+  const reqDoc = await db.collection('provider_refresh_requests').findOneAndDelete({}, { sort: { requestedAt: 1 } });
+  const r = reqDoc.value;
   if (!r) return false;
   try {
     const email = (r.userEmail||'').toLowerCase();
     if (!email) return true; // drop malformed
-    if (r.provider === 'spotify') await processSpotify(db, email);
-    if (r.provider === 'youtube') await processYouTube(db, email);
+    // initialize log doc for this request
+    await logUpdate(db, r._id, { $set: { provider: r.provider, email, requestedAt: r.requestedAt || new Date(), status:'running' } });
+    if (r.provider === 'spotify') await processSpotify(db, email, r);
+    if (r.provider === 'youtube') await processYouTube(db, email, r);
     console.log('[worker] processed request', { provider: r.provider, email });
   } catch (e) {
     console.error('[worker] failed processing request:', e);
+    try { if (r?._id) await logUpdate(db, r._id, { $set: { status:'failed', finishedAt: new Date(), error: e.message } }); } catch {}
   }
   return true;
 }
