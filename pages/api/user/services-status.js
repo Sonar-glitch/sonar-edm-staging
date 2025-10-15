@@ -32,22 +32,16 @@ export default async function handler(req, res) {
     // or have built a sound profile for this user via our pipeline
     const spotifyConnected = spotifyCollected || !!sound;
 
-    // ---- YouTube (Google) connected state ----
-    // Consider connected if:
-    //  - We have Google OAuth credentials persisted (refresh or access token), OR
-    //  - We have any YouTube items ingested in user_provider_library for this user
+    // ---- YouTube connected state ----
+    // Only consider connected if we actually ingested any items for this user.
+    // This avoids showing "Connected" when tokens exist but no usable data can be fetched.
     let youtubeConnected = false;
     try {
-      const hasGoogleCreds = !!(userProfile?.googleAuth?.refreshToken || userProfile?.googleAuth?.accessToken);
-      let hasLibrary = false;
-      try {
-        const lib = await db.collection('user_provider_library').findOne(
-          { email, provider: 'youtube' },
-          { projection: { _id: 1, items: { $slice: 1 } } }
-        );
-        hasLibrary = !!(lib && Array.isArray(lib.items) && lib.items.length > 0);
-      } catch {}
-      youtubeConnected = hasGoogleCreds || hasLibrary || !!session?.providers?.youtube;
+      const lib = await db.collection('user_provider_library').findOne(
+        { email, provider: 'youtube' },
+        { projection: { _id: 1, items: { $slice: 1 } } }
+      );
+      youtubeConnected = !!(lib && Array.isArray(lib.items) && lib.items.length > 0);
     } catch {}
 
     return res.status(200).json({
