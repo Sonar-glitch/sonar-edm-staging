@@ -87,7 +87,7 @@ export default function Dashboard(){
   const [isAdmin,setIsAdmin]=useState(false);
   const [localMode,setLocalMode]=useKV('dash-localMode',false); const [geo,setGeo]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
-  const [showAdminModal,setShowAdminModal]=useState(false);
+  const [adminModalOpen,setAdminModalOpen]=useState(false);
   const adaptiveEnabled = true; // adaptive-only system per spec
 
   // Fetch events (basic placeholder - assumes API endpoint exists)
@@ -466,7 +466,7 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Diagnostics</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
-          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowAdminModal(true)}>Admin</Button>
+          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setAdminModalOpen(true)}>Admin</Button>
         </div>}
       </div>
       {showDeep && <TasteDeepPanel />}
@@ -482,7 +482,7 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           </CardContent></Card>
         </div>
       )}
-  {isAdmin && showAdminModal && <AdminControlsModal onClose={()=> setShowAdminModal(false)} />}
+  {isAdmin && adminModalOpen && <AdminControlsModal onClose={()=> setAdminModalOpen(false)} />}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
   </div>;
