@@ -563,10 +563,32 @@ function ConnectedServicesCard(){
   const [ytModalBusy,setYtModalBusy]=useState(false);
   const [ytModalMsg,setYtModalMsg]=useState('');
   const [toasts,setToasts]=useState([]);
+  const [ytNeedsChannel,setYtNeedsChannel]=useState(false);
   const pushToast = (text, type='info', ttl=4500)=>{
     const id = Math.random().toString(36).slice(2);
     setToasts(prev=> [...prev, { id, text, type }]);
     setTimeout(()=> setToasts(prev=> prev.filter(t=> t.id!==id)), ttl);
+  };
+  // Hoisted so modal can call it outside of Row closure
+  const openYouTubeAndAutoFinish = async()=>{
+    // Open YouTube in a new tab so user can click Create channel, we keep polling and auto-finish once API starts returning items
+    try{
+      setYtModalBusy(true);
+      // Use YouTube Studio; accounts without a channel are guided through onboarding
+      window.open('https://studio.youtube.com/', '_blank', 'noopener,noreferrer');
+      pushToast("We’re finishing setup…", 'info', 6000);
+      // Start polling diagnostics for up to ~90s
+      const start = Date.now();
+      while(Date.now()-start < 90000){
+        await new Promise(r=> setTimeout(r, 3500));
+        await loadAll();
+        const ytNum = tracks('youtube');
+        if(ytNum>0){ setYtNudge(null); setYtNeedsChannel(false); setYtModalOpen(false); pushToast('YouTube connected—Likes imported', 'success', 5000); try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} break; }
+        // also trigger a refresh attempt every ~10s
+        if(((Date.now()-start)/3500) % 3 === 0){ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); }
+      }
+      if(Date.now()-start >= 90000){ pushToast('Still waiting for YouTube—complete channel setup, then tap Refresh', 'warning', 6000); }
+    } catch {} finally { setYtModalBusy(false); }
   };
 
   // helper to (re)load service state + counts + preferences
@@ -597,13 +619,14 @@ function ConnectedServicesCard(){
       const needsChannel = (ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403));
       // If user just connected or triggered a refresh, open the guided modal instead of a passive hint
       const hadIntent = (()=>{ try{ return localStorage.getItem('yt-connect-intent')==='1' || localStorage.getItem('yt-refresh-intent')==='1'; } catch { return false; } })();
+      setYtNeedsChannel(!!needsChannel);
       if(needsChannel){
         if(hadIntent){ setYtModalOpen(true); setYtModalMsg('You’re almost done. Create your YouTube channel in one click and we’ll finish syncing automatically.'); }
         else setYtNudge({ reason:'403', message:'To sync your YouTube Music, enable your YouTube channel (1 click) and we’ll finish setup automatically.' });
       } else {
         setYtNudge(null);
         // Clear intent once we detect items
-        if(ytItems>0){ try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} }
+        if(ytItems>0){ setYtNeedsChannel(false); try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} }
       }
     } catch { /* ignore */ }
   })(); return ()=>{dead=true}; },[services,dash]);
@@ -695,26 +718,6 @@ function ConnectedServicesCard(){
         }
       } finally { setBusy(null); }
     };
-    const openYouTubeAndAutoFinish = async()=>{
-      // Open YouTube in a new tab so user can click Create channel, we keep polling and auto-finish once API starts returning items
-      try{
-        setYtModalBusy(true);
-        // Use YouTube Studio; accounts without a channel are guided through onboarding
-        window.open('https://studio.youtube.com/', '_blank', 'noopener,noreferrer');
-        pushToast("We’re finishing setup…", 'info', 6000);
-        // Start polling diagnostics for up to ~60s
-        const start = Date.now();
-        while(Date.now()-start < 90000){
-          await new Promise(r=> setTimeout(r, 3500));
-          await loadAll();
-          const ytNum = tracks('youtube');
-          if(ytNum>0){ setYtNudge(null); setYtModalOpen(false); pushToast('YouTube connected—Likes imported', 'success', 5000); try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} break; }
-          // also trigger a refresh attempt every ~10s
-          if(((Date.now()-start)/3500) % 3 === 0){ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); }
-        }
-        if(Date.now()-start >= 90000){ pushToast('Still waiting for YouTube—complete channel setup, then tap Refresh', 'warning', 6000); }
-      } catch {} finally { setYtModalBusy(false); }
-    };
     const toggleInclude = async(e)=>{
       try{
         const include = !!e.target.checked;
@@ -738,15 +741,20 @@ function ConnectedServicesCard(){
     return <div className={cn("flex items-center justify-between text-sm py-2", showDivider && "border-t border-white/10") }>
       <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
       <div className="flex items-center gap-3">
-        <div className="text-xs opacity-80 min-w-[180px] text-right">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
+        <div className="text-xs opacity-80 min-w-[180px] text-right">{(connected && k==='youtube' && ytNeedsChannel)? 'Setup required' : (connected? 'Connected':'Not connected')} • Tracks {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
         {connected
           ? <div className="flex items-center gap-2">
-              <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
-              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
-              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
-              {k==='youtube' && ytNudge && ytNudge.reason==='403' && !ytModalOpen && (
-                <button className="text-[11px] underline opacity-90 hover:opacity-100" onClick={()=> setYtModalOpen(true)}>Finish setup</button>
-              )}
+              {(k==='youtube' && ytNeedsChannel)
+                ? (<>
+                    <Button className="rounded-full px-3 py-1 text-[11px]" onClick={()=> setYtModalOpen(true)} disabled={busy===k}>Finish setup</Button>
+                    <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
+                  </>)
+                : (<>
+                    <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
+                    <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
+                    <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
+                  </>)
+              }
             </div>
           : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
         }
