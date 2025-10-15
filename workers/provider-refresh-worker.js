@@ -194,11 +194,20 @@ async function processYouTube(db, email){
   if (!tok?.accessToken) { console.warn('[worker] youtube: no access token for', email); return; }
   const { youtubeLikesLimit, youtubePlaylistsLimit } = await getSyncControls(db);
   const headers = { Authorization: `Bearer ${tok.accessToken}` };
-  // Likes: myRating=like; note: YouTube Data API v3 returns videos with snippet and contentDetails
-  const likesR = await fetch(`https://www.googleapis.com/youtube/v3/videos?myRating=like&part=snippet,contentDetails&maxResults=${youtubeLikesLimit}`, { headers });
+  // Likes: use Liked Videos playlist (id 'LL') to list items, then fetch video details for durations
+  const likedListR = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?playlistId=LL&part=snippet,contentDetails&maxResults=${youtubeLikesLimit}`, { headers });
   const playlistsR = await fetch(`https://www.googleapis.com/youtube/v3/playlists?mine=true&part=snippet,contentDetails&maxResults=${youtubePlaylistsLimit}`, { headers });
-  const [likesJ, playlistsJ] = await Promise.all([ likesR.ok? likesR.json():null, playlistsR.ok? playlistsR.json():null ]);
-  const likes = Array.isArray(likesJ?.items)? likesJ.items : [];
+  const [likedListJ, playlistsJ] = await Promise.all([ likedListR.ok? likedListR.json():null, playlistsR.ok? playlistsR.json():null ]);
+  const likedItems = Array.isArray(likedListJ?.items)? likedListJ.items : [];
+  let likes = [];
+  if (likedItems.length) {
+    const ids = likedItems.map(it=> it?.contentDetails?.videoId).filter(Boolean).slice(0, youtubeLikesLimit);
+    if (ids.length) {
+      const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
+      const vidsJ = vidsR.ok? await vidsR.json(): null;
+      likes = Array.isArray(vidsJ?.items)? vidsJ.items : [];
+    }
+  }
   const playlists = Array.isArray(playlistsJ?.items)? playlistsJ.items : [];
   const libRaw = normalizeYouTubeItems(likes, playlists);
   // augment with durations when available

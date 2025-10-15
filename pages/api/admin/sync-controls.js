@@ -2,6 +2,7 @@
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../auth/[...nextauth]';
 import { connectToDatabase } from '@/lib/mongodb';
+import { isAdmin as legacyIsAdmin } from '../../../lib/admin';
 
 export default async function handler(req,res){
   const session = await getServerSession(req,res,authOptions).catch(()=>null);
@@ -9,10 +10,15 @@ export default async function handler(req,res){
   const { db } = await connectToDatabase();
   const meta = db.collection('meta');
 
-  // Admin check via ADMIN_EMAILS env (comma-separated)
+  // Admin check via ADMIN_EMAILS env (comma-separated) or fallback to legacy DB admin
   const adminEmails = (process.env.ADMIN_EMAILS || '')
     .split(',').map(s=> s.trim().toLowerCase()).filter(Boolean);
-  const isAdmin = adminEmails.includes(session.user.email.toLowerCase());
+  let isAdmin = false;
+  if (adminEmails.length) {
+    isAdmin = adminEmails.includes(session.user.email.toLowerCase());
+  } else {
+    isAdmin = await legacyIsAdmin(session);
+  }
   if(!isAdmin) return res.status(403).json({ error:'Forbidden' });
 
   if(req.method==='GET'){
