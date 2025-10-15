@@ -26,7 +26,7 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-14b';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-15a';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
@@ -463,9 +463,7 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
   <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowAdvanced(s=> !s)}>{showAdvanced? 'Advanced -':'Advanced +'}</Button>
         <Button className="rounded-full px-3 py-1 text-xs" onClick={openAddModal}>Submit Event</Button>
         {isAdmin && <div className="flex gap-2">
-          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Diagnostics</Button>
-          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
-          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
+          {/* Single entry point for all admin actions */}
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setAdminModalOpen(true)}>Admin</Button>
         </div>}
       </div>
@@ -511,6 +509,13 @@ function AdminControlsModal({ onClose }){
           <div className="flex items-center justify-between"><div className="font-semibold">Admin Controls</div><Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={onClose}>Close</Button></div>
           {loading && <div className="text-[10px] opacity-60">Loading…</div>}
           {cfg && <>
+            {/* Quick links consolidated here to reduce header clutter */}
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <Button variant="outline" className="rounded-full px-3 py-1" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Overrides Diagnostics</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1" onClick={()=> window.open('/api/qa/refresh-diagnostics','_blank')}>Refresh Diagnostics</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
+            </div>
             <div className="grid md:grid-cols-3 gap-3 text-[11px]">
               <label className="flex items-center justify-between gap-2"><span>Spotify TTL (min)</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.spotifyTTLMinutes} onChange={e=> setCfg({...cfg, spotifyTTLMinutes: Number(e.target.value)||60})} /></label>
               <label className="flex items-center justify-between gap-2"><span>YouTube TTL (min)</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.youtubeTTLMinutes} onChange={e=> setCfg({...cfg, youtubeTTLMinutes: Number(e.target.value)||1440})} /></label>
@@ -525,7 +530,6 @@ function AdminControlsModal({ onClose }){
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={saving} onClick={save}>{saving? 'Saving…':'Save'}</Button>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('spotify')}>Refresh Spotify now</Button>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('youtube')}>Refresh YouTube now</Button>
-              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> window.open('/api/qa/refresh-diagnostics','_blank')}>Open Refresh Diagnostics</Button>
             </div>
           </>}
         </CardContent>
@@ -555,30 +559,27 @@ function ConnectedServicesCard(){
 
   useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
   const ds = dash?.dataSources || {};
-  const fallbackTracksFromTaste = ()=>{
-    // Conservative fallback: use topTracks count if available
-    const tt = Array.isArray(taste?.topTracks)? taste.topTracks.length: (Array.isArray(taste?.tracks)? taste.tracks.length: 0);
-    return tt || 0;
-  };
-  const getCountFromObj = (obj)=>{
-    if(!obj) return 0;
-    const keysNum = ['tracksAnalyzed','totalTracks','trackCount','count'];
-    for(const k of keysNum){ const v=obj[k]; if(typeof v==='number' && v>0) return v; }
-    const keysArr = ['tracks','items'];
-    for(const k of keysArr){ const v=obj[k]; if(Array.isArray(v) && v.length>0) return v.length; }
+  // Count logic tightened to avoid misleading fallback of "50" across all services
+  const getNumeric = (obj)=>{
+    if(!obj) return 0; const keys=['tracksAnalyzed','totalTracks','trackCount','count'];
+    for(const k of keys){ const v=obj[k]; if(typeof v==='number' && v>0) return v; }
     return 0;
   };
   const tracks=(k)=>{
-    // Prefer cached dashboard data-source counters; otherwise fall back to taste-profile breadth
-    let n = 0;
-    switch(k){
-      case 'spotify': n = getCountFromObj(ds.spotify); break;
-      case 'soundcloud': n = getCountFromObj(ds.soundstat) || getCountFromObj(ds.soundcloud); break;
-      case 'appleMusic': n = getCountFromObj(ds.appleMusic); break;
-      case 'youtube': n = getCountFromObj(ds.youtube); break;
-      default: n = 0;
+    const connected = !!services?.[k]?.connected;
+    // Only show counts sourced from that provider; do not inherit global taste counts
+    if(k==='spotify'){
+      return connected ? (getNumeric(ds.spotify) || 0) : 0;
     }
-    return n>0? n : fallbackTracksFromTaste();
+    if(k==='youtube'){
+      // YouTube may expose items array; prefer numeric fields first
+      const ytNum = getNumeric(ds.youtube);
+      if(ytNum>0) return ytNum;
+      const itemsLen = Array.isArray(ds?.youtube?.items)? ds.youtube.items.length: 0;
+      return itemsLen || 0;
+    }
+    // Apple Music & SoundCloud not wired yet => always 0 (until real ingestion exists)
+    return 0;
   };
   const Row=({k,label,color, showDivider})=>{
     const connected = !!services?.[k]?.connected;
@@ -1312,7 +1313,15 @@ function TracksAndArtistsPanel(){
     const combinedTop = Array.isArray(tc?.topTracks)? tc.topTracks: [];
     const chosenTop = profileTop.length? profileTop: combinedTop;
     if(chosenTop.length) setTracks(chosenTop.slice(0,20));
-    if(Array.isArray(tp?.recentTracks)) setRecent(tp.recentTracks.slice(0,20)); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+    if(Array.isArray(tp?.recentTracks)){
+      const seen=new Set(); const out=[];
+      for(const t of tp.recentTracks){
+        const key = `${t.name||t.track||t.title||''}|${t.playedAt||t.played_at||''}`;
+        if(seen.has(key)) continue; seen.add(key); out.push(t); if(out.length>=20) break;
+      }
+      setRecent(out);
+    }
+  } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const moveItem=(arr,i,dir)=>{ const j=i+dir; if(j<0||j>=arr.length) return arr; const copy=[...arr]; const t=copy[i]; copy[i]=copy[j]; copy[j]=t; return copy; };
   const onDragStart = (type, idx)=> setDrag({ type, idx });
   const onDragOver = (e)=> e.preventDefault();
