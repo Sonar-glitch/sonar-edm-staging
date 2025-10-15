@@ -562,6 +562,12 @@ function ConnectedServicesCard(){
   const [ytModalOpen,setYtModalOpen]=useState(false);
   const [ytModalBusy,setYtModalBusy]=useState(false);
   const [ytModalMsg,setYtModalMsg]=useState('');
+  const [toasts,setToasts]=useState([]);
+  const pushToast = (text, type='info', ttl=4500)=>{
+    const id = Math.random().toString(36).slice(2);
+    setToasts(prev=> [...prev, { id, text, type }]);
+    setTimeout(()=> setToasts(prev=> prev.filter(t=> t.id!==id)), ttl);
+  };
 
   // helper to (re)load service state + counts + preferences
   const loadAll = async()=>{
@@ -693,17 +699,20 @@ function ConnectedServicesCard(){
       // Open YouTube in a new tab so user can click Create channel, we keep polling and auto-finish once API starts returning items
       try{
         setYtModalBusy(true);
-        window.open('https://www.youtube.com/', '_blank', 'noopener');
+        // Use YouTube Studio; accounts without a channel are guided through onboarding
+        window.open('https://studio.youtube.com/', '_blank', 'noopener,noreferrer');
+        pushToast("We’re finishing setup…", 'info', 6000);
         // Start polling diagnostics for up to ~60s
         const start = Date.now();
         while(Date.now()-start < 90000){
           await new Promise(r=> setTimeout(r, 3500));
           await loadAll();
           const ytNum = tracks('youtube');
-          if(ytNum>0){ setYtNudge(null); setYtModalOpen(false); try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} break; }
+          if(ytNum>0){ setYtNudge(null); setYtModalOpen(false); pushToast('YouTube connected—Likes imported', 'success', 5000); try{ localStorage.removeItem('yt-connect-intent'); localStorage.removeItem('yt-refresh-intent'); } catch{} break; }
           // also trigger a refresh attempt every ~10s
           if(((Date.now()-start)/3500) % 3 === 0){ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); }
         }
+        if(Date.now()-start >= 90000){ pushToast('Still waiting for YouTube—complete channel setup, then tap Refresh', 'warning', 6000); }
       } catch {} finally { setYtModalBusy(false); }
     };
     const toggleInclude = async(e)=>{
@@ -754,6 +763,16 @@ function ConnectedServicesCard(){
         <Row k="youtube" label="YouTube" color="#FF0000" showDivider />
       )}
     </div> : <div className="text-xs opacity-60">Loading…</div>}
+    {/* Lightweight toast container */}
+    {toasts.length>0 && (
+      <div className="fixed right-4 bottom-4 z-50 space-y-2">
+        {toasts.map(t=> (
+          <div key={t.id} className={`px-3 py-2 rounded-md text-sm border shadow-lg ${t.type==='success'? 'bg-green-600/90 border-green-300/30 text-white' : t.type==='warning'? 'bg-yellow-600/90 border-yellow-300/30 text-white' : 'bg-black/80 border-white/10 text-white'}`}>
+            {t.text}
+          </div>
+        ))}
+      </div>
+    )}
     {ytModalOpen && (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
         <div className="rounded-2xl bg-[var(--tiko-page-bg)] border border-white/10 shadow-xl max-w-md w-full mx-4 p-5 space-y-3">
