@@ -199,7 +199,8 @@ export default function Dashboard(){
     <DashboardPageStyles />
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
-  <Tabs key={initialTab} defaultValue={initialTab}>
+      <ErrorBoundary>
+      <Tabs key={initialTab} defaultValue={initialTab}>
         <TabsList className="grid grid-cols-3 h-12">
           <TabsTrigger value="events" className="text-sm px-2 py-3"><Music size={18} /><span className="ml-2">Events</span></TabsTrigger>
           <TabsTrigger value="music-taste" className="text-sm px-2 py-3"><Headphones size={18} /><span className="ml-2">Music Taste</span></TabsTrigger>
@@ -229,6 +230,7 @@ export default function Dashboard(){
           <KPIAndAccountActions kpiData={kpiData} />
         </TabsContent>
       </Tabs>
+      </ErrorBoundary>
     </div>
   {showAddModal && <AddEventModal onClose={()=> setShowAddModal(false)} onSubmitted={()=>{ setShowAddModal(false); setReloadEvents(v=> v+1); }} />}
   </div>;
@@ -676,7 +678,6 @@ function KPIAndAccountActions(){
   };
 
   return <div className="space-y-4">
-    <Card><CardContent><h3 className="font-semibold mb-2">Account Connections</h3><div className="text-xs opacity-70">Integration UI pending — previous badges were placeholders.</div></CardContent></Card>
     <Card>
       <CardContent className="space-y-4">
         <h3 className="font-semibold">Account Actions</h3>
@@ -1260,3 +1261,14 @@ function AdminEDMControl({ edmUsage, edmToggle, loadingToggle, toggling, setTogg
   </div>;
 }
 function InfoBlock({ label, value, note }){ return <div className="flex flex-col gap-1 bg-black/20 rounded p-2"><div className="text-[10px] uppercase opacity-50">{label}</div><div className="text-sm font-semibold leading-none">{value}</div>{note && <div className="text-[9px] opacity-40">{note}</div>}</div>; }
+
+// Generic error boundary to prevent full app crash and reveal the error.
+class ErrorBoundary extends React.Component{
+  constructor(props){ super(props); this.state={ hasError:false, error:null }; }
+  static getDerivedStateFromError(error){ return { hasError:true, error }; }
+  componentDidCatch(error, info){ try{ console.error('Dashboard error:', error, info); } catch{} }
+  render(){ if(this.state.hasError){ return <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-sm">
+    <div className="font-semibold mb-1">We hit a snag rendering the dashboard.</div>
+    <div className="opacity-80 text-[11px]">Try reloading. If this persists, please report the steps. {String(this.state.error)}</div>
+  </div>; } return this.props.children; }
+}
