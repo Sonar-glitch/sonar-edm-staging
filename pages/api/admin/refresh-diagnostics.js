@@ -75,8 +75,10 @@ export default async function handler(req, res) {
         // channels -> likes playlist id
         try {
           const chR = await fetch('https://www.googleapis.com/youtube/v3/channels?mine=true&part=contentDetails', { headers });
-          probe.channels = { ok: chR.ok, status: chR.status };
+          const chTxt = chR.ok ? null : await chR.text().catch(()=>null);
           const chJ = chR.ok ? await chR.json() : null;
+          probe.channels = { ok: chR.ok, status: chR.status };
+          if (!chR.ok) probe.channels.errorBody = (chTxt || '').slice(0, 500);
           const rel = chJ?.items?.[0]?.contentDetails?.relatedPlaylists;
           probe.channels.itemsCount = Array.isArray(chJ?.items) ? chJ.items.length : 0;
           if (rel?.likes) probe.likesPlaylistId = rel.likes; else if (probe.channels.itemsCount>0) probe.likesPlaylistId = 'LL';
@@ -91,8 +93,10 @@ export default async function handler(req, res) {
             url.searchParams.set('part', 'snippet,contentDetails');
             url.searchParams.set('maxResults', '5');
             const r = await fetch(url.toString(), { headers });
+            const txt = r.ok ? null : await r.text().catch(()=>null);
             probe.playlistItems = { ok: r.ok, status: r.status };
             const j = r.ok ? await r.json() : null;
+            if (!r.ok) probe.playlistItems.errorBody = (txt || '').slice(0, 500);
             probe.playlistItems.itemsCount = Array.isArray(j?.items) ? j.items.length : 0;
           } catch (e) {
             probe.playlistItems = { ok:false, error: e.message };
@@ -105,8 +109,10 @@ export default async function handler(req, res) {
           url.searchParams.set('part', 'snippet,contentDetails');
           url.searchParams.set('maxResults', '5');
           const r = await fetch(url.toString(), { headers });
+          const txt = r.ok ? null : await r.text().catch(()=>null);
           probe.myRating = { ok: r.ok, status: r.status };
           const j = r.ok ? await r.json() : null;
+          if (!r.ok) probe.myRating.errorBody = (txt || '').slice(0, 500);
           probe.myRating.itemsCount = Array.isArray(j?.items) ? j.items.length : 0;
         } catch (e) {
           probe.myRating = { ok:false, error: e.message };
@@ -118,8 +124,10 @@ export default async function handler(req, res) {
           url.searchParams.set('part', 'snippet,contentDetails');
           url.searchParams.set('maxResults', '5');
           const r = await fetch(url.toString(), { headers });
+          const txt = r.ok ? null : await r.text().catch(()=>null);
           probe.playlists = { ok: r.ok, status: r.status };
           const j = r.ok ? await r.json() : null;
+          if (!r.ok) probe.playlists.errorBody = (txt || '').slice(0, 500);
           probe.playlists.itemsCount = Array.isArray(j?.items) ? j.items.length : 0;
         } catch (e) {
           probe.playlists = { ok:false, error: e.message };

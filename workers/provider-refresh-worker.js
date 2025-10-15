@@ -220,7 +220,11 @@ async function processYouTube(db, email, req){
   let likedPlaylistId = 'LL';
   try {
     const chR = await fetch('https://www.googleapis.com/youtube/v3/channels?mine=true&part=contentDetails', { headers });
-    if (!chR.ok) console.warn('[worker] youtube: channels mine failed', { status: chR.status });
+    if (!chR.ok) {
+      let errTxt=null; try { errTxt = await chR.text(); } catch {}
+      console.warn('[worker] youtube: channels mine failed', { status: chR.status, body: (errTxt||'').slice(0,300) });
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'channelsError', info:`status=${chR.status}`, errorBody: (errTxt||'').slice(0,300) } } });
+    }
     const chJ = chR.ok ? await chR.json() : null;
     const rel = chJ?.items?.[0]?.contentDetails?.relatedPlaylists;
     if (rel?.likes) likedPlaylistId = rel.likes;
@@ -238,8 +242,8 @@ async function processYouTube(db, email, req){
       url.searchParams.set('part', 'snippet,contentDetails');
       url.searchParams.set('maxResults', String(Math.min(50, youtubeLikesLimit - likedItems.length)));
       if (next) url.searchParams.set('pageToken', next);
-      const r = await fetch(url.toString(), { headers });
-      if (!r.ok) { console.warn('[worker] youtube: playlistItems failed', { status: r.status }); break; }
+  const r = await fetch(url.toString(), { headers });
+  if (!r.ok) { let t=null; try { t = await r.text(); } catch {}; console.warn('[worker] youtube: playlistItems failed', { status: r.status, body: (t||'').slice(0,300) }); if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'playlistItemsError', info:`status=${r.status}`, errorBody:(t||'').slice(0,300) } } }); break; }
       const j = await r.json();
       likedItems.push(...(Array.isArray(j?.items)? j.items: []));
       next = j?.nextPageToken;
@@ -251,8 +255,8 @@ async function processYouTube(db, email, req){
   const ids = likedItems.map(it=> it?.contentDetails?.videoId).filter(Boolean).slice(0, youtubeLikesLimit);
   if (ids.length) {
     try {
-      const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
-      if (!vidsR.ok) console.warn('[worker] youtube: videos details failed', { status: vidsR.status });
+    const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(ids.join(','))}&part=snippet,contentDetails`, { headers });
+    if (!vidsR.ok) { let t=null; try{ t=await vidsR.text(); }catch{}; console.warn('[worker] youtube: videos details failed', { status: vidsR.status, body: (t||'').slice(0,300) }); if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'videosDetailsError', info:`status=${vidsR.status}`, errorBody:(t||'').slice(0,300) } } }); }
       const vidsJ = vidsR.ok? await vidsR.json(): null;
       likes = Array.isArray(vidsJ?.items)? vidsJ.items : [];
     } catch (e) {
@@ -269,8 +273,8 @@ async function processYouTube(db, email, req){
         url.searchParams.set('part', 'snippet,contentDetails');
         url.searchParams.set('maxResults', String(Math.min(50, youtubeLikesLimit - likes.length)));
         if (next) url.searchParams.set('pageToken', next);
-        const r = await fetch(url.toString(), { headers });
-        if (!r.ok) { console.warn('[worker] youtube: videos?myRating=like failed', { status: r.status }); break; }
+  const r = await fetch(url.toString(), { headers });
+  if (!r.ok) { let t=null; try { t = await r.text(); } catch {}; console.warn('[worker] youtube: videos?myRating=like failed', { status: r.status, body:(t||'').slice(0,300) }); if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'myRatingError', info:`status=${r.status}`, errorBody:(t||'').slice(0,300) } } }); break; }
         const j = await r.json();
         likes.push(...(Array.isArray(j?.items)? j.items : []));
         next = j?.nextPageToken;
@@ -294,8 +298,8 @@ async function processYouTube(db, email, req){
       url.searchParams.set('part', 'snippet,contentDetails');
       url.searchParams.set('maxResults', String(Math.min(50, youtubePlaylistsLimit - playlists.length)));
       if (nextPl) url.searchParams.set('pageToken', nextPl);
-      const r = await fetch(url.toString(), { headers });
-      if (!r.ok) { console.warn('[worker] youtube: playlists mine failed', { status: r.status }); break; }
+  const r = await fetch(url.toString(), { headers });
+  if (!r.ok) { let t=null; try { t = await r.text(); } catch {}; console.warn('[worker] youtube: playlists mine failed', { status: r.status, body:(t||'').slice(0,300) }); if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'playlistsError', info:`status=${r.status}`, errorBody:(t||'').slice(0,300) } } }); break; }
       const j = await r.json();
       playlists.push(...(Array.isArray(j?.items)? j.items : []));
       nextPl = j?.nextPageToken;
