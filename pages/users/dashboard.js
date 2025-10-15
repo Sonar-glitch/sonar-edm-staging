@@ -564,6 +564,7 @@ function ConnectedServicesCard(){
   const [ytModalMsg,setYtModalMsg]=useState('');
   const [toasts,setToasts]=useState([]);
   const [ytNeedsChannel,setYtNeedsChannel]=useState(false);
+  const [ytApiDisabled,setYtApiDisabled]=useState(null); // {consoleUrl, projectId}
   const youtubeHasToken = !!services?.youtube?.hasToken;
   const pushToast = (text, type='info', ttl=4500)=>{
     const id = Math.random().toString(36).slice(2);
@@ -617,6 +618,9 @@ function ConnectedServicesCard(){
       const r = await fetch('/api/qa/refresh-diagnostics?probe=1');
       if(!r.ok) return;
       const j = await r.json();
+      if (j?.probe?.apiDisabled) {
+        setYtApiDisabled({ consoleUrl: j.probe.consoleUrl, projectId: j.probe.projectId });
+      } else { setYtApiDisabled(null); }
       const ch = j?.probe?.channels; const mr=j?.probe?.myRating; const pls=j?.probe?.playlists;
       const needsChannel = (ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403));
       // If user just connected or triggered a refresh, open the guided modal instead of a passive hint
@@ -799,6 +803,15 @@ function ConnectedServicesCard(){
   };
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Connected Services</h3>
+    {ytApiDisabled && (
+      <div className="p-3 rounded-md border border-yellow-400/40 bg-yellow-500/10 text-[11px]">
+        <div className="font-semibold text-yellow-300">Admin action required: Enable YouTube Data API</div>
+        <div className="opacity-80">Google API project appears disabled for YouTube Data API v3{ytApiDisabled.projectId? ` (project ${ytApiDisabled.projectId})`:''}. Enable it, wait ~2–3 minutes, then click Finish setup.</div>
+        <div className="mt-2">
+          <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> window.open(ytApiDisabled.consoleUrl, '_blank')}>Open Google API Console</Button>
+        </div>
+      </div>
+    )}
     {services? <div className="space-y-0">
       <Row k="spotify" label="Spotify" color="#1DB954" />
       <Row k="appleMusic" label="Apple Music" color="#FA2450" showDivider />

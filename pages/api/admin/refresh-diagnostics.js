@@ -79,6 +79,14 @@ export default async function handler(req, res) {
           const chJ = chR.ok ? await chR.json() : null;
           probe.channels = { ok: chR.ok, status: chR.status };
           if (!chR.ok) probe.channels.errorBody = (chTxt || '').slice(0, 500);
+          // Detect common project-disabled error and surface activation link
+          if (!chR.ok && chTxt && /has not been used in project (\d+)/i.test(chTxt)){
+            const m = chTxt.match(/has not been used in project (\d+)/i);
+            const projectId = m && m[1];
+            probe.apiDisabled = true;
+            probe.projectId = projectId || null;
+            probe.consoleUrl = projectId ? `https://console.developers.google.com/apis/api/youtube.googleapis.com/overview?project=${projectId}` : 'https://console.developers.google.com/apis/library/youtube.googleapis.com';
+          }
           const rel = chJ?.items?.[0]?.contentDetails?.relatedPlaylists;
           probe.channels.itemsCount = Array.isArray(chJ?.items) ? chJ.items.length : 0;
           if (rel?.likes) probe.likesPlaylistId = rel.likes; else if (probe.channels.itemsCount>0) probe.likesPlaylistId = 'LL';
