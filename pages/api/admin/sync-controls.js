@@ -9,19 +9,38 @@ export default async function handler(req,res){
   const { db } = await connectToDatabase();
   const meta = db.collection('meta');
 
-  // Basic admin check (expand with roles later)
-  const isAdmin = session.user.email.endsWith('@tiko-admin.local') || session.user.email.endsWith('@sonaradmin.com');
+  // Admin check via ADMIN_EMAILS env (comma-separated)
+  const adminEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',').map(s=> s.trim().toLowerCase()).filter(Boolean);
+  const isAdmin = adminEmails.includes(session.user.email.toLowerCase());
   if(!isAdmin) return res.status(403).json({ error:'Forbidden' });
 
   if(req.method==='GET'){
-    const doc = await meta.findOne({ key:'sync-controls' }) || { spotifyTTLMinutes:60, youtubeTTLMinutes:1440, jitterPct:20 };
+    const doc = await meta.findOne({ key:'sync-controls' }) || {
+      spotifyTTLMinutes:60,
+      youtubeTTLMinutes:1440,
+      jitterPct:20,
+      spotifyTrackLimit:50,
+      youtubeLikesLimit:50,
+      youtubePlaylistsLimit:50
+    };
     return res.status(200).json(doc);
   }
   if(req.method==='POST'){
-    const { spotifyTTLMinutes, youtubeTTLMinutes, jitterPct } = req.body || {};
+    const { spotifyTTLMinutes, youtubeTTLMinutes, jitterPct, spotifyTrackLimit, youtubeLikesLimit, youtubePlaylistsLimit } = req.body || {};
     await meta.updateOne(
       { key:'sync-controls' },
-      { $set: { key:'sync-controls', spotifyTTLMinutes: Number(spotifyTTLMinutes)||60, youtubeTTLMinutes: Number(youtubeTTLMinutes)||1440, jitterPct: Number(jitterPct)||20, updatedAt:new Date() } },
+      { $set: {
+          key:'sync-controls',
+          spotifyTTLMinutes: Number(spotifyTTLMinutes)||60,
+          youtubeTTLMinutes: Number(youtubeTTLMinutes)||1440,
+          jitterPct: Number(jitterPct)||20,
+          spotifyTrackLimit: Math.min(50, Math.max(1, Number(spotifyTrackLimit)||50)),
+          youtubeLikesLimit: Math.min(50, Math.max(1, Number(youtubeLikesLimit)||50)),
+          youtubePlaylistsLimit: Math.min(50, Math.max(1, Number(youtubePlaylistsLimit)||50)),
+          updatedAt:new Date()
+        }
+      },
       { upsert:true }
     );
     return res.status(200).json({ ok:true });

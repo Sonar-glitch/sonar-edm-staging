@@ -39,8 +39,17 @@ async function refreshSpotifyAccess(current){
 }
 
 async function getSyncControls(db){
-  const doc = await db.collection('meta').findOne({ key:'sync-controls' }) || { spotifyTTLMinutes:60, youtubeTTLMinutes:1440 };
-  return { spotifyTTLMinutes: Number(doc.spotifyTTLMinutes)||60, youtubeTTLMinutes: Number(doc.youtubeTTLMinutes)||1440 };
+  const doc = await db.collection('meta').findOne({ key:'sync-controls' }) || {
+    spotifyTTLMinutes:60, youtubeTTLMinutes:1440,
+    spotifyTrackLimit:50, youtubeLikesLimit:50, youtubePlaylistsLimit:50
+  };
+  return {
+    spotifyTTLMinutes: Number(doc.spotifyTTLMinutes)||60,
+    youtubeTTLMinutes: Number(doc.youtubeTTLMinutes)||1440,
+    spotifyTrackLimit: Math.min(50, Math.max(1, Number(doc.spotifyTrackLimit)||50)),
+    youtubeLikesLimit: Math.min(50, Math.max(1, Number(doc.youtubeLikesLimit)||50)),
+    youtubePlaylistsLimit: Math.min(50, Math.max(1, Number(doc.youtubePlaylistsLimit)||50))
+  };
 }
 
 async function processSpotify(db, email){
@@ -51,11 +60,12 @@ async function processSpotify(db, email){
     console.warn('[worker] spotify: no access token for', email);
     return;
   }
+  const { spotifyTrackLimit } = await getSyncControls(db);
   const headers = { Authorization: `Bearer ${tok.accessToken}` };
   const [topTracksR, topArtistsR, recentR] = await Promise.all([
-    fetch('https://api.spotify.com/v1/me/top/tracks?limit=50&time_range=medium_term', { headers }),
-    fetch('https://api.spotify.com/v1/me/top/artists?limit=50&time_range=medium_term', { headers }),
-    fetch('https://api.spotify.com/v1/me/player/recently-played?limit=50', { headers })
+    fetch(`https://api.spotify.com/v1/me/top/tracks?limit=${spotifyTrackLimit}&time_range=medium_term`, { headers }),
+    fetch(`https://api.spotify.com/v1/me/top/artists?limit=${spotifyTrackLimit}&time_range=medium_term`, { headers }),
+    fetch(`https://api.spotify.com/v1/me/player/recently-played?limit=${Math.min(50, Math.max(1, spotifyTrackLimit))}`, { headers })
   ]);
   const [topTracks, topArtists, recent] = await Promise.all([
     topTracksR.ok ? topTracksR.json() : null,
@@ -182,10 +192,11 @@ async function processYouTube(db, email){
   const creds = await getUserTokens(db, email);
   const tok = await refreshGoogleAccess({ refreshToken: creds.google?.refreshToken });
   if (!tok?.accessToken) { console.warn('[worker] youtube: no access token for', email); return; }
+  const { youtubeLikesLimit, youtubePlaylistsLimit } = await getSyncControls(db);
   const headers = { Authorization: `Bearer ${tok.accessToken}` };
   // Likes: myRating=like; note: YouTube Data API v3 returns videos with snippet and contentDetails
-  const likesR = await fetch('https://www.googleapis.com/youtube/v3/videos?myRating=like&part=snippet,contentDetails&maxResults=50', { headers });
-  const playlistsR = await fetch('https://www.googleapis.com/youtube/v3/playlists?mine=true&part=snippet,contentDetails&maxResults=50', { headers });
+  const likesR = await fetch(`https://www.googleapis.com/youtube/v3/videos?myRating=like&part=snippet,contentDetails&maxResults=${youtubeLikesLimit}`, { headers });
+  const playlistsR = await fetch(`https://www.googleapis.com/youtube/v3/playlists?mine=true&part=snippet,contentDetails&maxResults=${youtubePlaylistsLimit}`, { headers });
   const [likesJ, playlistsJ] = await Promise.all([ likesR.ok? likesR.json():null, playlistsR.ok? playlistsR.json():null ]);
   const likes = Array.isArray(likesJ?.items)? likesJ.items : [];
   const playlists = Array.isArray(playlistsJ?.items)? playlistsJ.items : [];

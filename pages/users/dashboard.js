@@ -87,6 +87,7 @@ export default function Dashboard(){
   const [isAdmin,setIsAdmin]=useState(false);
   const [localMode,setLocalMode]=useKV('dash-localMode',false); const [geo,setGeo]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
+  const [showAdminModal,setShowAdminModal]=useState(false);
   const adaptiveEnabled = true; // adaptive-only system per spec
 
   // Fetch events (basic placeholder - assumes API endpoint exists)
@@ -465,6 +466,7 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/api/qa/overrides-diagnostics','_blank')}>Diagnostics</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/monitor','_blank')}>Monitor</Button>
           <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> window.open('/admin/pipeline','_blank')}>Pipeline</Button>
+          <Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={()=> setShowAdminModal(true)}>Admin</Button>
         </div>}
       </div>
       {showDeep && <TasteDeepPanel />}
@@ -480,31 +482,52 @@ function ProfilePanel({ theme, openAddModal, isAdmin }){
           </CardContent></Card>
         </div>
       )}
-      {isAdmin && <AdminSyncControls />}
+  {isAdmin && showAdminModal && <AdminControlsModal onClose={()=> setShowAdminModal(false)} />}
       <div className="text-[10px] opacity-60">Avatar + integrations pending.</div>
     </CardContent></Card>
   </div>;
 }
 
-function AdminSyncControls(){
+function AdminControlsModal({ onClose }){
   const [loading,setLoading]=useState(false);
   const [cfg,setCfg]=useState(null);
   const [saving,setSaving]=useState(false);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/admin/sync-controls'); if(r.ok){ const j=await r.json(); if(!dead) setCfg(j);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
-  const save= async()=>{ try{ setSaving(true); await fetch('/api/admin/sync-controls',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ spotifyTTLMinutes: cfg.spotifyTTLMinutes, youtubeTTLMinutes: cfg.youtubeTTLMinutes, jitterPct: cfg.jitterPct }) }); } finally { setSaving(false);} };
+  useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); const r=await fetch('/api/admin/sync-controls'); if(r.ok){ const j=await r.json(); if(!dead) setCfg({
+        spotifyTTLMinutes:j.spotifyTTLMinutes??60,
+        youtubeTTLMinutes:j.youtubeTTLMinutes??1440,
+        jitterPct:j.jitterPct??20,
+        spotifyTrackLimit:j.spotifyTrackLimit??50,
+        youtubeLikesLimit:j.youtubeLikesLimit??50,
+        youtubePlaylistsLimit:j.youtubePlaylistsLimit??50
+      }); } } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  const save= async()=>{ try{ setSaving(true); await fetch('/api/admin/sync-controls',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg) }); } finally { setSaving(false);} };
   const doRefresh= async(provider)=>{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider }) }); };
-  if(!cfg) return <div className="text-[10px] opacity-60">Loading sync controls…</div>;
-  return <div className="space-y-2 border-t border-white/10 pt-3">
-    <div className="font-semibold">Admin • Sync Controls</div>
-    <div className="grid md:grid-cols-3 gap-3 text-[11px]">
-      <label className="flex items-center justify-between gap-2"><span>Spotify TTL (min)</span><input type="number" className="w-20 bg-white/10 rounded px-2 py-1" value={cfg.spotifyTTLMinutes} onChange={e=> setCfg({...cfg, spotifyTTLMinutes: Number(e.target.value)||60})} /></label>
-      <label className="flex items-center justify-between gap-2"><span>YouTube TTL (min)</span><input type="number" className="w-20 bg-white/10 rounded px-2 py-1" value={cfg.youtubeTTLMinutes} onChange={e=> setCfg({...cfg, youtubeTTLMinutes: Number(e.target.value)||1440})} /></label>
-      <label className="flex items-center justify-between gap-2"><span>Jitter %</span><input type="number" className="w-20 bg-white/10 rounded px-2 py-1" value={cfg.jitterPct} onChange={e=> setCfg({...cfg, jitterPct: Number(e.target.value)||20})} /></label>
-    </div>
-    <div className="flex items-center gap-2">
-      <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={saving} onClick={save}>{saving? 'Saving…':'Save'}</Button>
-      <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('spotify')}>Refresh Spotify now</Button>
-      <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('youtube')}>Refresh YouTube now</Button>
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div className="w-full max-w-2xl">
+      <Card>
+        <CardContent className="space-y-3">
+          <div className="flex items-center justify-between"><div className="font-semibold">Admin Controls</div><Button variant="outline" className="rounded-full px-3 py-1 text-xs" onClick={onClose}>Close</Button></div>
+          {loading && <div className="text-[10px] opacity-60">Loading…</div>}
+          {cfg && <>
+            <div className="grid md:grid-cols-3 gap-3 text-[11px]">
+              <label className="flex items-center justify-between gap-2"><span>Spotify TTL (min)</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.spotifyTTLMinutes} onChange={e=> setCfg({...cfg, spotifyTTLMinutes: Number(e.target.value)||60})} /></label>
+              <label className="flex items-center justify-between gap-2"><span>YouTube TTL (min)</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.youtubeTTLMinutes} onChange={e=> setCfg({...cfg, youtubeTTLMinutes: Number(e.target.value)||1440})} /></label>
+              <label className="flex items-center justify-between gap-2"><span>Jitter %</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.jitterPct} onChange={e=> setCfg({...cfg, jitterPct: Number(e.target.value)||20})} /></label>
+            </div>
+            <div className="grid md:grid-cols-3 gap-3 text-[11px]">
+              <label className="flex items-center justify-between gap-2"><span>Spotify track cap</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.spotifyTrackLimit} onChange={e=> setCfg({...cfg, spotifyTrackLimit: Math.max(1,Math.min(50,Number(e.target.value)||50))})} /></label>
+              <label className="flex items-center justify-between gap-2"><span>YT likes cap</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.youtubeLikesLimit} onChange={e=> setCfg({...cfg, youtubeLikesLimit: Math.max(1,Math.min(50,Number(e.target.value)||50))})} /></label>
+              <label className="flex items-center justify-between gap-2"><span>YT playlists cap</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.youtubePlaylistsLimit} onChange={e=> setCfg({...cfg, youtubePlaylistsLimit: Math.max(1,Math.min(50,Number(e.target.value)||50))})} /></label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={saving} onClick={save}>{saving? 'Saving…':'Save'}</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('spotify')}>Refresh Spotify now</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> doRefresh('youtube')}>Refresh YouTube now</Button>
+              <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={()=> window.open('/api/qa/refresh-diagnostics','_blank')}>Open Refresh Diagnostics</Button>
+            </div>
+          </>}
+        </CardContent>
+      </Card>
     </div>
   </div>;
 }
@@ -557,6 +580,7 @@ function ConnectedServicesCard(){
   };
   const Row=({k,label,color, showDivider})=>{
     const connected = !!services?.[k]?.connected;
+    const refreshing = busy===k;
     const doConnect= async()=>{
       try{
         setBusy(k);
@@ -633,7 +657,7 @@ function ConnectedServicesCard(){
     return <div className={cn("flex items-center justify-between text-sm py-2", showDivider && "border-t border-white/10") }>
       <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
       <div className="flex items-center gap-3">
-        <div className="text-xs opacity-80 min-w-[180px] text-right">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}</div>
+        <div className="text-xs opacity-80 min-w-[180px] text-right">{connected? 'Connected':'Not connected'} • Tracks {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
         {connected
           ? <div className="flex items-center gap-2">
               <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
@@ -661,14 +685,36 @@ function ConnectedServicesCard(){
 // Compact Music Taste summary for Profile tab
 function TasteSummaryCard(){
   const [data,setData]=useState(null);
+  const [prefs,setPrefs]=useState(null);
+  const [dash,setDash]=useState(null);
   const [loading,setLoading]=useState(true);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ const r=await fetch('/api/user/taste-combined'); const j=r.ok? await r.json(): null; if(!dead) setData(j);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,p,d] = await Promise.all([
+      fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
+      fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
+      fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
+    ]); if(!dead){ setData(t); setPrefs(p?.providerInclusion||{}); setDash(d);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   if(loading) return <Card><CardContent className="text-xs opacity-60">Loading taste…</CardContent></Card>;
   const topGenres=(data?.genres||[]).slice(0,5);
   const soundKeys=['energy','danceability','valence'];
   const pct=v=> Math.round((v||0)*100);
+  const ds = dash?.dataSources || {};
+  // Compute blend shares from available sources; include providers only if user opted in when known
+  const counts = {
+    spotify: (ds.spotify && (ds.spotify.tracksAnalyzed||ds.spotify.totalTracks||ds.spotify.trackCount||0)) || 0,
+    youtube: (ds.youtube && (ds.youtube.tracksAnalyzed||ds.youtube.totalTracks||ds.youtube.trackCount||0)) || 0
+  };
+  const included = {
+    spotify: prefs?.spotify?.include !== false,
+    youtube: prefs?.youtube?.include === true // default false unless explicitly included
+  };
+  const total = Object.entries(counts).reduce((s,[k,v])=> s + (included[k]? v:0), 0) || 0;
+  const share = (k)=> total? Math.round(((included[k]? counts[k]:0)/total)*100): 0;
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Music Taste Summary</h3>
+    <div className="text-[11px] opacity-80">
+      Blend: {included.spotify? `Spotify ${share('spotify')}%`: 'Spotify off'} {included.youtube? `• YouTube ${share('youtube')}%`: ''}
+      <span className="ml-2 opacity-60" title={`Sources: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
+    </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
         <div className="text-[10px] uppercase opacity-60 mb-1">Top Genres</div>
