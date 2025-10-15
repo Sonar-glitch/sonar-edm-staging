@@ -427,7 +427,9 @@ export default async function handler(req, res) {
       genreProfile: {
         topGenres: upTG,
         confidence: 0.5,
-        dataSource: 'user_profile_fallback'
+        dataSource: 'user_profile_fallback',
+        tracksAnalyzed: upDerivedTracks,
+        pending: upDerivedTracks <= 0
       },
       soundCharacteristics: userProfile.audioFeatures || userProfile.soundCharacteristics || {
         energy: 0.6,
