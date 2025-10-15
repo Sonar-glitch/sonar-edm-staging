@@ -558,6 +558,7 @@ function ConnectedServicesCard(){
   const [taste,setTaste]=useState(null);
   const [prefs,setPrefs]=useState({});
   const [busy,setBusy]=useState(null); // provider key during action
+  const [ytNudge,setYtNudge]=useState(null); // holds a short message/cta when YouTube needs a channel
 
   // helper to (re)load service state + counts + preferences
   const loadAll = async()=>{
@@ -571,6 +572,24 @@ function ConnectedServicesCard(){
   };
 
   useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
+  // Probe lightweight to decide if YouTube needs a setup nudge
+  useEffect(()=>{ let dead=false; (async()=>{
+    try{
+      const enabled = (process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true');
+      if(!enabled) return;
+      // Only probe if user appears connected but has zero items
+      const isConnected = !!services?.youtube?.connected;
+      const ytItems = (dash?.dataSources?.youtube?.tracksAnalyzed||dash?.dataSources?.youtube?.trackCount||0) + (Array.isArray(dash?.dataSources?.youtube?.items)? dash.dataSources.youtube.items.length:0);
+      if(!isConnected || ytItems>0) return;
+      const r = await fetch('/api/qa/refresh-diagnostics?probe=1');
+      if(!r.ok) return;
+      const j = await r.json();
+      const ch = j?.probe?.channels; const mr=j?.probe?.myRating; const pls=j?.probe?.playlists;
+      if(ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403)){
+        setYtNudge({ reason:'403', message:'To sync your YouTube Music, enable your YouTube channel (1 click) and we’ll finish setup automatically.' });
+      } else setYtNudge(null);
+    } catch { /* ignore */ }
+  })(); return ()=>{dead=true}; },[services,dash]);
   const ds = dash?.dataSources || {};
   // Count logic tightened to avoid misleading fallback of "50" across all services
   const getNumeric = (obj)=>{
@@ -650,6 +669,22 @@ function ConnectedServicesCard(){
         }
       } finally { setBusy(null); }
     };
+    const openYouTubeAndAutoFinish = async()=>{
+      // Open YouTube in a new tab so user can click Create channel, we keep polling and auto-finish once API starts returning items
+      try{
+        window.open('https://www.youtube.com/', '_blank', 'noopener');
+        // Start polling diagnostics for up to ~60s
+        const start = Date.now();
+        while(Date.now()-start < 60000){
+          await new Promise(r=> setTimeout(r, 4000));
+          await loadAll();
+          const ytNum = tracks('youtube');
+          if(ytNum>0){ setYtNudge(null); break; }
+          // also trigger a refresh attempt every few cycles
+          if(((Date.now()-start)/4000) % 3 === 0){ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); }
+        }
+      } catch {}
+    };
     const toggleInclude = async(e)=>{
       try{
         const include = !!e.target.checked;
@@ -679,6 +714,9 @@ function ConnectedServicesCard(){
               <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
+              {k==='youtube' && ytNudge && ytNudge.reason==='403' && (
+                <button className="text-[11px] underline opacity-90 hover:opacity-100" onClick={openYouTubeAndAutoFinish}>Fix: Open YouTube, then we’ll finish</button>
+              )}
             </div>
           : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
         }
