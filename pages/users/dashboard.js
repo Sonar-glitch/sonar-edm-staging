@@ -709,6 +709,12 @@ function ConnectedServicesCard(){
           // Feature-flagged: use Google OAuth with YouTube scope (backend must be configured)
           const enabled = process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true';
           if(!enabled){ alert('YouTube integration is not enabled yet.'); return; }
+          // If we already have a Google refresh token, skip OAuth and just finish setup
+          if (services?.youtube?.hasToken) {
+            try{ localStorage.setItem('yt-connect-intent','1'); } catch{}
+            await doRefresh();
+            return;
+          }
           try{ localStorage.setItem('yt-connect-intent','1'); } catch{}
           await signIn('google', { callbackUrl: '/users/dashboard?tab=profile', prompt:'consent', access_type:'offline', scope:'https://www.googleapis.com/auth/youtube.readonly openid profile email' });
           return;
@@ -1062,7 +1068,29 @@ function KPIAndAccountActions(){
         try { const j = await r.json(); if (j?.message) msg = j.message; } catch {}
         alert(msg);
       }
-      // Regardless of outcome, sign out to reset local state
+      // Auto-kick a YouTube refresh once when we have a token, API is enabled (no channel needed), but not yet connected
+      const autoKickedRef = React.useRef(false);
+      useEffect(()=>{ (async()=>{
+        try{
+          if (autoKickedRef.current) return;
+          const hasTok = !!services?.youtube?.hasToken;
+          const isConn = !!services?.youtube?.connected;
+          if (!hasTok || isConn) return;
+          // Light check: if probe indicates channel OK, or if we simply have token, kick one refresh
+          autoKickedRef.current = true;
+          setBusy('youtube');
+          try{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); } catch{}
+          const start = tracks('youtube');
+          for (let i=0;i<10;i++){
+            await new Promise(r=> setTimeout(r, 2500));
+            await loadAll();
+            const cur = tracks('youtube');
+            if (cur>start) break;
+          }
+        } finally { setBusy(null); }
+        })(); }, [services?.youtube?.hasToken, services?.youtube?.connected]);
+
+      return <Card><CardContent className="space-y-3">
       await handleLogout();
     } catch (e) {
       alert('Delete encountered an error. We will still sign you out.');
