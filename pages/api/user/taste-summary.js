@@ -103,6 +103,13 @@ export default async function handler(req, res) {
     const topNames = tgArr.slice(0, 10).map(g => String(g.genre || g.label || g.name || '').toLowerCase());
     const nonMainCount = topNames.filter(n => n && !Array.from(mainstream).some(m => n.includes(m))).length;
     const obscurityIndex = Math.round(100 * (topNames.length ? (nonMainCount / topNames.length) : 0));
+    // Map std to qualitative level: low std = focused, high std = eclectic; combine with obscurity index
+    let obscurityLevel = 'balanced';
+    try {
+      if (std <= 0.08) obscurityLevel = 'focused';
+      else if (std >= 0.18) obscurityLevel = 'eclectic';
+      else obscurityLevel = 'mixed';
+    } catch {}
 
     // Expected score ranges (heuristic): widen with more signals
     const signals = (hasGenreSignals ? 1 : 0) + (hasSoundSignals ? 1 : 0) + (hasArtistSignals ? 1 : 0);
@@ -159,7 +166,7 @@ export default async function handler(req, res) {
       contributions,
       ranges,
       diversity: { entropy, index: diversityIndex, std, uniqueGenres: tgArr.length },
-      obscurity: { index: obscurityIndex },
+  obscurity: { index: obscurityIndex, level: obscurityLevel },
       dimensionEstimates: estimates,
       soundInsights,
       // Concise, actionable summary

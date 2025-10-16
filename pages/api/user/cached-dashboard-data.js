@@ -74,7 +74,7 @@ export default async function handler(req, res) {
       }
 
       // MIN_REAL_TRACKS gating (env configurable; default 5) prevents premature real mode
-      const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
+  const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
       let realDataReason = 'BELOW_THRESHOLD';
       if (derivedTracks === 0) realDataReason = 'ZERO_TRACKS';
       else if (derivedTracks >= MIN_REAL_TRACKS) realDataReason = 'OK';
@@ -91,6 +91,21 @@ export default async function handler(req, res) {
         pending: !hasRealData,
         // future: queued rebuild doc indicates pending async processing
       };
+
+      try {
+        console.info('[cached-dashboard:spotify]', {
+          user: normalizedEmail,
+          docId: String(cached._id),
+          tracksAnalyzed: cached.tracksAnalyzed || null,
+          trackCount: cached.trackCount || null,
+          topGenresLen: Array.isArray(cached.topGenres) ? cached.topGenres.length : 0,
+          derivedTracks,
+          realDataReason,
+          minReal: MIN_REAL_TRACKS,
+          weeklyDeltas: !!cached.weeklyDeltas,
+          createdAt: cached.createdAt,
+        });
+      } catch {}
 
       const baseSource = {
         lastFetch: cached.createdAt,

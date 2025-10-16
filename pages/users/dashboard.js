@@ -979,12 +979,14 @@ function TasteSummaryCard(){
   const [data,setData]=useState(null);
   const [prefs,setPrefs]=useState(null);
   const [dash,setDash]=useState(null);
+  const [ts,setTs]=useState(null); // compact taste summary for insights
   const [loading,setLoading]=useState(true);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,p,d] = await Promise.all([
+  useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,p,d,s] = await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
       fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
-    ]); if(!dead){ setData(t); setPrefs(p?.providerInclusion||{}); setDash(d);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+      fetch('/api/user/taste-summary').then(r=> r.ok?r.json():null),
+    ]); if(!dead){ setData(t); setPrefs(p?.providerInclusion||{}); setDash(d); setTs(s);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   if(loading) return <Card><CardContent className="text-xs opacity-60">Loading taste…</CardContent></Card>;
   const topGenres=(data?.genres||[]).slice(0,5);
   const soundKeys=['energy','danceability','valence'];
@@ -1003,10 +1005,33 @@ function TasteSummaryCard(){
   const share = (k)=> total? Math.round(((included[k]? counts[k]:0)/total)*100): 0;
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Music Taste Summary</h3>
+    {/* Insightful one-liner derived from compact summary */}
+    {ts?.summary && <div className="text-[11px] opacity-85">{ts.summary}</div>}
     <div className="text-[11px] opacity-80">
       Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})`: 'Spotify off'}{included.youtube? ` • YouTube ${share('youtube')}% (${counts.youtube})`: ''}
       <span className="ml-2 opacity-60" title={`Included: Spotify ${included.spotify? counts.spotify:0} • YouTube ${included.youtube? counts.youtube:0} — Available: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
     </div>
+    {/* Dimension contributions with allowed range and current estimate */}
+    {Array.isArray(ts?.dimensionEstimates) && ts.dimensionEstimates.some(d=> (d?.range?.low||0)+(d?.range?.high||0)>0) && (
+      <div className="grid grid-cols-3 gap-2 text-[11px]">
+        {ts.dimensionEstimates.filter(d=> (d.range?.low||0)+(d.range?.high||0)>0).map(d=> (
+          <div key={d.name} className="bg-white/5 border border-white/10 rounded px-2 py-1 flex items-center justify-between" title={`Max ${d.budget}% • Range ${d.rangeLabel || (d.range? (d.range.low+'–'+d.range.high+'%'):'—')} • Est ${d.estimate}%`}>
+            <span className="capitalize">{d.label || d.name}</span>
+            <span className="opacity-80">max {d.budget}%</span>
+            <span className="opacity-60">est {d.estimate}%</span>
+          </div>
+        ))}
+      </div>
+    )}
+    {/* Diversity/obscurity and sound insights */}
+    {(ts?.diversity || ts?.obscurity || (ts?.soundInsights||[]).length>0) && (
+      <div className="text-[10px] opacity-70 flex flex-wrap gap-3">
+        {ts?.diversity?.index!=null && <span>Diversity {Math.round(ts.diversity.index)}%</span>}
+        {ts?.diversity?.std!=null && <span>Std {ts.diversity.std.toFixed(2)}</span>}
+        {ts?.obscurity?.index!=null && <span>Obscurity {Math.round(ts.obscurity.index)}%{ts?.obscurity?.level? ` (${ts.obscurity.level})`:''}</span>}
+        {Array.isArray(ts?.soundInsights) && ts.soundInsights.slice(0,2).map((s,i)=> <span key={i}>{s}</span>)}
+      </div>
+    )}
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
         <div className="text-[10px] uppercase opacity-60 mb-1">Top Genres</div>
@@ -1534,10 +1559,9 @@ function TasteCombinedPanel(){
             <span className="px-2 py-1 bg-black/30 rounded" title={`Audio profile ${freshness||'unknown'}`}>Tracks {tracksAnalyzed} • {sourceLabel}</span>
             {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data">demo</span>}
           </div>
-          <div className="text-[10px] opacity-70" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Included Spotify ${ts?.tracksBySource?.spotify||0} • Included YouTube ${(ts?.tracksBySource?.youtubeLikes||0)+(ts?.tracksBySource?.youtubePlaylists||0)} — Available Spotify ${ts?.rawCounts?.spotify||0} • Available YouTube ${(ts?.rawCounts?.youtubeLikes||0)+(ts?.rawCounts?.youtubePlaylists||0)}`}>
-            Formula & Sources
-          </div>
+          <div className="text-[12px] leading-none opacity-70 cursor-help" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Included Spotify ${ts?.tracksBySource?.spotify||0} • Included YouTube ${(ts?.tracksBySource?.youtubeLikes||0)+(ts?.tracksBySource?.youtubePlaylists||0)} — Available Spotify ${ts?.rawCounts?.spotify||0} • Available YouTube ${(ts?.rawCounts?.youtubeLikes||0)+(ts?.rawCounts?.youtubePlaylists||0)}`}>ℹ︎</div>
         </div>
+        {ts?.summary && <div className="text-[11px] opacity-85">{ts.summary}</div>}
         {/* Dimension contributions and ranges (compact chips) */}
         {Array.isArray(ts?.dimensionEstimates) && ts.dimensionEstimates.length>0 && (
           <div className="grid grid-cols-3 gap-2">
