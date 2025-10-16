@@ -310,7 +310,47 @@ async function processYouTube(db, email, req){
     console.warn('[worker] youtube: playlists fetch exception', e.message);
     if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fetchPlaylists', error:e.message } } });
   }
-  const libRaw = normalizeYouTubeItems(likes, playlists);
+  // Determine user-selected playlists to include for track-level ingestion
+  let selectedPlIds = [];
+  try {
+    const pref = await db.collection('user_taste_profiles').findOne({ $or:[ { userEmail: email }, { email } ] }, { projection: { 'providerInclusion.youtubePlaylists':1 } });
+    selectedPlIds = (pref?.providerInclusion?.youtubePlaylists || []).map(String).filter(Boolean);
+  } catch {}
+
+  // For selected playlists, fetch playlistItems (tracks) and details, capped by youtubePlaylistsLimit total
+  let playlistTracks = [];
+  if (selectedPlIds.length) {
+    try {
+      const titleById = new Map(playlists.map(pl=> [pl.id, pl?.snippet?.title]));
+      let collected = 0;
+      for (const plId of selectedPlIds) {
+        if (collected >= youtubePlaylistsLimit) break;
+        let nextTok = undefined;
+        while (collected < youtubePlaylistsLimit) {
+          const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+          url.searchParams.set('playlistId', plId);
+          url.searchParams.set('part', 'snippet,contentDetails');
+          url.searchParams.set('maxResults', String(Math.min(50, youtubePlaylistsLimit - collected)));
+          if (nextTok) url.searchParams.set('pageToken', nextTok);
+          const r = await fetch(url.toString(), { headers });
+          if (!r.ok) { let t=null; try{ t=await r.text(); }catch{}; console.warn('[worker] youtube: playlistTracks playlistItems failed', { status:r.status, body:(t||'').slice(0,300) }); break; }
+          const j = await r.json();
+          const items = Array.isArray(j?.items) ? j.items : [];
+          playlistTracks.push(...items.map(x=> ({ ...x, __playlistId: plId })));
+          collected += items.length;
+          nextTok = j?.nextPageToken;
+          if (!nextTok) break;
+        }
+      }
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fetchPlaylistTracks', info:`playlistTrackItems=${playlistTracks.length}` } } });
+    } catch (e) {
+      console.warn('[worker] youtube: fetchPlaylistTracks exception', e.message);
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'fetchPlaylistTracks', error:e.message } } });
+    }
+  }
+
+  // Build normalized library: likes + selected playlist tracks only (exclude playlist metadata)
+  const libRaw = normalizeYouTubeItems(likes, []);
   // augment with durations when available
   const lib = libRaw.map(x=> x);
   for (let i=0;i<lib.length;i++){
@@ -319,6 +359,31 @@ async function processYouTube(db, email, req){
       const iso = src?.contentDetails?.duration || null;
       lib[i].durationISO = iso;
       lib[i].durationSec = iso ? parseISODurationToSeconds(iso) : null;
+    }
+  }
+
+  // Append playlistTracks normalized as type=playlistTrack
+  if (playlistTracks.length) {
+    // fetch details for collected video IDs
+    const ids = playlistTracks.map(it=> it?.contentDetails?.videoId).filter(Boolean);
+    const batched = [];
+    for (let i=0; i<ids.length; i+=50) batched.push(ids.slice(i,i+50));
+    const detailsMap = new Map();
+    for (const batch of batched) {
+      try {
+        const vidsR = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(batch.join(','))}&part=snippet,contentDetails`, { headers });
+        const vidsJ = vidsR.ok? await vidsR.json() : null;
+        const arr = Array.isArray(vidsJ?.items)? vidsJ.items: [];
+        for (const v of arr) detailsMap.set(v.id, v);
+      } catch {}
+    }
+    for (const it of playlistTracks) {
+      const vid = it?.contentDetails?.videoId; if (!vid) continue;
+      const det = detailsMap.get(vid) || {};
+      const title = det?.snippet?.title || it?.snippet?.title;
+      const channel = det?.snippet?.channelTitle || it?.snippet?.videoOwnerChannelTitle || it?.snippet?.channelTitle;
+      const iso = det?.contentDetails?.duration || null;
+      lib.push({ provider:'youtube', type:'playlistTrack', videoId: vid, title, channel, playlistId: it.__playlistId, playlistTitle: null, durationISO: iso, durationSec: iso? parseISODurationToSeconds(iso): null, addedAt: it?.snippet?.publishedAt||null });
     }
   }
 
@@ -337,7 +402,7 @@ async function processYouTube(db, email, req){
   // Update derived taste_profile metrics
   try {
     const likesCount = lib.filter(x=> x.type==='like').length;
-    const playlistsCount = lib.filter(x=> x.type==='playlist').length;
+    const playlistsCount = lib.filter(x=> x.type==='playlistTrack').length;
     await db.collection('user_taste_profiles').updateOne(
       { $or:[ { userEmail: email }, { email } ] },
       { $set: { 'derived.youtube': { likesCount, playlistsCount, mappedCount, updatedAt: new Date() } } },

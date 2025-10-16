@@ -14,20 +14,26 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     const doc = await coll.findOne({ $or:[ { userEmail: email }, { email } ] }, { projection: { providerInclusion:1 } });
     return res.status(200).json({
-      providerInclusion: doc?.providerInclusion || { spotify: true, appleMusic: true, soundcloud: true, youtube: false }
+      providerInclusion: doc?.providerInclusion || { spotify: true, appleMusic: true, soundcloud: true, youtube: false, youtubePlaylists: [] }
     });
   }
 
   if (req.method === 'POST') {
     try {
-      const { provider, include } = req.body || {};
-      if (!provider || typeof include !== 'boolean') return res.status(400).json({ error: 'Bad request' });
-      await coll.updateOne(
-        { $or:[ { userEmail: email }, { email } ] },
-        { $set: { [`providerInclusion.${provider}`]: include, userEmail: email } },
-        { upsert: true }
-      );
-      return res.status(200).json({ ok: true });
+      const { provider, include, youtubePlaylists } = req.body || {};
+      const query = { $or:[ { userEmail: email }, { email } ] };
+      const update = { $set: { userEmail: email } };
+      if (provider && typeof include === 'boolean') {
+        update.$set[`providerInclusion.${provider}`] = include;
+      }
+      if (Array.isArray(youtubePlaylists)) {
+        update.$set['providerInclusion.youtubePlaylists'] = youtubePlaylists.map(String);
+      }
+      if (!update.$set['providerInclusion.youtubePlaylists'] && !update.$set[`providerInclusion.${provider}`])
+        return res.status(400).json({ error: 'Bad request' });
+      await coll.updateOne(query, update, { upsert: true });
+      const doc = await coll.findOne(query, { projection: { providerInclusion:1 } });
+      return res.status(200).json({ ok: true, providerInclusion: doc?.providerInclusion||{} });
     } catch (e) {
       return res.status(500).json({ error: 'Internal server error', message: e.message });
     }

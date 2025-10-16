@@ -562,6 +562,13 @@ function ConnectedServicesCard(){
   const [ytModalOpen,setYtModalOpen]=useState(false);
   const [ytModalBusy,setYtModalBusy]=useState(false);
   const [ytModalMsg,setYtModalMsg]=useState('');
+  // YouTube Playlist selection modal state
+  const [ytPlModalOpen,setYtPlModalOpen]=useState(false);
+  const [ytPlLoading,setYtPlLoading]=useState(false);
+  const [ytPlSaving,setYtPlSaving]=useState(false);
+  const [ytPlError,setYtPlError]=useState(null);
+  const [ytPlList,setYtPlList]=useState([]);
+  const [ytPlSel,setYtPlSel]=useState([]);
   const [toasts,setToasts]=useState([]);
   const [ytNeedsChannel,setYtNeedsChannel]=useState(false);
   const [ytApiDisabled,setYtApiDisabled]=useState(null); // {consoleUrl, projectId}
@@ -603,6 +610,41 @@ function ConnectedServicesCard(){
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
     ]);
     setServices(s?.services||null); setDash(cd); setTaste(tp); setPrefs(pf?.providerInclusion||{});
+  };
+
+  // Open playlist selector and load playlists/selection
+  const openPlaylistSelector = async()=>{
+    try{
+      setYtPlError(null); setYtPlLoading(true); setYtPlModalOpen(true);
+      const r = await fetch('/api/user/youtube-playlists');
+      if(!r.ok) throw new Error('Failed to load playlists ('+r.status+')');
+      const j = await r.json();
+      setYtPlList(Array.isArray(j.playlists)? j.playlists: []);
+      setYtPlSel(Array.isArray(j.selected)? j.selected: []);
+    } catch(e){ setYtPlError(e.message||String(e)); }
+    finally{ setYtPlLoading(false); }
+  };
+  const togglePl = (id)=> setYtPlSel(sel=> sel.includes(id)? sel.filter(x=> x!==id): [...sel,id]);
+  const savePlaylistSelection = async()=>{
+    try{
+      setYtPlSaving(true); setYtPlError(null);
+      const r = await fetch('/api/user/youtube-playlists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ playlists: ytPlSel }) });
+      if(!r.ok) throw new Error('Failed to save selection ('+r.status+')');
+      // Trigger a refresh to ingest selected playlist tracks
+      try{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); } catch{}
+      // Optimistically close and reload counts shortly
+      setYtPlModalOpen(false);
+      pushToast('Saved. Refreshing YouTube playlists…', 'info', 4000);
+      // Poll for updated counts briefly
+      const start = tracks('youtube');
+      for(let i=0;i<10;i++){
+        await new Promise(r=> setTimeout(r, 2500));
+        await loadAll();
+        const cur = tracks('youtube');
+        if(cur>start){ pushToast('YouTube playlists imported', 'success', 4500); break; }
+      }
+    } catch(e){ setYtPlError(e.message||String(e)); }
+    finally{ setYtPlSaving(false); }
   };
 
   useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
@@ -832,7 +874,7 @@ function ConnectedServicesCard(){
     return <div className={cn("flex items-center justify-between text-sm py-2", showDivider && "border-t border-white/10") }>
       <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
       <div className="flex items-center gap-3">
-  <div className="text-xs opacity-80 min-w-[180px] text-right">{(connected && k==='youtube' && ytNeedsChannel)? 'Setup required' : (connected? 'Connected':'Not connected')} • {(k==='youtube'?'Items':'Tracks')} {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
+  <div className="text-xs opacity-80 min-w-[220px] text-right">{(connected && k==='youtube' && ytNeedsChannel)? 'Setup required' : (connected? 'Connected':'Not connected')} • {(k==='youtube'?'Items':'Tracks')} {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
         {connected
           ? <div className="flex items-center gap-2">
               {(k==='youtube' && ytNeedsChannel)
@@ -842,6 +884,7 @@ function ConnectedServicesCard(){
                   </>)
                 : (<>
                     <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
+                    {k==='youtube' && <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={openPlaylistSelector}>Select playlists</Button>}
                     <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
                     <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
                   </>)
@@ -893,6 +936,35 @@ function ConnectedServicesCard(){
             <Button variant="outline" className="rounded-full px-4 py-2 text-sm" onClick={()=> setYtModalOpen(false)} disabled={ytModalBusy}>Later</Button>
           </div>
           <div className="text-[11px] opacity-60">Tip: Keep this page open. We’ll refresh in the background and close this once we see your library.</div>
+        </div>
+      </div>
+    )}
+    {ytPlModalOpen && (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
+        <div className="rounded-2xl bg-[var(--tiko-page-bg)] border border-white/10 shadow-xl max-w-lg w-full mx-4 p-5 space-y-4">
+          <div className="text-lg font-bold">Select YouTube playlists</div>
+          <div className="text-[12px] opacity-80">Choose playlists to include. We always import your Likes; selected playlists add more tracks.</div>
+          {ytPlError && <div className="text-[12px] text-red-400">{ytPlError}</div>}
+          {ytPlLoading
+            ? <div className="text-[12px] opacity-70">Loading playlists…</div>
+            : (
+              <div className="max-h-72 overflow-auto space-y-2">
+                {ytPlList.length===0 && <div className="text-[12px] opacity-70">No playlists found. Like songs or create playlists in YouTube Music.</div>}
+                {ytPlList.map(pl=> (
+                  <label key={pl.id} className="flex items-center justify-between gap-2 text-[12px] bg-white/5 border border-white/10 rounded px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" checked={ytPlSel.includes(pl.id)} onChange={()=> togglePl(pl.id)} />
+                      <span className="font-medium">{pl.title||'Untitled'}</span>
+                    </div>
+                    <span className="opacity-70">{pl.count!=null? pl.count: '-'} tracks</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          <div className="flex items-center gap-2 justify-end">
+            <Button variant="outline" className="rounded-full px-4 py-2 text-sm" onClick={()=> setYtPlModalOpen(false)} disabled={ytPlSaving}>Cancel</Button>
+            <Button className="rounded-full px-4 py-2 text-sm" onClick={savePlaylistSelection} disabled={ytPlSaving || ytPlLoading}>{ytPlSaving? 'Saving…':'Save & Refresh'}</Button>
+          </div>
         </div>
       </div>
     )}
