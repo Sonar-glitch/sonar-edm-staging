@@ -22,6 +22,7 @@ export default function MusicTastePage() {
   const [topArtists, setTopArtists] = useState([]);
   const [topTracks, setTopTracks] = useState([]);
   const [manualOrder, setManualOrder] = useState({ artists: [], tracks: [] });
+  const [tasteSummary, setTasteSummary] = useState(null);
 
   // Hard-auth gate: if not authenticated, redirect and render no stats
   useEffect(() => {
@@ -74,6 +75,15 @@ export default function MusicTastePage() {
           spotify: { isReal: !!up?.spotifyConnected, lastFetch: Date.now() },
           soundstat: { isReal: (up?.soundCharacteristics?.trackCount || 0) > 0 }
         });
+
+        // Fetch compact taste summary (tracks count, contributions, ranges)
+        try {
+          const tsRes = await fetch('/api/user/taste-summary');
+          if (tsRes.ok) {
+            const ts = await tsRes.json();
+            setTasteSummary(ts);
+          }
+        } catch {}
 
         // Load current order sources
         try {
@@ -245,6 +255,55 @@ export default function MusicTastePage() {
         {error && <div className="text-red-400">{error}</div>}
         {!loading && !error && profile && (
           <>
+            {/* Compact Taste Summary header */}
+            {tasteSummary && (
+              <section className="mb-4">
+                <div className="flex items-center justify-between text-sm bg-white/5 border border-white/10 rounded-md p-3">
+                  <div className="flex items-center gap-3">
+                    <span className="text-white/80 font-medium">Tracks</span>
+                    <span className="text-white/90">{tasteSummary.tracksTotal}</span>
+                    <span className="text-white/50">•</span>
+                    <span className="text-white/70">{tasteSummary.isReal ? 'Real' : 'Demo'}</span>
+                  </div>
+                  <div className="text-white/60">
+                    <span className="mr-3">Spotify: {tasteSummary.tracksBySource?.spotify || 0}</span>
+                    <span>YouTube Likes: {tasteSummary.tracksBySource?.youtubeLikes || 0}</span>
+                  </div>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-white/70">
+                  {(tasteSummary.contributions||[]).map((c)=> (
+                    <div key={c.dimension} className="bg-white/5 border border-white/10 rounded p-2 flex items-center justify-between">
+                      <span className="capitalize">{c.dimension}</span>
+                      <span>{Math.round(c.weight*100)}%</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Sound characteristics at top with source counts */}
+            <section className="mt-2">
+              <h2 className="text-lg font-medium mb-2">Sound Characteristics</h2>
+              <div className="text-xs text-white/60 mb-2">
+                Sources: Spotify {tasteSummary?.tracksBySource?.spotify || 0} • YouTube Likes {tasteSummary?.tracksBySource?.youtubeLikes || 0}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {['energy','danceability','positivity','acoustic'].map((k) => (
+                  <div key={k} className="bg-white/5 border border-white/10 rounded-xl p-3">
+                    <div className="flex justify-between text-sm">
+                      <span className="capitalize text-white/80">{k}</span>
+                      <span className="text-white/60">Weighted: {Math.round(profile.soundCharacteristics[k] || 0)}%</span>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className="text-cyan-300 text-xs">7d Δ</span>
+                      <input className="w-full" type="range" min="-10" max="10" defaultValue={0} />
+                      <span className="text-white/70 text-xs">%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
             <CompactMusicTaste userProfile={profile} dataSource={dataSource} />
             {/* Reorder Top Artists */}
             <section className="mt-6">
@@ -306,25 +365,7 @@ export default function MusicTastePage() {
                 ))}
               </div>
             </section>
-            {/* Sound characteristics: weighted values + optional weekly delta sliders */}
-            <section className="mt-6">
-              <h2 className="text-lg font-medium mb-2">Sound Characteristics</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {['energy','danceability','positivity','acoustic'].map((k) => (
-                  <div key={k} className="bg-white/5 border border-white/10 rounded-xl p-3">
-                    <div className="flex justify-between text-sm">
-                      <span className="capitalize text-white/80">{k}</span>
-                      <span className="text-white/60">Weighted: {Math.round(profile.soundCharacteristics[k] || 0)}%</span>
-                    </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <span className="text-cyan-300 text-xs">7d Δ</span>
-                      <input className="w-full" type="range" min="-10" max="10" defaultValue={0} />
-                      <span className="text-white/70 text-xs">%</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
+            {/* Sound Characteristics moved to top */}
 
             {/* Vibe Preferences with 'Any' semantics */}
             <section className="mt-6">
