@@ -981,6 +981,7 @@ function TasteSummaryCard(){
   const [dash,setDash]=useState(null);
   const [ts,setTs]=useState(null); // compact taste summary for insights
   const [loading,setLoading]=useState(true);
+  const [showExplainer,setShowExplainer]=useState(false);
   useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,p,d,s] = await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
@@ -1015,8 +1016,8 @@ function TasteSummaryCard(){
   if (included.youtube && ds.youtube?.lastFetch) includedDates.push(parseDt(ds.youtube.lastFetch));
   const latestMs = includedDates.filter(Boolean).sort((a,b)=> b-a)[0] || null;
   const updatedAgo = latestMs? (()=>{ const mins=Math.max(0, Math.round((Date.now()-latestMs)/60000)); if(mins<60) return `${mins}m`; const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h`; const days=Math.round(hrs/24); return `${days}d`; })(): null;
-  return <Card><CardContent className="space-y-3">
-    <h3 className="font-semibold">Music Taste</h3>
+  const card = <Card><CardContent className="space-y-3">
+  <h3 className="font-semibold flex items-center gap-2">Music Taste <button className="text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10" onClick={()=> setShowExplainer(true)}>What’s this?</button></h3>
     {/* Insight + compact stats (group similar content) */}
     <div className="text-[11px] opacity-90 flex flex-wrap items-center gap-2">
       {ts?.summary && <span>{ts.summary}</span>}
@@ -1037,20 +1038,20 @@ function TasteSummaryCard(){
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
         {/* Title row with inline max/est; hover shows data provenance */}
-        <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}.`}>
+        <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. This cap/current apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
           <div className="text-[10px] uppercase opacity-60">Top Genres</div>
           {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
-            <div className="text-[10px] opacity-70">max {dimGenres.budget??'—'}% • est {dimGenres.estimate??'—'}%</div>
+            <div className="text-[10px] opacity-70">cap {dimGenres.budget??'—'}% • current {dimGenres.estimate??'—'}%</div>
           )}
         </div>
         <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
-        <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}.`}>
+        <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. This cap/current apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
           <div className="text-[10px] uppercase opacity-60">Sound</div>
           {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
-            <div className="text-[10px] opacity-70">max {dimSound.budget??'—'}% • est {dimSound.estimate??'—'}%</div>
+            <div className="text-[10px] opacity-70">cap {dimSound.budget??'—'}% • current {dimSound.estimate??'—'}%</div>
           )}
         </div>
         <ul className="space-y-2">{soundKeys.map(k=> {
@@ -1067,6 +1068,23 @@ function TasteSummaryCard(){
       <div className="text-[10px] opacity-65">Turn on YouTube in Connected Services to include these tracks.</div>
     )}
   </CardContent></Card>;
+  
+  // Lightweight explainer modal
+  return <>
+    {card}
+    {showExplainer && (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50" onClick={()=> setShowExplainer(false)}>
+        <div className="bg-[var(--tiko-surface,#111)] border border-white/10 rounded-2xl p-4 w-[min(92vw,520px)] text-[12px]" onClick={e=> e.stopPropagation()}>
+          <div className="flex items-center justify-between mb-2"><div className="font-semibold">How the percentages work</div><button className="text-[10px]" onClick={()=> setShowExplainer(false)}>✕</button></div>
+          <div className="opacity-80 space-y-2">
+            <p>“cap” is the maximum share a dimension can contribute within your Music Taste signal. “current” is what it’s contributing right now based on your data.</p>
+            <p>These do not sum to 100% of the final event score. We also consider artist overlap, your interactions, practical factors (date, distance, price), and discovery potential. The final score blends all of these.</p>
+            <p>Hover any title to see how many tracks each section is based on (included vs available, per source).</p>
+          </div>
+        </div>
+      </div>
+    )}
+  </>;
 }
 
 // Collapsible taste deep panel inside Profile (merged distribution + characteristics + sources)
