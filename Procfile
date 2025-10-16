@@ -1,3 +1,3 @@
 web: npm start
-providers: node workers/provider-refresh-worker.js
-worker: node workers/cityQueueProcessor.js
+worker: node workers/provider-refresh-worker.js
+city: node workers/cityQueueProcessor.js
