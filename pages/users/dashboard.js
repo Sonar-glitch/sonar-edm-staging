@@ -1022,9 +1022,9 @@ function TasteSummaryCard(){
     <div className="text-[11px] opacity-90 flex flex-wrap items-center gap-2">
       {ts?.summary && <span>{ts.summary}</span>}
       {(ts?.diversity || ts?.obscurity) && <>
-        {ts?.diversity?.index!=null && <Badge className="bg-white/5 border-white/10" title="How wide your listening spans across styles (higher = more varied)">{Math.round(ts.diversity.index)}% variety</Badge>}
-        {ts?.diversity?.std!=null && <Badge className="bg-white/5 border-white/10" title="How tightly your favourites cluster (lower = more focused)">{ts.diversity.std.toFixed(2)} focus</Badge>}
-        {ts?.obscurity?.index!=null && <Badge className="bg-white/5 border-white/10" title="How off‑the‑beaten‑path your picks are (higher = more underground)">{Math.round(ts.obscurity.index)}% underground{ts?.obscurity?.level? ` • ${ts.obscurity.level}`:''}</Badge>}
+        {ts?.diversity?.index!=null && <Badge className="bg-white/5 border-white/10" title="More styles = more variety">{Math.round(ts.diversity.index)}% variety</Badge>}
+        {ts?.diversity?.std!=null && <Badge className="bg-white/5 border-white/10" title="Lower = more dialed in">{ts.diversity.std.toFixed(2)} focus</Badge>}
+        {ts?.obscurity?.index!=null && <Badge className="bg-white/5 border-white/10" title="Off the beaten path">{Math.round(ts.obscurity.index)}% underground{ts?.obscurity?.level? ` • ${ts.obscurity.level}`:''}</Badge>}
       </>}
     </div>
     {/* Blend with clear included/excluded status */}
@@ -1032,13 +1032,13 @@ function TasteSummaryCard(){
       Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})` : (counts.spotify>0? 'Spotify off ('+counts.spotify+')':'Spotify off')}
       {' '}
       {included.youtube? `• YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? '• YouTube off ('+counts.youtube+')':'• YouTube off')}
-      <span className="ml-2 opacity-60" title={`Included (used in blend): Sp ${included.spotify? counts.spotify:0} • Yt ${included.youtube? counts.youtube:0} — Available (total fetched): Sp ${counts.spotify} • Yt ${counts.youtube}`}>ℹ︎</span>
+  <span className="ml-2 opacity-60" title="Based on included tracks">ℹ︎</span>
       {updatedAgo && <span className="ml-2 text-[10px] opacity-60">updated {updatedAgo} ago</span>}
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
-        {/* Title row with inline max/est; hover shows data provenance */}
-  <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. These budget/contribution values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
+        {/* Title row with inline contribution/cap; keep hover simple */}
+  <div className="flex items-baseline justify-between mb-1" title="Based on your included tracks">
           <div className="text-[10px] uppercase opacity-60">Top Genres</div>
           {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
             <div className="text-[10px] opacity-70">contribution {dimGenres.estimate??'—'}% • up to {dimGenres.budget??'—'}%</div>
@@ -1048,7 +1048,7 @@ function TasteSummaryCard(){
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
-        <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. Sound is computed from Spotify audio features; YouTube tracks contribute when mapped to Spotify and included. These contribution / up to values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery.`}>
+        <div className="flex items-baseline justify-between mb-1" title="Sound from your tracks; YouTube joins when included">
           <div className="text-[10px] uppercase opacity-60">Sound</div>
           {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
             <div className="text-[10px] opacity-70">contribution {dimSound.estimate??'—'}% • up to {dimSound.budget??'—'}%</div>
@@ -1075,11 +1075,10 @@ function TasteSummaryCard(){
     {showExplainer && (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50" onClick={()=> setShowExplainer(false)}>
         <div className="bg-[var(--tiko-surface,#111)] border border-white/10 rounded-2xl p-4 w-[min(92vw,520px)] text-[12px]" onClick={e=> e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-2"><div className="font-semibold">How the percentages work</div><button className="text-[10px]" onClick={()=> setShowExplainer(false)}>✕</button></div>
+          <div className="flex items-center justify-between mb-2"><div className="font-semibold">How this works</div><button className="text-[10px]" onClick={()=> setShowExplainer(false)}>✕</button></div>
           <div className="opacity-80 space-y-2">
-            <p>“cap” is the maximum share a dimension can contribute within your Music Taste signal. “current” is what it’s contributing right now based on your data.</p>
-            <p>These do not sum to 100% of the final event score. We also consider artist overlap, your interactions, practical factors (date, distance, price), and discovery potential. The final score blends all of these.</p>
-            <p>Hover any title to see how many tracks each section is based on (included vs available, per source).</p>
+            <p>“Up to” is the max a section can add. “Contribution” is what it’s adding right now.</p>
+            <p>We balance genres, artists, and sound to match your vibe — not a math class.</p>
           </div>
         </div>
       </div>
