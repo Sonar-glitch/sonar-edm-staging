@@ -857,6 +857,8 @@ function ConnectedServicesCard(){
         await fetch('/api/user/provider-preferences',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k, include }) });
         // Store normalized boolean locally so UI stays consistent regardless of server shape
         setPrefs(p=> ({ ...(p||{}), [k]: include }));
+          // Notify other panels (e.g., Taste Summary) to refresh
+          try { window.dispatchEvent(new CustomEvent('provider-prefs-changed', { detail:{ provider:k, include } })); } catch {}
       } catch {}
     };
     const doDisconnect = async()=>{
@@ -901,6 +903,8 @@ function ConnectedServicesCard(){
     </div>;
   };
   return <Card><CardContent className="space-y-3">
+              // Notify panels that playlist inclusion changed
+              try { window.dispatchEvent(new CustomEvent('provider-prefs-changed', { detail:{ provider:'youtube', playlists: ytPlSel } })); } catch {}
     <h3 className="font-semibold">Connected Services</h3>
     {ytApiDisabled && (
       <div className="p-3 rounded-md border border-yellow-400/40 bg-yellow-500/10 text-[11px]">
@@ -982,12 +986,20 @@ function TasteSummaryCard(){
   const [ts,setTs]=useState(null); // compact taste summary for insights
   const [loading,setLoading]=useState(true);
   const [showExplainer,setShowExplainer]=useState(false);
-  useEffect(()=>{ let dead=false; (async()=>{ try{ const [t,p,d,s] = await Promise.all([
+  const reload = async()=>{ const [t,p,d,s] = await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
       fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
       fetch('/api/user/taste-summary').then(r=> r.ok?r.json():null),
-    ]); if(!dead){ setData(t); setPrefs(p?.providerInclusion||{}); setDash(d); setTs(s);} } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+    ]);
+    setData(t); setPrefs(p?.providerInclusion||{}); setDash(d); setTs(s);
+  };
+  useEffect(()=>{ let dead=false; (async()=>{ try{ await reload(); } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
+  useEffect(()=>{
+    const onPrefsChanged = ()=> { reload(); };
+    try { window.addEventListener('provider-prefs-changed', onPrefsChanged); } catch{}
+    return ()=>{ try { window.removeEventListener('provider-prefs-changed', onPrefsChanged); } catch{} };
+  },[]);
   if(loading) return <Card><CardContent className="text-xs opacity-60">Loading taste…</CardContent></Card>;
   const topGenres=(data?.genres||[]).slice(0,5);
   const soundKeys=['energy','danceability','valence'];
@@ -1063,8 +1075,8 @@ function TasteSummaryCard(){
         })}</ul>
       </div>
     </div>
-    {/* Footnote when YouTube is off but data exists */}
-    {(!included.youtube && counts.youtube>0) && (
+    {/* Footnote only when YouTube is off, has available items, and contributes 0 because it's excluded */}
+    {(!included.youtube && counts.youtube>0 && includedCounts.youtube===0) && (
       <div className="text-[10px] opacity-65">Turn on YouTube in Connected Services to include these tracks.</div>
     )}
   </CardContent></Card>;
