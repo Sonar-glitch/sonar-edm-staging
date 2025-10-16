@@ -47,6 +47,26 @@ export default async function handler(req, res) {
         ]
       });
 
+    // Helper: auto-heal refresh requests when cache is missing/stale/zero
+    async function autoHeal(provider, reason){
+      try{
+        // Check tokens before enqueuing
+        const prof = await db.collection('userProfiles').findOne({ email: normalizedEmail }, { projection: { spotifyAuth:1, googleAuth:1 } });
+        if(provider==='spotify' && !prof?.spotifyAuth?.refreshToken) return;
+        if(provider==='youtube' && !prof?.googleAuth?.refreshToken) return;
+        const windowMin = +(process.env.AUTO_HEAL_DEDUP_MINUTES||10);
+        const since = new Date(Date.now() - windowMin*60*1000);
+        // If we recently ran a refresh for this provider+email, skip
+        const recent = await db.collection('provider_refresh_logs').findOne({ email: normalizedEmail, provider }, { sort:{ createdAt:-1 } });
+        if(recent && recent.createdAt && recent.createdAt > since) return;
+        await db.collection('provider_refresh_requests').insertOne({ provider, userEmail: normalizedEmail, requestedAt: new Date(), source:'auto_heal', reason });
+        console.info('[auto-heal]', { email: normalizedEmail, provider, reason });
+        // Optional inline drain
+        const INLINE = (process.env.ENABLE_INLINE_PROVIDER_REFRESH==='1');
+        if(INLINE){ try{ const mod = require('../../../workers/provider-refresh-worker.js'); if(typeof mod.runOnce==='function'){ await mod.runOnce(); } } catch(e){ console.warn('[auto-heal] inline failed (ignored):', e.message); } }
+      } catch(e){ console.warn('[auto-heal] enqueue failed:', e.message); }
+    }
+
     if (cached) {
       console.log(`⚡ Cache hit for dashboard data: ${userId} (docId=${cached._id})`);
 
@@ -107,6 +127,15 @@ export default async function handler(req, res) {
         });
       } catch {}
 
+      // Auto-heal Spotify when zero or below threshold, or cache expired
+      try {
+        const ttlMin = +(process.env.SPOTIFY_TTL_MINUTES||60);
+        const expired = cached.expiresAt ? (cached.expiresAt < new Date()) : false;
+        if (derivedTracks < MIN_REAL_TRACKS || expired) {
+          await autoHeal('spotify', expired? 'expired':'below_threshold');
+        }
+      } catch {}
+
       const baseSource = {
         lastFetch: cached.createdAt,
         source: 'cached_profile',
@@ -161,6 +190,10 @@ export default async function handler(req, res) {
             isReal: ytTracks > 0,
             error: null
           };
+          // Auto-heal YouTube if tokens exist but library is empty
+          if (ytTracks === 0) {
+            await autoHeal('youtube', 'zero_items');
+          }
         }
       } catch {}
 
