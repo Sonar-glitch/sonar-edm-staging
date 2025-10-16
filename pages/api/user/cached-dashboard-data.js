@@ -344,7 +344,11 @@ export default async function handler(req, res) {
           soundstat: { isReal: soundReal, tracksAnalyzed: derivedTracks, lastFetch: staleProfile.createdAt, source: 'stale_cache', error: soundReal ? null : 'STALE_OR_EMPTY' },
           events: { isReal: true, lastFetch: new Date().toISOString(), source: 'live_api', error: null },
           seasonal: { isReal: seasonalReal, tracksAnalyzed: derivedTracks, lastFetch: staleProfile.createdAt, source: 'stale_cache', error: seasonalReal ? null : 'STALE_OR_EMPTY' },
-          ...weeklyDeltasSource
+          ...weeklyDeltasSource,
+          ...(await (async()=>{ try{ const YT_ENABLED = (
+            process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1'||process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true'||
+            process.env.ENABLE_YOUTUBE==='1'||process.env.ENABLE_YOUTUBE==='true'
+          ); if(!YT_ENABLED) return null; const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' }); const c=Array.isArray(ytDoc?.items)? ytDoc.items.length:0; return { youtube: { isReal: c>0, trackCount:c, tracksAnalyzed:c, items:c, lastFetch: ytDoc?.updatedAt||null, source:'user_provider_library', error:null } }; } catch{ return null; } })())
         };
         const demoMode = !dataSourcesAggregate.spotify.isReal && !dataSourcesAggregate.soundstat.isReal && !dataSourcesAggregate.seasonal.isReal;
         const staleResponse = {
@@ -422,12 +426,18 @@ export default async function handler(req, res) {
         upDerivedTracks = Math.max(2, withAltSignals || upTG.length);
       }
     }
+    // Attempt to include YouTube counts in fallback too
+    let youtubeFallback = null; try { const YT_ENABLED = (
+      process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1'||process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true'||
+      process.env.ENABLE_YOUTUBE==='1'||process.env.ENABLE_YOUTUBE==='true'
+    ); if (YT_ENABLED) { const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' }); const c = Array.isArray(ytDoc?.items)? ytDoc.items.length:0; youtubeFallback = { youtube: { isReal: c>0, trackCount:c, tracksAnalyzed:c, items:c, lastFetch: ytDoc?.updatedAt||null, source:'user_provider_library', error:null } }; } } catch {}
     const fallback = {
       dataSources: {
         spotify: { isReal: false, error: 'CACHE_MISS', lastFetch: null, tracksAnalyzed: upDerivedTracks },
         soundstat: { isReal: false, error: 'CACHE_MISS', lastFetch: null, tracksAnalyzed: upDerivedTracks },
         events: { isReal: true, error: null, lastFetch: new Date().toISOString() },
-        seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null, tracksAnalyzed: upDerivedTracks }
+        seasonal: { isReal: false, error: 'CACHE_MISS', lastFetch: null, tracksAnalyzed: upDerivedTracks },
+        ...(youtubeFallback||{})
       },
       genreProfile: {
         topGenres: upTG,
