@@ -606,7 +606,7 @@ function ConnectedServicesCard(){
   };
 
   useEffect(()=>{ let dead=false; (async()=>{ try{ await loadAll(); } catch{} })(); return ()=>{dead=true}; },[]);
-  // Probe lightweight to decide if YouTube needs a setup nudge (now also when token exists but not yet connected)
+  // Probe lightweight to decide if YouTube needs a setup nudge and to infer token presence if services-status lags
   useEffect(()=>{ let dead=false; (async()=>{
     try{
       const enabled = (process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true');
@@ -614,8 +614,8 @@ function ConnectedServicesCard(){
       const isConnected = !!services?.youtube?.connected;
       const hasToken = !!services?.youtube?.hasToken;
       const ytItems = (dash?.dataSources?.youtube?.tracksAnalyzed||dash?.dataSources?.youtube?.trackCount||0) + (Array.isArray(dash?.dataSources?.youtube?.items)? dash.dataSources.youtube.items.length:0);
-      // Only probe when we have a token and still have zero items
-      if(!hasToken || ytItems>0) return;
+      // Only skip if we already have items; otherwise always probe to learn token/api state
+      if(ytItems>0) return;
       const r = await fetch('/api/qa/refresh-diagnostics?probe=1');
       if(!r.ok) return;
   const j = await r.json();
@@ -667,9 +667,33 @@ function ConnectedServicesCard(){
           if(pr.ok){ const jj=await pr.json(); const ch=jj?.probe?.channels; const mr=jj?.probe?.myRating; const pls=jj?.probe?.playlists; const needs=(ch && mr && pls && ch.ok===false && mr.ok===false && pls.ok===false && (ch.status===403 || mr.status===403 || pls.status===403)); if(needs) setYtModalOpen(true); }
         } catch{}
       }
-    } finally { setBusy(null); }
-    } catch{}
+    } catch{} finally { setBusy(null); }
   })(); return ()=>{cancelled=true}; },[youtubeHasToken, services?.youtube?.connected]);
+
+  // One-time auto-kick refresh when a token exists but YouTube isn't connected yet (no prior intent required)
+  useEffect(()=>{ let cancelled=false; (async()=>{
+    try{
+      if(!youtubeHasToken) return;
+      if(services?.youtube?.connected) return;
+      const ytNum = tracks('youtube');
+      if(ytNum>0) return;
+      const already = (()=>{ try{ return localStorage.getItem('yt-auto-kick-done')==='1'; } catch { return false; } })();
+      if(already) return;
+      setBusy('youtube');
+      try{
+        await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) });
+      } catch{}
+      try{ localStorage.setItem('yt-auto-kick-done','1'); } catch{}
+      const start = ytNum;
+      const maxAttempts=10;
+      for(let i=0;i<maxAttempts;i++){
+        if(cancelled) break;
+        await new Promise(r=> setTimeout(r, 2500));
+        await loadAll();
+        if(tracks('youtube')>start) break;
+      }
+    } catch{} finally { setBusy(null); }
+  })(); return ()=>{cancelled=true}; },[youtubeHasToken, services?.youtube?.connected, dash]);
   const ds = dash?.dataSources || {};
   // Count logic tightened to avoid misleading fallback of "50" across all services
   const getNumeric = (obj)=>{
@@ -1070,29 +1094,7 @@ function KPIAndAccountActions(){
         try { const j = await r.json(); if (j?.message) msg = j.message; } catch {}
         alert(msg);
       }
-      // Auto-kick a YouTube refresh once when we have a token, API is enabled (no channel needed), but not yet connected
-      const autoKickedRef = React.useRef(false);
-      useEffect(()=>{ (async()=>{
-        try{
-          if (autoKickedRef.current) return;
-          const hasTok = !!services?.youtube?.hasToken;
-          const isConn = !!services?.youtube?.connected;
-          if (!hasTok || isConn) return;
-          // Light check: if probe indicates channel OK, or if we simply have token, kick one refresh
-          autoKickedRef.current = true;
-          setBusy('youtube');
-          try{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); } catch{}
-          const start = tracks('youtube');
-          for (let i=0;i<10;i++){
-            await new Promise(r=> setTimeout(r, 2500));
-            await loadAll();
-            const cur = tracks('youtube');
-            if (cur>start) break;
-          }
-        } finally { setBusy(null); }
-        })(); }, [services?.youtube?.hasToken, services?.youtube?.connected]);
-
-      return <Card><CardContent className="space-y-3">
+      // After server-side delete attempt, sign the user out
       await handleLogout();
     } catch (e) {
       alert('Delete encountered an error. We will still sign you out.');
