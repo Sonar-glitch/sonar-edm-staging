@@ -1007,6 +1007,7 @@ function TasteSummaryCard(){
   const dims = Array.isArray(ts?.dimensionEstimates)? ts.dimensionEstimates: [];
   const dimGenres = dims.find(d=> (d.name||'').toLowerCase()==='genres' || (d.label||'').toLowerCase()==='genres');
   const dimSound  = dims.find(d=> (d.name||'').toLowerCase()==='sound'  || (d.label||'').toLowerCase()==='sound');
+  const includedCounts = { spotify: included.spotify? counts.spotify: 0, youtube: included.youtube? counts.youtube: 0 };
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Music Taste</h3>
     {/* Insight + compact stats (group similar content) */}
@@ -1023,23 +1024,27 @@ function TasteSummaryCard(){
       Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})` : (counts.spotify>0? 'Spotify off ('+counts.spotify+')':'Spotify off')}
       {' '}
       {included.youtube? `• YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? '• YouTube off ('+counts.youtube+')':'• YouTube off')}
-      <span className="ml-2 opacity-60" title={`Included: Spotify ${included.spotify? counts.spotify:0} • YouTube ${included.youtube? counts.youtube:0} — Available: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
+      <span className="ml-2 opacity-60" title={`Included (used in blend): Sp ${included.spotify? counts.spotify:0} • Yt ${included.youtube? counts.youtube:0} — Available (total fetched): Sp ${counts.spotify} • Yt ${counts.youtube}`}>ℹ︎</span>
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
-        {/* Per-dimension chip above the section to avoid repetition */}
-        {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
-          <div className="text-[10px] opacity-70 mb-0.5">max {dimGenres.budget??'—'}% • est {dimGenres.estimate??'—'}%</div>
-        )}
-        <div className="text-[10px] uppercase opacity-60 mb-1">Top Genres</div>
+        {/* Title row with inline max/est; hover shows data provenance */}
+        <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}.`}>
+          <div className="text-[10px] uppercase opacity-60">Top Genres</div>
+          {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
+            <div className="text-[10px] opacity-70">max {dimGenres.budget??'—'}% • est {dimGenres.estimate??'—'}%</div>
+          )}
+        </div>
         <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
-        {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
-          <div className="text-[10px] opacity-70 mb-0.5">max {dimSound.budget??'—'}% • est {dimSound.estimate??'—'}%</div>
-        )}
-        <div className="text-[10px] uppercase opacity-60 mb-1">Sound</div>
+        <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}.`}>
+          <div className="text-[10px] uppercase opacity-60">Sound</div>
+          {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
+            <div className="text-[10px] opacity-70">max {dimSound.budget??'—'}% • est {dimSound.estimate??'—'}%</div>
+          )}
+        </div>
         <ul className="space-y-2">{soundKeys.map(k=> {
           const val=pct(data?.sound?.[k]?.final);
           return <li key={k} className="space-y-1 capitalize">
