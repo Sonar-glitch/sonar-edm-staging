@@ -133,14 +133,15 @@ export default async function handler(req, res) {
         );
         if (YT_ENABLED) {
           const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' });
-          const ytCount = Array.isArray(ytDoc?.items) ? ytDoc.items.length : 0;
+          const ytItems = Array.isArray(ytDoc?.items) ? ytDoc.items : [];
+          const ytLikesCount = ytItems.filter(it=> it && it.type==='like').length;
           youtubeSource = {
             lastFetch: ytDoc?.updatedAt || null,
             source: 'user_provider_library',
-            items: ytCount,
-            trackCount: ytCount,
-            tracksAnalyzed: ytCount,
-            isReal: ytCount > 0,
+            items: ytLikesCount, // backward-compat fallback used by UI when numeric fields absent
+            trackCount: ytLikesCount,
+            tracksAnalyzed: ytLikesCount,
+            isReal: ytLikesCount > 0,
             error: null
           };
         }
@@ -348,7 +349,7 @@ export default async function handler(req, res) {
           ...(await (async()=>{ try{ const YT_ENABLED = (
             process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1'||process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true'||
             process.env.ENABLE_YOUTUBE==='1'||process.env.ENABLE_YOUTUBE==='true'
-          ); if(!YT_ENABLED) return null; const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' }); const c=Array.isArray(ytDoc?.items)? ytDoc.items.length:0; return { youtube: { isReal: c>0, trackCount:c, tracksAnalyzed:c, items:c, lastFetch: ytDoc?.updatedAt||null, source:'user_provider_library', error:null } }; } catch{ return null; } })())
+          ); if(!YT_ENABLED) return null; const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' }); const arr=Array.isArray(ytDoc?.items)? ytDoc.items:[]; const likes=arr.filter(x=> x && x.type==='like').length; return { youtube: { isReal: likes>0, trackCount:likes, tracksAnalyzed:likes, items:likes, lastFetch: ytDoc?.updatedAt||null, source:'user_provider_library', error:null } }; } catch{ return null; } })())
         };
         const demoMode = !dataSourcesAggregate.spotify.isReal && !dataSourcesAggregate.soundstat.isReal && !dataSourcesAggregate.seasonal.isReal;
         const staleResponse = {
@@ -430,7 +431,7 @@ export default async function handler(req, res) {
     let youtubeFallback = null; try { const YT_ENABLED = (
       process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='1'||process.env.NEXT_PUBLIC_ENABLE_YOUTUBE==='true'||
       process.env.ENABLE_YOUTUBE==='1'||process.env.ENABLE_YOUTUBE==='true'
-    ); if (YT_ENABLED) { const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' }); const c = Array.isArray(ytDoc?.items)? ytDoc.items.length:0; youtubeFallback = { youtube: { isReal: c>0, trackCount:c, tracksAnalyzed:c, items:c, lastFetch: ytDoc?.updatedAt||null, source:'user_provider_library', error:null } }; } } catch {}
+    ); if (YT_ENABLED) { const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' }); const arr = Array.isArray(ytDoc?.items)? ytDoc.items:[]; const likes = arr.filter(x=> x && x.type==='like').length; youtubeFallback = { youtube: { isReal: likes>0, trackCount:likes, tracksAnalyzed:likes, items:likes, lastFetch: ytDoc?.updatedAt||null, source:'user_provider_library', error:null } }; } } catch {}
     const fallback = {
       dataSources: {
         spotify: { isReal: false, error: 'CACHE_MISS', lastFetch: null, tracksAnalyzed: upDerivedTracks },

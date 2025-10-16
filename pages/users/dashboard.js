@@ -694,6 +694,27 @@ function ConnectedServicesCard(){
       }
     } catch{} finally { setBusy(null); }
   })(); return ()=>{cancelled=true}; },[youtubeHasToken, services?.youtube?.connected, dash]);
+  // One-time auto-kick for Spotify when connected but showing 0 tracks (cache miss)
+  useEffect(()=>{ let cancelled=false; (async()=>{
+    try{
+      const isConn = !!services?.spotify?.connected;
+      if(!isConn) return;
+      const cur = tracks('spotify');
+      if(cur>0) return;
+      const already = (()=>{ try{ return localStorage.getItem('sp-auto-kick-done')==='1'; } catch { return false; } })();
+      if(already) return;
+      setBusy('spotify');
+      try{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'spotify' }) }); } catch{}
+      try{ localStorage.setItem('sp-auto-kick-done','1'); } catch{}
+      const start = cur;
+      for(let i=0;i<10;i++){
+        if(cancelled) break;
+        await new Promise(r=> setTimeout(r, 2500));
+        await loadAll();
+        if(tracks('spotify')>start) break;
+      }
+    } catch{} finally { setBusy(null); }
+  })(); return ()=>{cancelled=true}; },[services?.spotify?.connected, dash]);
   const ds = dash?.dataSources || {};
   // Count logic tightened to avoid misleading fallback of "50" across all services
   const getNumeric = (obj)=>{
@@ -811,7 +832,7 @@ function ConnectedServicesCard(){
     return <div className={cn("flex items-center justify-between text-sm py-2", showDivider && "border-t border-white/10") }>
       <div className="flex items-center gap-2"><div className="w-5 h-5 rounded-sm" style={{background:color}} /><span>{label}</span></div>
       <div className="flex items-center gap-3">
-        <div className="text-xs opacity-80 min-w-[180px] text-right">{(connected && k==='youtube' && ytNeedsChannel)? 'Setup required' : (connected? 'Connected':'Not connected')} • Tracks {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
+  <div className="text-xs opacity-80 min-w-[180px] text-right">{(connected && k==='youtube' && ytNeedsChannel)? 'Setup required' : (connected? 'Connected':'Not connected')} • {(k==='youtube'?'Items':'Tracks')} {tracks(k)}{refreshing && <span className="ml-2 px-2 py-0.5 rounded-full border border-white/10 bg-white/5">Refreshing…</span>}</div>
         {connected
           ? <div className="flex items-center gap-2">
               {(k==='youtube' && ytNeedsChannel)
