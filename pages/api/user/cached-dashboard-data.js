@@ -425,6 +425,14 @@ export default async function handler(req, res) {
             reason: 'NO_FRESH_CACHE'
           };
         }
+        // Auto-heal when serving stale profile: if below threshold or expired, enqueue refresh
+        try {
+          const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
+          const expired = staleProfile.expiresAt ? (staleProfile.expiresAt < new Date()) : false;
+          if ((derivedTracks || 0) < MIN_REAL_TRACKS || expired) {
+            await autoHeal('spotify', expired ? 'stale_expired' : 'stale_below_threshold');
+          }
+        } catch {}
         return res.status(200).json(staleResponse);
       }
 
@@ -443,6 +451,8 @@ export default async function handler(req, res) {
           reason: 'NO_USER_PROFILE_AND_NO_STALE_CACHE'
         };
       }
+      // Proactively attempt auto-heal if tokens exist (dedup protects from spam)
+      try { await autoHeal('spotify', 'soft_onboarding_cache_miss'); } catch {}
       return res.status(200).json(soft);
     }
 
@@ -520,6 +530,18 @@ export default async function handler(req, res) {
         reason: 'CACHE_MISS_PROFILE_FOUND'
       };
     }
+    // Auto-heal on fallback: queue provider refresh so cache builds without manual trigger
+    try {
+      const MIN_REAL_TRACKS = +(process.env.MIN_REAL_TRACKS || 5);
+      if ((upDerivedTracks || 0) < MIN_REAL_TRACKS) {
+        await autoHeal('spotify', 'cache_miss');
+      }
+      // If YouTube is enabled but library has zero items, auto-heal YouTube as well
+      const ytItems = (youtubeFallback && youtubeFallback.youtube && (youtubeFallback.youtube.items || youtubeFallback.youtube.trackCount)) || 0;
+      if (ytItems === 0) {
+        await autoHeal('youtube', 'zero_items');
+      }
+    } catch {}
     return res.status(200).json(fallback);
 
   } catch (error) {
