@@ -1041,17 +1041,17 @@ function TasteSummaryCard(){
   <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. These budget/contribution values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
           <div className="text-[10px] uppercase opacity-60">Top Genres</div>
           {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
-            <div className="text-[10px] opacity-70">budget {dimGenres.budget??'—'}% • contribution {dimGenres.estimate??'—'}%</div>
+            <div className="text-[10px] opacity-70">contribution {dimGenres.estimate??'—'}% • up to {dimGenres.budget??'—'}%</div>
           )}
         </div>
         <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
-  <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. These budget/contribution values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
+        <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. Sound is computed from Spotify audio features; YouTube tracks contribute when mapped to Spotify and included. These contribution / up to values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery.`}>
           <div className="text-[10px] uppercase opacity-60">Sound</div>
           {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
-            <div className="text-[10px] opacity-70">budget {dimSound.budget??'—'}% • contribution {dimSound.estimate??'—'}%</div>
+            <div className="text-[10px] opacity-70">contribution {dimSound.estimate??'—'}% • up to {dimSound.budget??'—'}%</div>
           )}
         </div>
         <ul className="space-y-2">{soundKeys.map(k=> {

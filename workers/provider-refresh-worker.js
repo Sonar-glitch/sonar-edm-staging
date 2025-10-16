@@ -167,8 +167,13 @@ async function mapYouTubeToSpotify(db, email, lib){
   if (!st?.accessToken) return null;
   const headers = { Authorization: `Bearer ${st.accessToken}` };
   const mappings = [];
-  const likes = lib.filter(x=> x.type==='like').slice(0, 25); // cap to avoid rate limiting
-  for (const item of likes) {
+  const likes = lib.filter(x=> x.type==='like');
+  const plTracks = lib.filter(x=> x.type==='playlistTrack');
+  // Cap combined to avoid rate limiting (favor likes first, then playlist tracks)
+  const cap = 50;
+  const queue = likes.slice(0, Math.min(likes.length, cap));
+  if (queue.length < cap) queue.push(...plTracks.slice(0, Math.min(plTracks.length, cap - queue.length)));
+  for (const item of queue) {
     const qTitle = (item.title||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+\[.*?\]/g,' ').trim();
     if (!qTitle) continue;
     const url = `https://api.spotify.com/v1/search?type=track&limit=5&q=${encodeURIComponent(qTitle)}`;
@@ -185,18 +190,18 @@ async function mapYouTubeToSpotify(db, email, lib){
         if (diff < bestScore) { bestScore = diff; best = t; }
       }
       if (best) {
-        mappings.push({ videoId: item.videoId, spotifyTrackId: best.id, title: item.title, channel: item.channel, durationSec: ytDur||null, matchedDurationSec: (best.duration_ms||0)/1000, score: bestScore });
+        mappings.push({ videoId: item.videoId, spotifyTrackId: best.id, title: item.title, channel: item.channel, type: item.type, durationSec: ytDur||null, matchedDurationSec: (best.duration_ms||0)/1000, score: bestScore });
       }
     } catch {}
   }
   if (mappings.length) {
     await db.collection('track_mappings').updateOne(
       { email, provider:'youtube' },
-      { $set: { email, provider:'youtube', items: mappings, updatedAt: new Date() } },
+      { $set: { email, provider:'youtube', items: mappings, updatedAt: new Date(), stats: { likes: mappings.filter(m=> m.type==='like').length, playlist: mappings.filter(m=> m.type==='playlistTrack').length, total: mappings.length } } },
       { upsert: true }
     );
   }
-  return mappings.length;
+  return { total: mappings.length, likes: mappings.filter(m=> m.type==='like').length, playlist: mappings.filter(m=> m.type==='playlistTrack').length };
 }
 
 async function processYouTube(db, email, req){
@@ -396,20 +401,20 @@ async function processYouTube(db, email, req){
     console.log('[worker] youtube: saved library', { email, items: lib.length });
     if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'persistLibrary', info:`itemsSaved=${lib.length}` } } });
   }
-  // Attempt Spotify mapping for liked videos
-  let mappedCount = 0;
-  try { const m = await mapYouTubeToSpotify(db, email, lib); mappedCount = m||0; if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'mapToSpotify', info:`mapped=${mappedCount}` } } }); } catch (e) { if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'mapToSpotify', error:e.message } } }); }
+  // Attempt Spotify mapping for YouTube items (likes + selected playlist tracks)
+  let mapped = { total: 0, likes: 0, playlist: 0 };
+  try { const m = await mapYouTubeToSpotify(db, email, lib); mapped = m||mapped; if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'mapToSpotify', info:`mappedTotal=${mapped.total} mappedLikes=${mapped.likes} mappedPlaylist=${mapped.playlist}` } } }); } catch (e) { if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'mapToSpotify', error:e.message } } }); }
   // Update derived taste_profile metrics
   try {
     const likesCount = lib.filter(x=> x.type==='like').length;
     const playlistsCount = lib.filter(x=> x.type==='playlistTrack').length;
     await db.collection('user_taste_profiles').updateOne(
       { $or:[ { userEmail: email }, { email } ] },
-      { $set: { 'derived.youtube': { likesCount, playlistsCount, mappedCount, updatedAt: new Date() } } },
+      { $set: { 'derived.youtube': { likesCount, playlistsCount, mappedCount: mapped.total, mappedLikes: mapped.likes, mappedPlaylist: mapped.playlist, updatedAt: new Date() } } },
       { upsert: true }
     );
-    console.log('[worker] youtube: updated derived counts', { email, likesCount, playlistsCount, mappedCount });
-    if (req?._id) await logUpdate(db, req._id, { $set: { status:'ok', finishedAt: new Date(), summary: { likedPlaylistId, likesFromPlaylist: (Array.isArray(likedItems)? likedItems.length: 0), likesFromMyRating: Math.max(0, (likes?.length||0) - (Array.isArray(likedItems)? likedItems.length: 0)), playlistsCount, itemsSaved: lib.length, mappedCount } } });
+    console.log('[worker] youtube: updated derived counts', { email, likesCount, playlistsCount, mappedTotal: mapped.total, mappedLikes: mapped.likes, mappedPlaylist: mapped.playlist });
+    if (req?._id) await logUpdate(db, req._id, { $set: { status:'ok', finishedAt: new Date(), summary: { likedPlaylistId, likesFromPlaylist: (Array.isArray(likedItems)? likedItems.length: 0), likesFromMyRating: Math.max(0, (likes?.length||0) - (Array.isArray(likedItems)? likedItems.length: 0)), playlistsCount, itemsSaved: lib.length, mappedTotal: mapped.total, mappedLikes: mapped.likes, mappedPlaylist: mapped.playlist } } });
   } catch {}
 }
 
