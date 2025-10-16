@@ -125,7 +125,12 @@ export default async function handler(req, res) {
       // Optional YouTube source (feature-flagged)
       let youtubeSource = null;
       try {
-        const YT_ENABLED = (process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' || process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true' || process.env.ENABLE_YOUTUBE === '1');
+        const YT_ENABLED = (
+          process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' ||
+          process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === 'true' ||
+          process.env.ENABLE_YOUTUBE === '1' ||
+          process.env.ENABLE_YOUTUBE === 'true'
+        );
         if (YT_ENABLED) {
           const ytDoc = await db.collection('user_provider_library').findOne({ $or:[ { email: normalizedEmail }, { userId } ], provider:'youtube' });
           const ytCount = Array.isArray(ytDoc?.items) ? ytDoc.items.length : 0;

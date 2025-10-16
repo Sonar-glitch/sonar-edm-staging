@@ -143,6 +143,53 @@ export default async function handler(req, res) {
       }
     }
 
+    // If probe indicates API is enabled and library is empty, auto-queue a refresh (cooldown guarded)
+    let autoKick = null;
+    try {
+      const wantProbe = (req.query.probe === '1' || req.query.probe === 'true');
+      const inlineRefreshEnabled = (process.env.ENABLE_INLINE_PROVIDER_REFRESH === '1' || process.env.ENABLE_INLINE_PROVIDER_REFRESH === 'true') || false;
+      const youtubeEnabledWorker = (process.env.ENABLE_YOUTUBE === '1' || process.env.ENABLE_YOUTUBE === 'true') || false;
+      if (wantProbe && youtubeEnabledWorker) {
+        // reuse computed profile/yt if available; ensure basic booleans exist
+        const hasYTToken = !!profile?.googleAuth?.refreshToken;
+        const libraryEmpty = !yt?.items;
+        const apiLooksGood = !!(probe && probe.googleToken?.ok && probe.channels?.ok && probe.playlistItems?.ok && probe.myRating?.ok && probe.playlists?.ok);
+        if (hasYTToken && libraryEmpty && apiLooksGood) {
+          const cutoff = new Date(Date.now() - 2 * 60 * 1000); // 2 minutes cooldown
+          const [recentReq, recentLog] = await Promise.all([
+            db.collection('provider_refresh_requests').findOne({ userEmail: target, provider: 'youtube', requestedAt: { $gt: cutoff } }),
+            db.collection('provider_refresh_logs').findOne({ email: target, provider: 'youtube', startedAt: { $gt: cutoff } })
+          ]);
+          if (!recentReq && !recentLog) {
+            const ins = await db.collection('provider_refresh_requests').insertOne({
+              provider: 'youtube', userEmail: target, requestedAt: new Date(), requestedBy: target, source: 'auto_probe'
+            });
+            autoKick = { queued: true, requestId: ins.insertedId };
+            // Best-effort inline drain for staging/dev
+            if (inlineRefreshEnabled) {
+              try {
+                const mod = require('../../../workers/provider-refresh-worker.js');
+                if (typeof mod.runOnce === 'function') {
+                  for (let i = 0; i < 5; i++) {
+                    const had = await mod.runOnce();
+                    if (!had) break;
+                  }
+                  autoKick.drained = true;
+                }
+              } catch (e) {
+                autoKick.inlineError = e.message;
+              }
+            }
+          } else {
+            autoKick = { queued: false, reason: 'cooldown' };
+          }
+        }
+      }
+    } catch (e) {
+      // diagnostics should never hard-fail; surface in response only
+      autoKick = { error: e.message };
+    }
+
     // recent logs for visibility into worker steps
     const logs = await db.collection('provider_refresh_logs')
       .find({ email: target })
@@ -174,6 +221,7 @@ export default async function handler(req, res) {
       queueRecent: queueRecent.map(q => ({ provider: q.provider, requestedAt: q.requestedAt, source: q.source })),
       recentLogs: logs,
       probe,
+      autoKick,
     });
   } catch (e) {
     console.error('[admin] refresh-diagnostics failed:', e);
