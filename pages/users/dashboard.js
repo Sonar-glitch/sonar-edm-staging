@@ -1004,7 +1004,7 @@ function TasteSummaryCard(){
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Music Taste Summary</h3>
     <div className="text-[11px] opacity-80">
-      Blend: {included.spotify? `Spotify ${share('spotify')}%`: 'Spotify off'} {included.youtube? `• YouTube ${share('youtube')}%`: ''}
+      Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})`: 'Spotify off'}{included.youtube? ` • YouTube ${share('youtube')}% (${counts.youtube})`: ''}
       <span className="ml-2 opacity-60" title={`Included: Spotify ${included.spotify? counts.spotify:0} • YouTube ${included.youtube? counts.youtube:0} — Available: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
