@@ -1461,14 +1461,15 @@ function ManualAdjustmentsPanel({ onSaved }){
 
 // ---------- Taste Combined Panel (new) ----------
 function TasteCombinedPanel(){
-  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false);
+  const [data,setData]=useState(null); const [tp,setTp]=useState(null); const [audioStatus,setAudioStatus]=useState(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(null); const [rebuilding,setRebuilding]=useState(false); const [ts,setTs]=useState(null);
   const [build,setBuild]=useState({ state:'idle', progress:0, sections:{} });
   const loadAll= async()=>{
-    const [c,p,a]=await Promise.all([
+    const [c,p,a,t]=await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
-      fetch('/api/user/audio-status').then(r=> r.ok?r.json():null)
-    ]); setData(c); setTp(p); setAudioStatus(a);
+      fetch('/api/user/audio-status').then(r=> r.ok?r.json():null),
+      fetch('/api/user/taste-summary').then(r=> r.ok?r.json():null)
+    ]); setData(c); setTp(p); setAudioStatus(a); setTs(t);
   };
   useEffect(()=>{ let dead=false; (async()=>{ try{ setLoading(true); await loadAll(); } catch(e){ if(!dead) setError(e.message);} finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   // Poll build status if running; do not auto-start
@@ -1530,14 +1531,14 @@ function TasteCombinedPanel(){
             <span className="px-2 py-1 bg-black/30 rounded" title={`Audio profile ${freshness||'unknown'}`}>Tracks {tracksAnalyzed} • {sourceLabel}</span>
             {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data">demo</span>}
           </div>
-          <div className="text-[10px] opacity-70" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Spotify ${tracks('spotify')} tracks • YouTube ${tracks('youtube')} tracks`}>
+          <div className="text-[10px] opacity-70" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Spotify ${ts?.tracksBySource?.spotify||0} tracks • YouTube ${((ts?.tracksBySource?.youtubeLikes||0)+(ts?.tracksBySource?.youtubePlaylists||0))} tracks`}>
             Formula & Sources
           </div>
         </div>
         {/* Dimension contributions and ranges (compact chips) */}
-        {Array.isArray(tp?.dimensionEstimates) && tp.dimensionEstimates.length>0 && (
+        {Array.isArray(ts?.dimensionEstimates) && ts.dimensionEstimates.length>0 && (
           <div className="grid grid-cols-3 gap-2">
-            {tp.dimensionEstimates.map(d=> (
+            {ts.dimensionEstimates.map(d=> (
               <div key={d.name} className="bg-white/5 border border-white/10 rounded px-2 py-1 flex items-center justify-between">
                 <span className="capitalize">{d.name}</span>
                 <span className="opacity-80">{d.budget}%</span>
@@ -1547,12 +1548,12 @@ function TasteCombinedPanel(){
           </div>
         )}
         {/* Diversity/obscurity + sound insight (compact) */}
-        {(tp?.diversity || tp?.obscurity || (tp?.soundInsights||[]).length>0) && (
+        {(ts?.diversity || ts?.obscurity || (ts?.soundInsights||[]).length>0) && (
           <div className="text-[10px] opacity-70 flex flex-wrap gap-3">
-            {tp?.diversity?.index!=null && <span>Diversity {Math.round(tp.diversity.index)}%</span>}
-            {tp?.diversity?.std!=null && <span>Std {tp.diversity.std.toFixed(2)}</span>}
-            {tp?.obscurity?.index!=null && <span>Obscurity {Math.round(tp.obscurity.index)}%</span>}
-            {Array.isArray(tp?.soundInsights) && tp.soundInsights.slice(0,2).map((s,i)=> <span key={i}>{s}</span>)}
+            {ts?.diversity?.index!=null && <span>Diversity {Math.round(ts.diversity.index)}%</span>}
+            {ts?.diversity?.std!=null && <span>Std {ts.diversity.std.toFixed(2)}</span>}
+            {ts?.obscurity?.index!=null && <span>Obscurity {Math.round(ts.obscurity.index)}%</span>}
+            {Array.isArray(ts?.soundInsights) && ts.soundInsights.slice(0,2).map((s,i)=> <span key={i}>{s}</span>)}
           </div>
         )}
       </CardContent></Card>
