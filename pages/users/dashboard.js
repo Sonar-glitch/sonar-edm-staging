@@ -855,7 +855,8 @@ function ConnectedServicesCard(){
       try{
         const include = !!e.target.checked;
         await fetch('/api/user/provider-preferences',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:k, include }) });
-        setPrefs(p=> ({ ...(p||{}), [k]: { ...(p?.[k]||{}), include } }));
+        // Store normalized boolean locally so UI stays consistent regardless of server shape
+        setPrefs(p=> ({ ...(p||{}), [k]: include }));
       } catch {}
     };
     const doDisconnect = async()=>{
@@ -866,7 +867,7 @@ function ConnectedServicesCard(){
           // Locally mark as disconnected
           setServices(s=> ({ ...(s||{}), [k]: { ...(s?.[k]||{}), connected:false } }));
           // Update preferences to exclude from blend after unlink
-          setPrefs(p=> ({ ...(p||{}), [k]: { ...(p?.[k]||{}), include:false } }));
+          setPrefs(p=> ({ ...(p||{}), [k]: false }));
           await loadAll();
         }
       } finally { setBusy(null); }
@@ -883,7 +884,9 @@ function ConnectedServicesCard(){
                     <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
                   </>)
                 : (<>
-                    <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={!!prefs?.[k]?.include} onChange={toggleInclude} /> Include in blend</label>
+                    {(()=>{ const includedEffective = (k==='spotify') ? (prefs?.spotify !== false) : (k==='youtube') ? (prefs?.youtube === true) : (!!prefs?.[k]); return (
+                      <label className="text-[11px] flex items-center gap-1 opacity-80"><input type="checkbox" checked={includedEffective} onChange={toggleInclude} /> Include in blend</label>
+                    ); })()}
                     {k==='youtube' && <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" onClick={openPlaylistSelector}>Select playlists</Button>}
                     <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Refresh'}</Button>
                     <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doDisconnect}>{busy===k? 'Unlink…':'Disconnect'}</Button>
@@ -1491,13 +1494,13 @@ function TasteCombinedPanel(){
     })();
     return ()=>{ cancel=true; if(timer) clearInterval(timer); };
   },[]);
-  const tracksAnalyzed = audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0;
+  const tracksAnalyzed = ts?.tracksTotal ?? (audioStatus?.tracksAnalyzed || tp?.soundCharacteristicsSummary?.tracksAnalyzed || tp?.soundCharacteristics?.trackCount || tp?.trackCount || tp?.tracksAnalyzed || data?.meta?.tracksAnalyzed || 0);
   const freshness = audioStatus?.freshness;
   const ds = tp?.dataSources || {};
   const anyReal = Object.values(ds).some(m=> m && m.isRealData);
   // Strict: only demo if ALL sources are non-real AND nothing analyzed
   const demoMode = (!anyReal && tracksAnalyzed===0);
-  const sourceLabel = demoMode? 'demo':'real';
+  const sourceLabel = ts? (ts.isReal? 'real':'demo') : (demoMode? 'demo':'real');
   const rebuild = async()=>{ try { setRebuilding(true); await fetch('/api/user/taste-profile?force=1'); await loadAll(); } finally { setRebuilding(false);} };
   const genreSource = tp?.dataSources?.genreProfile?.source || 'mixed';
   const topGenres = (data?.genres||[]).sort((a,b)=> b.final - a.final).slice(0,5);
@@ -1507,7 +1510,7 @@ function TasteCombinedPanel(){
   const pct = v=> Math.round((v||0)*100);
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
-  <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Summary (All Sources)</h2>
+  <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Summary</h2>
     {/* Build status banner */}
     {build?.state && build.state!=='complete' && (
       <Card><CardContent className="text-xs">
