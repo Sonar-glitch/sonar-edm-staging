@@ -153,6 +153,33 @@ if ($LASTEXITCODE -ne 0) { Write-Error 'Push failed. Run `heroku login` then ret
 
 Write-Host '🎉 Deploy step finished.'
 
+# Ensure required dynos are scaled (Heroku CLI must be installed and logged in)
+Write-Section 'Scale Dynos'
+try {
+  $herokuCli = Get-Command heroku -ErrorAction SilentlyContinue
+  if ($null -eq $herokuCli) {
+    Write-Host 'ℹ️  Heroku CLI not found; skipping dyno scale step.' -ForegroundColor Yellow
+  } else {
+    # Derive app name from remote URL (https://git.heroku.com/<app>.git)
+    $_remoteUrl = git -C $repo remote get-url $HerokuRemote 2>$null
+    if ($_remoteUrl) {
+      $appMatch = [regex]::Match($_remoteUrl, 'git\.heroku\.com/([^\.]+)\.git$')
+      if ($appMatch.Success) {
+        $appName = $appMatch.Groups[1].Value
+        Write-Host ("🔧 Scaling dynos for app {0}" -f $appName) -ForegroundColor Cyan
+        heroku ps:scale worker=1 -a $appName | Out-Null
+        Write-Host '✅ Worker dyno scaled to 1' -ForegroundColor Green
+      } else {
+        Write-Host ("⚠️  Could not parse app name from remote URL: {0}; skipping scale." -f $_remoteUrl) -ForegroundColor Yellow
+      }
+    } else {
+      Write-Host '⚠️  No Heroku remote URL found; skipping scale.' -ForegroundColor Yellow
+    }
+  }
+} catch {
+  Write-Host "⚠️  Dyno scale step encountered an error: $_" -ForegroundColor Yellow
+}
+
 if (-not $SkipSmoke -and -not $DryRun) {
   Write-Section 'Smoke Test'
   # Adjusted path: scripts now referenced directly under repo root
@@ -173,6 +200,23 @@ if (-not $SkipSmoke -and -not $DryRun) {
 }
 
 Write-Host 'ℹ️ Core deploy steps finished; proceeding to gates.'
+
+# Optional: Kick a Spotify refresh for the authenticated user (requires a valid session cookie)
+try {
+  if ($SessionCookie -and -not $DryRun) {
+    Write-Section 'Post-deploy Refresh (Spotify)'
+    $refreshUrl = "$SmokeUrl/api/user/refresh-provider"
+    $body = '{"provider":"spotify"}'
+    $headers = @{ 'Content-Type' = 'application/json'; 'Cookie' = $SessionCookie }
+    Write-Host ("▶️  POST {0}" -f $refreshUrl) -ForegroundColor Cyan
+    $resp = Invoke-WebRequest -Uri $refreshUrl -Method Post -Headers $headers -Body $body -UseBasicParsing -ErrorAction Stop
+    Write-Host ("✅ Refresh queued: HTTP {0}" -f $resp.StatusCode) -ForegroundColor Green
+  } else {
+    Write-Host 'ℹ️  No session cookie provided; skipping post-deploy refresh trigger.' -ForegroundColor Yellow
+  }
+} catch {
+  Write-Host "⚠️  Post-deploy refresh failed (non-fatal): $_" -ForegroundColor Yellow
+}
 
 # Authenticated Quality Gate (if cookie provided)
 $ranAuthGate = $false
