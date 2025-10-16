@@ -1008,6 +1008,13 @@ function TasteSummaryCard(){
   const dimGenres = dims.find(d=> (d.name||'').toLowerCase()==='genres' || (d.label||'').toLowerCase()==='genres');
   const dimSound  = dims.find(d=> (d.name||'').toLowerCase()==='sound'  || (d.label||'').toLowerCase()==='sound');
   const includedCounts = { spotify: included.spotify? counts.spotify: 0, youtube: included.youtube? counts.youtube: 0 };
+  // Compute last-updated age based on included sources (prefer most recent)
+  const parseDt = (x)=>{ try { return x? new Date(x).getTime(): null; } catch { return null; } };
+  const includedDates = [];
+  if (included.spotify && ds.spotify?.lastFetch) includedDates.push(parseDt(ds.spotify.lastFetch));
+  if (included.youtube && ds.youtube?.lastFetch) includedDates.push(parseDt(ds.youtube.lastFetch));
+  const latestMs = includedDates.filter(Boolean).sort((a,b)=> b-a)[0] || null;
+  const updatedAgo = latestMs? (()=>{ const mins=Math.max(0, Math.round((Date.now()-latestMs)/60000)); if(mins<60) return `${mins}m`; const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h`; const days=Math.round(hrs/24); return `${days}d`; })(): null;
   return <Card><CardContent className="space-y-3">
     <h3 className="font-semibold">Music Taste</h3>
     {/* Insight + compact stats (group similar content) */}
@@ -1025,6 +1032,7 @@ function TasteSummaryCard(){
       {' '}
       {included.youtube? `• YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? '• YouTube off ('+counts.youtube+')':'• YouTube off')}
       <span className="ml-2 opacity-60" title={`Included (used in blend): Sp ${included.spotify? counts.spotify:0} • Yt ${included.youtube? counts.youtube:0} — Available (total fetched): Sp ${counts.spotify} • Yt ${counts.youtube}`}>ℹ︎</span>
+      {updatedAgo && <span className="ml-2 text-[10px] opacity-60">updated {updatedAgo} ago</span>}
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
@@ -1054,6 +1062,10 @@ function TasteSummaryCard(){
         })}</ul>
       </div>
     </div>
+    {/* Footnote when YouTube is off but data exists */}
+    {(!included.youtube && counts.youtube>0) && (
+      <div className="text-[10px] opacity-65">Turn on YouTube in Connected Services to include these tracks.</div>
+    )}
   </CardContent></Card>;
 }
 
