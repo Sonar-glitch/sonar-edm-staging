@@ -88,6 +88,10 @@ export default async function handler(req, res) {
     const entropy = probs.reduce((h, p) => p > 0 ? h - p * Math.log2(p) : h, 0);
     const maxEntropy = probs.length > 0 ? Math.log2(probs.length) : 1;
     const diversityIndex = Math.round(100 * (entropy / maxEntropy || 0));
+    // Standard deviation of normalized weights (as an alternate diversity/obscurity proxy)
+    const mean = probs.length ? probs.reduce((a,b)=> a+b, 0)/probs.length : 0;
+    const variance = probs.length ? probs.reduce((a,b)=> a + Math.pow(b-mean,2), 0)/probs.length : 0;
+    const std = Math.sqrt(variance);
 
     // Obscurity heuristic: share of non-mainstream genres in top 10
     const mainstream = new Set(['pop','hip hop','hip-hop','rock','r&b','country','latin','reggae','k-pop','jazz','classical','metal','indie pop','alternative rock']);
@@ -106,6 +110,29 @@ export default async function handler(req, res) {
       artists: { low: hasArtistSignals ? 40 : 0, high: hasArtistSignals ? 90 : 0 }
     };
 
+    // Heuristic dimension estimates (budget and current estimate)
+    const estimates = contributions.map(c => {
+      const r = ranges[c.dimension] || { low: 0, high: 0 };
+      const mid = (r.low + r.high) / 2;
+      const estimate = Math.round((mid * c.weight)); // contribution to overall, heuristic
+      return { name: c.dimension, budget: Math.round(c.weight * 100), range: r, estimate };
+    });
+
+    // Sound insights (max 2), similar to CompactMusicTaste
+    const sc = cached?.soundCharacteristics || {};
+    const toPct = (v)=> (v==null? 0 : (v<=1? Math.round(v*100): Math.round(v)));
+    const sVals = {
+      energy: toPct(sc.energy),
+      danceability: toPct(sc.danceability),
+      valence: toPct(sc.valence),
+      acousticness: toPct(sc.acousticness)
+    };
+    const soundInsights = [];
+    if (sVals.energy > 75) soundInsights.push(`High energy listener (${sVals.energy}%)`);
+    if (sVals.danceability > 80) soundInsights.push(`Dance-floor ready (${sVals.danceability}% danceability)`);
+    if (sVals.valence && sVals.valence < 40) soundInsights.push(`Moody/atmospheric (${sVals.valence}% positivity)`);
+    if (sVals.acousticness && sVals.acousticness < 20) soundInsights.push(`Pure electronic (${100 - sVals.acousticness}% synthetic)`);
+
     const summary = {
       tracksTotal: (derivedTracks || 0) + (ytLikes || 0) + (ytPlaylistTracks || 0),
       tracksBySource: {
@@ -116,8 +143,10 @@ export default async function handler(req, res) {
       isReal: hasRealSpotify || (ytLikes > 0) || (ytPlaylistTracks > 0),
       contributions,
       ranges,
-      diversity: { entropy, index: diversityIndex, uniqueGenres: tgArr.length },
+      diversity: { entropy, index: diversityIndex, std, uniqueGenres: tgArr.length },
       obscurity: { index: obscurityIndex },
+      dimensionEstimates: estimates,
+      soundInsights,
       sources: {
         spotify: { isReal: hasRealSpotify, lastFetch: cached?.createdAt || null },
         youtube: { isReal: (ytLikes || 0) > 0 }

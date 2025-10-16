@@ -1506,7 +1506,7 @@ function TasteCombinedPanel(){
   const pct = v=> Math.round((v||0)*100);
   const approxCount = (percent)=> percent? Math.max(1, Math.round((percent/100)*tracksAnalyzed)): 0;
   return <div className="space-y-4">
-    <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Summary (All Sources)</h2>
+  <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Taste Summary (All Sources)</h2>
     {/* Build status banner */}
     {build?.state && build.state!=='complete' && (
       <Card><CardContent className="text-xs">
@@ -1523,16 +1523,38 @@ function TasteCombinedPanel(){
     {loading && <Card><CardContent className="text-xs opacity-60">Loading taste summary…</CardContent></Card>}
     {error && <Card><CardContent className="text-xs text-red-400">Failed: {error}</CardContent></Card>}
     {!loading && !error && data && <>
+      {/* Compact header per spec */}
       <Card><CardContent className="space-y-2 text-[11px]">
-        <div className="font-mono flex flex-wrap gap-3 items-center">
-          <span className="px-2 py-1 bg-black/30 rounded" title={`Audio profile ${freshness||'unknown'}`}>Tracks {tracksAnalyzed}{freshness? ` • ${freshness}`:''}</span>
-          {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data (no real Spotify + Essentia analysis yet)">demo</span>}
-          <span className="px-2 py-1 bg-black/30 rounded">Genres {data.meta.totalGenres}</span>
-          <span className="px-2 py-1 bg-black/30 rounded">Artists {data.meta.totalArtists}</span>
-          <span className="px-2 py-1 bg-black/30 rounded" title="Aggregate genre source composition">Source {sourceLabel}</span>
-          <button onClick={rebuild} disabled={rebuilding} className="px-2 py-1 rounded bg-[#123] disabled:opacity-40 text-[10px] font-semibold border border-cyan-600/40">{rebuilding? 'Rebuilding…':'Rebuild Audio'}</button>
+        <div className="flex items-center justify-between">
+          <div className="font-mono flex flex-wrap gap-3 items-center">
+            <span className="px-2 py-1 bg-black/30 rounded" title={`Audio profile ${freshness||'unknown'}`}>Tracks {tracksAnalyzed} • {sourceLabel}</span>
+            {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data">demo</span>}
+          </div>
+          <div className="text-[10px] opacity-70" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Spotify ${tracks('spotify')} tracks • YouTube ${tracks('youtube')} tracks`}>
+            Formula & Sources
+          </div>
         </div>
-        <div className="opacity-60">Formula: Final = Base + Weekly + Manual ± Interest (override replaces) → clamp → normalize.</div>
+        {/* Dimension contributions and ranges (compact chips) */}
+        {Array.isArray(tp?.dimensionEstimates) && tp.dimensionEstimates.length>0 && (
+          <div className="grid grid-cols-3 gap-2">
+            {tp.dimensionEstimates.map(d=> (
+              <div key={d.name} className="bg-white/5 border border-white/10 rounded px-2 py-1 flex items-center justify-between">
+                <span className="capitalize">{d.name}</span>
+                <span className="opacity-80">{d.budget}%</span>
+                <span className="opacity-60" title={`Allowed ${d.range.low}-${d.range.high}%`}>est {d.estimate}%</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {/* Diversity/obscurity + sound insight (compact) */}
+        {(tp?.diversity || tp?.obscurity || (tp?.soundInsights||[]).length>0) && (
+          <div className="text-[10px] opacity-70 flex flex-wrap gap-3">
+            {tp?.diversity?.index!=null && <span>Diversity {Math.round(tp.diversity.index)}%</span>}
+            {tp?.diversity?.std!=null && <span>Std {tp.diversity.std.toFixed(2)}</span>}
+            {tp?.obscurity?.index!=null && <span>Obscurity {Math.round(tp.obscurity.index)}%</span>}
+            {Array.isArray(tp?.soundInsights) && tp.soundInsights.slice(0,2).map((s,i)=> <span key={i}>{s}</span>)}
+          </div>
+        )}
       </CardContent></Card>
       <Card><CardContent className="space-y-3 text-[11px]">
         <h3 className="font-semibold text-sm">Top 5 Genres</h3>
