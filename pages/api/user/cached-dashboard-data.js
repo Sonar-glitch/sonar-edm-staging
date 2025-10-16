@@ -59,6 +59,9 @@ export default async function handler(req, res) {
         // If we recently ran a refresh for this provider+email, skip
         const recent = await db.collection('provider_refresh_logs').findOne({ email: normalizedEmail, provider }, { sort:{ createdAt:-1 } });
         if(recent && recent.createdAt && recent.createdAt > since) return;
+        // Also dedupe if a pending request exists recently
+        const recentReq = await db.collection('provider_refresh_requests').findOne({ userEmail: normalizedEmail, provider, requestedAt: { $gte: since } });
+        if (recentReq) return;
         await db.collection('provider_refresh_requests').insertOne({ provider, userEmail: normalizedEmail, requestedAt: new Date(), source:'auto_heal', reason });
         console.info('[auto-heal]', { email: normalizedEmail, provider, reason });
         // Optional inline drain
@@ -146,13 +149,15 @@ export default async function handler(req, res) {
 
       // 🔍 SCHEMA NORMALIZATION + DATA QUALITY INFERENCE
   const topGenresArray = tgArr;
-  // Relaxed gating: count presence of signals even if derivedTracks is low
+  // Relaxed gating: mark real if we have sufficient tracks or any topTracks/topArtists, even if genres are not yet computed
+  const topArtistsLen = Array.isArray(cached.topArtists) ? cached.topArtists.length : 0;
+  const topTracksLen = Array.isArray(cached.topTracks) ? cached.topTracks.length : 0;
   const hasGenreSignals = topGenresArray.length >= 3 || (topGenresArray.length > 0 && derivedTracks > 0);
   const soundNumericKeys = !!cached.soundCharacteristics ? Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number') : [];
   const hasSoundSignals = soundNumericKeys.length >= 3;
   const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && (hasRealData || hasGenreSignals));
   const soundReal = hasSoundSignals; // do not require hasRealData strictly
-  const spotifyReal = hasGenreSignals; // presence of genres indicates real signals
+  const spotifyReal = hasGenreSignals || (derivedTracks >= MIN_REAL_TRACKS) || (topArtistsLen > 0) || (topTracksLen > 0);
 
       const weeklyDeltasSource = cached.weeklyDeltas ? {
         weeklyDeltas: {
@@ -373,10 +378,13 @@ export default async function handler(req, res) {
             derivedTracks = Math.max(2, withAltSignals || stTG.length);
           }
         }
-        const hasRealData = derivedTracks > 0;
+    const hasRealData = derivedTracks > 0;
         const effectiveConfidence = hasRealData ? (staleProfile.confidence != null ? staleProfile.confidence : 0.6) : 0.0;
   const topGenresArray = stTG;
-  const spotifyReal = hasRealData && topGenresArray.length > 0;
+  // Consider real if genres exist OR we have tracks/artists in cache
+  const stTopArtistsLen = Array.isArray(staleProfile.topArtists) ? staleProfile.topArtists.length : 0;
+  const stTopTracksLen = Array.isArray(staleProfile.topTracks) ? staleProfile.topTracks.length : 0;
+  const spotifyReal = hasRealData && (topGenresArray.length > 0 || stTopArtistsLen > 0 || stTopTracksLen > 0);
         const soundReal = hasRealData && !!staleProfile.soundCharacteristics && Object.keys(staleProfile.soundCharacteristics).filter(k => typeof staleProfile.soundCharacteristics[k] === 'number').length >= 3;
         const seasonalReal = !!(staleProfile.seasonalProfile && staleProfile.seasonalProfile.profile && Object.keys(staleProfile.seasonalProfile.profile).length >= 2 && hasRealData);
         const weeklyDeltasSource = staleProfile.weeklyDeltas ? {
