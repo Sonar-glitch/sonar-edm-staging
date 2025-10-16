@@ -1002,7 +1002,7 @@ function TasteSummaryCard(){
     <h3 className="font-semibold">Music Taste Summary</h3>
     <div className="text-[11px] opacity-80">
       Blend: {included.spotify? `Spotify ${share('spotify')}%`: 'Spotify off'} {included.youtube? `• YouTube ${share('youtube')}%`: ''}
-      <span className="ml-2 opacity-60" title={`Sources: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
+      <span className="ml-2 opacity-60" title={`Included: Spotify ${included.spotify? counts.spotify:0} • YouTube ${included.youtube? counts.youtube:0} — Available: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
@@ -1531,18 +1531,18 @@ function TasteCombinedPanel(){
             <span className="px-2 py-1 bg-black/30 rounded" title={`Audio profile ${freshness||'unknown'}`}>Tracks {tracksAnalyzed} • {sourceLabel}</span>
             {demoMode && <span className="px-2 py-1 bg-yellow-600/30 rounded text-yellow-200" title="Demo / fallback data">demo</span>}
           </div>
-          <div className="text-[10px] opacity-70" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Spotify ${ts?.tracksBySource?.spotify||0} tracks • YouTube ${((ts?.tracksBySource?.youtubeLikes||0)+(ts?.tracksBySource?.youtubePlaylists||0))} tracks`}>
+          <div className="text-[10px] opacity-70" title={`Formula & Sources: Final = Base + Weekly + Manual ± Interest → clamp → normalize; Included Spotify ${ts?.tracksBySource?.spotify||0} • Included YouTube ${(ts?.tracksBySource?.youtubeLikes||0)+(ts?.tracksBySource?.youtubePlaylists||0)} — Available Spotify ${ts?.rawCounts?.spotify||0} • Available YouTube ${(ts?.rawCounts?.youtubeLikes||0)+(ts?.rawCounts?.youtubePlaylists||0)}`}>
             Formula & Sources
           </div>
         </div>
         {/* Dimension contributions and ranges (compact chips) */}
         {Array.isArray(ts?.dimensionEstimates) && ts.dimensionEstimates.length>0 && (
           <div className="grid grid-cols-3 gap-2">
-            {ts.dimensionEstimates.map(d=> (
-              <div key={d.name} className="bg-white/5 border border-white/10 rounded px-2 py-1 flex items-center justify-between">
-                <span className="capitalize">{d.name}</span>
-                <span className="opacity-80">{d.budget}%</span>
-                <span className="opacity-60" title={`Allowed ${d.range.low}-${d.range.high}%`}>est {d.estimate}%</span>
+            {ts.dimensionEstimates.filter(d=> (d.range?.low||0) + (d.range?.high||0) > 0).map(d=> (
+              <div key={d.name} className="bg-white/5 border border-white/10 rounded px-2 py-1 flex items-center justify-between" title={`Max contribution ${d.budget}% • Range ${d.rangeLabel || (d.range? (d.range.low+'–'+d.range.high+'%') : '—')}`}>
+                <span className="capitalize">{d.label || d.name}</span>
+                <span className="opacity-80">max {d.budget}%</span>
+                <span className="opacity-60">est {d.estimate}%</span>
               </div>
             ))}
           </div>

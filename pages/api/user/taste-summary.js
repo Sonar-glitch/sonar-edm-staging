@@ -64,7 +64,12 @@ export default async function handler(req, res) {
       }
     } catch {}
 
-    // Signals presence for contributions
+  // Provider inclusion preferences (included sources only)
+  const pref = await db.collection('user_taste_profiles').findOne({ $or:[ { userEmail: normalizedEmail }, { email: normalizedEmail }, { userId } ] }, { projection: { providerInclusion:1 } });
+  const includeSpotify = pref?.providerInclusion?.spotify !== false; // default true
+  const includeYouTube = pref?.providerInclusion?.youtube === true; // default false
+
+  // Signals presence for contributions
     const soundNumericKeys = !!cached?.soundCharacteristics ? Object.keys(cached.soundCharacteristics).filter(k => typeof cached.soundCharacteristics[k] === 'number') : [];
     const hasSoundSignals = soundNumericKeys.length >= 3;
     const hasGenreSignals = tgArr.length >= 3 || (tgArr.length > 0 && derivedTracks > 0);
@@ -115,7 +120,9 @@ export default async function handler(req, res) {
       const r = ranges[c.dimension] || { low: 0, high: 0 };
       const mid = (r.low + r.high) / 2;
       const estimate = Math.round((mid * c.weight)); // contribution to overall, heuristic
-      return { name: c.dimension, budget: Math.round(c.weight * 100), range: r, estimate };
+      const label = `${c.dimension}`;
+      const rangeLabel = r.low || r.high ? `${r.low}–${r.high}%` : '—';
+      return { name: c.dimension, budget: Math.round(c.weight * 100), range: r, estimate, label, rangeLabel };
     });
 
     // Sound insights (max 2), similar to CompactMusicTaste
@@ -133,25 +140,51 @@ export default async function handler(req, res) {
     if (sVals.valence && sVals.valence < 40) soundInsights.push(`Moody/atmospheric (${sVals.valence}% positivity)`);
     if (sVals.acousticness && sVals.acousticness < 20) soundInsights.push(`Pure electronic (${100 - sVals.acousticness}% synthetic)`);
 
+    // Included counts and raw counts for tooltip clarity
+    const includedSpotify = includeSpotify ? (derivedTracks || 0) : 0;
+    const includedYouTube = includeYouTube ? ((ytLikes || 0) + (ytPlaylistTracks || 0)) : 0;
     const summary = {
-      tracksTotal: (derivedTracks || 0) + (ytLikes || 0) + (ytPlaylistTracks || 0),
+      tracksTotal: includedSpotify + includedYouTube,
       tracksBySource: {
+        spotify: includedSpotify,
+        youtubeLikes: includeYouTube ? (ytLikes || 0) : 0,
+        youtubePlaylists: includeYouTube ? (ytPlaylistTracks || 0) : 0
+      },
+      rawCounts: {
         spotify: derivedTracks || 0,
         youtubeLikes: ytLikes || 0,
         youtubePlaylists: ytPlaylistTracks || 0
       },
-      isReal: hasRealSpotify || (ytLikes > 0) || (ytPlaylistTracks > 0),
+      isReal: (includedSpotify + includedYouTube) > 0,
       contributions,
       ranges,
       diversity: { entropy, index: diversityIndex, std, uniqueGenres: tgArr.length },
       obscurity: { index: obscurityIndex },
       dimensionEstimates: estimates,
       soundInsights,
+      // Concise, actionable summary
+      summary: (()=>{
+        const diversityLabel = diversityIndex >= 75 ? 'diverse' : (diversityIndex >= 40 ? 'mixed' : 'focused');
+        const obscurityLabel = obscurityIndex > 60 ? 'niche-leaning' : (obscurityIndex < 30 ? 'mainstream-leaning' : 'balanced');
+        const topDim = [...contributions].sort((a,b)=> b.weight - a.weight)[0]?.dimension || 'genres';
+        const soundLine = soundInsights?.[0] ? ` ${soundInsights[0]}.` : '';
+        return `${diversityLabel}, ${obscurityLabel} taste — strongest on ${topDim}.${soundLine}`;
+      })(),
       sources: {
         spotify: { isReal: hasRealSpotify, lastFetch: cached?.createdAt || null },
         youtube: { isReal: (ytLikes || 0) > 0 }
       }
     };
+    try {
+      console.info('[taste-summary:get]', {
+        email: normalizedEmail,
+        includeSpotify,
+        includeYouTube,
+        raw: { spotify: derivedTracks||0, ytLikes, ytPlaylistTracks },
+        included: summary.tracksBySource,
+        total: summary.tracksTotal
+      });
+    } catch {}
 
     return res.status(200).json(summary);
   } catch (error) {

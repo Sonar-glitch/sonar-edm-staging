@@ -258,7 +258,7 @@ export default function MusicTastePage() {
             {/* Compact Taste Summary header */}
             {tasteSummary && (
               <section className="mb-4">
-                <div className="flex items-center justify-between text-sm bg-white/5 border border-white/10 rounded-md p-3">
+                <div className="flex items-center justify-between text-sm bg-white/5 border border-white/10 rounded-md p-3" title={`Included: Spotify ${tasteSummary.tracksBySource?.spotify||0} • YouTube ${(tasteSummary.tracksBySource?.youtubeLikes||0)+(tasteSummary.tracksBySource?.youtubePlaylists||0)} — Available: Spotify ${tasteSummary.rawCounts?.spotify||0} • YouTube ${(tasteSummary.rawCounts?.youtubeLikes||0)+(tasteSummary.rawCounts?.youtubePlaylists||0)}`}>
                   <div className="flex items-center gap-3">
                     <span className="text-white/80 font-medium">Tracks</span>
                     <span className="text-white/90">{tasteSummary.tracksTotal}</span>
@@ -273,7 +273,7 @@ export default function MusicTastePage() {
                     )}
                   </div>
                 </div>
-                <div className="text-[11px] text-white/50 mt-1">YouTube: counting Likes; playlists are included after you Save & Refresh.</div>
+                <div className="text-[11px] text-white/50 mt-1">Counts reflect sources included in your blend. Tooltip shows available vs included. YouTube Likes are always counted when YouTube is included; selected playlists add more after Save & Refresh.</div>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-white/70">
                   {(tasteSummary.contributions||[]).map((c)=> (
                     <div key={c.dimension} className="bg-white/5 border border-white/10 rounded p-2 flex items-center justify-between">
