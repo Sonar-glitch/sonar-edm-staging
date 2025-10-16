@@ -565,7 +565,8 @@ function ConnectedServicesCard(){
   const [toasts,setToasts]=useState([]);
   const [ytNeedsChannel,setYtNeedsChannel]=useState(false);
   const [ytApiDisabled,setYtApiDisabled]=useState(null); // {consoleUrl, projectId}
-  const youtubeHasToken = !!services?.youtube?.hasToken;
+  const [ytHasTokenLocal,setYtHasTokenLocal]=useState(false);
+  const youtubeHasToken = !!services?.youtube?.hasToken || ytHasTokenLocal;
   const pushToast = (text, type='info', ttl=4500)=>{
     const id = Math.random().toString(36).slice(2);
     setToasts(prev=> [...prev, { id, text, type }]);
@@ -617,7 +618,8 @@ function ConnectedServicesCard(){
       if(!hasToken || ytItems>0) return;
       const r = await fetch('/api/qa/refresh-diagnostics?probe=1');
       if(!r.ok) return;
-      const j = await r.json();
+  const j = await r.json();
+  if (j?.tokens?.google?.hasRefresh) setYtHasTokenLocal(true);
       if (j?.probe?.apiDisabled) {
         setYtApiDisabled({ consoleUrl: j.probe.consoleUrl, projectId: j.probe.projectId });
       } else { setYtApiDisabled(null); }
@@ -800,7 +802,7 @@ function ConnectedServicesCard(){
                   </>)
               }
             </div>
-          : (k==='youtube' && (services?.youtube?.hasToken))
+      : (k==='youtube' && (services?.youtube?.hasToken || ytHasTokenLocal))
               ? <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doRefresh}>{busy===k? 'Working…':'Finish setup'}</Button>
               : <Button className="rounded-full px-3 py-1 text-[11px]" disabled={busy===k} onClick={doConnect}>{busy===k? 'Connecting…':'Connect'}</Button>
         }
