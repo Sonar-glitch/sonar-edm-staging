@@ -1003,42 +1003,42 @@ function TasteSummaryCard(){
   };
   const total = Object.entries(counts).reduce((s,[k,v])=> s + (included[k]? v:0), 0) || 0;
   const share = (k)=> total? Math.round(((included[k]? counts[k]:0)/total)*100): 0;
+  // Pull per-dimension estimates for targeted placement
+  const dims = Array.isArray(ts?.dimensionEstimates)? ts.dimensionEstimates: [];
+  const dimGenres = dims.find(d=> (d.name||'').toLowerCase()==='genres' || (d.label||'').toLowerCase()==='genres');
+  const dimSound  = dims.find(d=> (d.name||'').toLowerCase()==='sound'  || (d.label||'').toLowerCase()==='sound');
   return <Card><CardContent className="space-y-3">
-    <h3 className="font-semibold">Music Taste Summary</h3>
-    {/* Insightful one-liner derived from compact summary */}
-    {ts?.summary && <div className="text-[11px] opacity-85">{ts.summary}</div>}
+    <h3 className="font-semibold">Music Taste</h3>
+    {/* Insight + compact stats (group similar content) */}
+    <div className="text-[11px] opacity-90 flex flex-wrap items-center gap-2">
+      {ts?.summary && <span>{ts.summary}</span>}
+      {(ts?.diversity || ts?.obscurity) && <>
+        {ts?.diversity?.index!=null && <Badge className="bg-white/5 border-white/10">Diversity {Math.round(ts.diversity.index)}%</Badge>}
+        {ts?.diversity?.std!=null && <Badge className="bg-white/5 border-white/10">Std {ts.diversity.std.toFixed(2)}</Badge>}
+        {ts?.obscurity?.index!=null && <Badge className="bg-white/5 border-white/10">Obscurity {Math.round(ts.obscurity.index)}%{ts?.obscurity?.level? ` (${ts.obscurity.level})`:''}</Badge>}
+      </>}
+    </div>
+    {/* Blend with clear included/excluded status */}
     <div className="text-[11px] opacity-80">
-      Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})`: 'Spotify off'}{included.youtube? ` • YouTube ${share('youtube')}% (${counts.youtube})`: ''}
+      Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})` : (counts.spotify>0? 'Spotify off ('+counts.spotify+')':'Spotify off')}
+      {' '}
+      {included.youtube? `• YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? '• YouTube off ('+counts.youtube+')':'• YouTube off')}
       <span className="ml-2 opacity-60" title={`Included: Spotify ${included.spotify? counts.spotify:0} • YouTube ${included.youtube? counts.youtube:0} — Available: Spotify ${counts.spotify} • YouTube ${counts.youtube}`}>ℹ︎</span>
     </div>
-    {/* Dimension contributions with allowed range and current estimate */}
-    {Array.isArray(ts?.dimensionEstimates) && ts.dimensionEstimates.some(d=> (d?.range?.low||0)+(d?.range?.high||0)>0) && (
-      <div className="grid grid-cols-3 gap-2 text-[11px]">
-        {ts.dimensionEstimates.filter(d=> (d.range?.low||0)+(d.range?.high||0)>0).map(d=> (
-          <div key={d.name} className="bg-white/5 border border-white/10 rounded px-2 py-1 flex items-center justify-between" title={`Max ${d.budget}% • Range ${d.rangeLabel || (d.range? (d.range.low+'–'+d.range.high+'%'):'—')} • Est ${d.estimate}%`}>
-            <span className="capitalize">{d.label || d.name}</span>
-            <span className="opacity-80">max {d.budget}%</span>
-            <span className="opacity-60">est {d.estimate}%</span>
-          </div>
-        ))}
-      </div>
-    )}
-    {/* Diversity/obscurity and sound insights */}
-    {(ts?.diversity || ts?.obscurity || (ts?.soundInsights||[]).length>0) && (
-      <div className="text-[10px] opacity-70 flex flex-wrap gap-3">
-        {ts?.diversity?.index!=null && <span>Diversity {Math.round(ts.diversity.index)}%</span>}
-        {ts?.diversity?.std!=null && <span>Std {ts.diversity.std.toFixed(2)}</span>}
-        {ts?.obscurity?.index!=null && <span>Obscurity {Math.round(ts.obscurity.index)}%{ts?.obscurity?.level? ` (${ts.obscurity.level})`:''}</span>}
-        {Array.isArray(ts?.soundInsights) && ts.soundInsights.slice(0,2).map((s,i)=> <span key={i}>{s}</span>)}
-      </div>
-    )}
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
+        {/* Per-dimension chip above the section to avoid repetition */}
+        {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
+          <div className="text-[10px] opacity-70 mb-0.5">max {dimGenres.budget??'—'}% • est {dimGenres.estimate??'—'}%</div>
+        )}
         <div className="text-[10px] uppercase opacity-60 mb-1">Top Genres</div>
         <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
+        {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
+          <div className="text-[10px] opacity-70 mb-0.5">max {dimSound.budget??'—'}% • est {dimSound.estimate??'—'}%</div>
+        )}
         <div className="text-[10px] uppercase opacity-60 mb-1">Sound</div>
         <ul className="space-y-2">{soundKeys.map(k=> {
           const val=pct(data?.sound?.[k]?.final);
