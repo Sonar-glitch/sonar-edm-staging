@@ -47,7 +47,8 @@ export default async function handler(req, res) {
     const hasRealSpotify = (derivedTracks || 0) >= MIN_REAL_TRACKS;
 
     // YouTube likes-only counting (no playlist tracks yet)
-    let ytLikes = 0;
+  let ytLikes = 0;
+  let ytPlaylistTracks = 0;
     try {
       const YT_ENABLED = (
         process.env.NEXT_PUBLIC_ENABLE_YOUTUBE === '1' ||
@@ -57,8 +58,9 @@ export default async function handler(req, res) {
       );
       if (YT_ENABLED) {
         const ytDoc = await db.collection('user_provider_library').findOne({ $or: [ { email: normalizedEmail }, { userId } ], provider: 'youtube' });
-        const ytItems = Array.isArray(ytDoc?.items) ? ytDoc.items : [];
-        ytLikes = ytItems.filter(it => it && it.type === 'like').length;
+  const ytItems = Array.isArray(ytDoc?.items) ? ytDoc.items : [];
+  ytLikes = ytItems.filter(it => it && it.type === 'like').length;
+  ytPlaylistTracks = ytItems.filter(it => it && it.type === 'playlistTrack').length;
       }
     } catch {}
 
@@ -105,12 +107,13 @@ export default async function handler(req, res) {
     };
 
     const summary = {
-      tracksTotal: (derivedTracks || 0) + (ytLikes || 0),
+      tracksTotal: (derivedTracks || 0) + (ytLikes || 0) + (ytPlaylistTracks || 0),
       tracksBySource: {
         spotify: derivedTracks || 0,
-        youtubeLikes: ytLikes || 0
+        youtubeLikes: ytLikes || 0,
+        youtubePlaylists: ytPlaylistTracks || 0
       },
-      isReal: hasRealSpotify || (ytLikes > 0),
+      isReal: hasRealSpotify || (ytLikes > 0) || (ytPlaylistTracks > 0),
       contributions,
       ranges,
       diversity: { entropy, index: diversityIndex, uniqueGenres: tgArr.length },

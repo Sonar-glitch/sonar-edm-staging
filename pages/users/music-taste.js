@@ -267,9 +267,13 @@ export default function MusicTastePage() {
                   </div>
                   <div className="text-white/60">
                     <span className="mr-3">Spotify: {tasteSummary.tracksBySource?.spotify || 0}</span>
-                    <span>YouTube Likes: {tasteSummary.tracksBySource?.youtubeLikes || 0}</span>
+                    <span className="mr-3">YouTube Likes: {tasteSummary.tracksBySource?.youtubeLikes || 0}</span>
+                    {typeof tasteSummary.tracksBySource?.youtubePlaylists === 'number' && (
+                      <span>YouTube Playlists: {tasteSummary.tracksBySource.youtubePlaylists}</span>
+                    )}
                   </div>
                 </div>
+                <div className="text-[11px] text-white/50 mt-1">YouTube: counting Likes; playlists are included after you Save & Refresh.</div>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-white/70">
                   {(tasteSummary.contributions||[]).map((c)=> (
                     <div key={c.dimension} className="bg-white/5 border border-white/10 rounded p-2 flex items-center justify-between">
@@ -285,7 +289,7 @@ export default function MusicTastePage() {
             <section className="mt-2">
               <h2 className="text-lg font-medium mb-2">Sound Characteristics</h2>
               <div className="text-xs text-white/60 mb-2">
-                Sources: Spotify {tasteSummary?.tracksBySource?.spotify || 0} • YouTube Likes {tasteSummary?.tracksBySource?.youtubeLikes || 0}
+                Sources: Spotify {tasteSummary?.tracksBySource?.spotify || 0} • YouTube Likes {tasteSummary?.tracksBySource?.youtubeLikes || 0}{typeof tasteSummary?.tracksBySource?.youtubePlaylists==='number' ? ` • YouTube Playlists ${tasteSummary.tracksBySource.youtubePlaylists}`:''}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {['energy','danceability','positivity','acoustic'].map((k) => (

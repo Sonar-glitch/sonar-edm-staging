@@ -23,8 +23,9 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const body = await (async()=> req.body || {})();
-      const { youtubePlaylists } = body;
-      if (!Array.isArray(youtubePlaylists)) return res.status(400).json({ error:'Bad request' });
+      // Accept both shapes: { youtubePlaylists: [...] } (preferred) or { playlists: [...] } (legacy UI)
+      const youtubePlaylists = Array.isArray(body?.youtubePlaylists) ? body.youtubePlaylists : (Array.isArray(body?.playlists) ? body.playlists : null);
+      if (!Array.isArray(youtubePlaylists)) return res.status(400).json({ error:'Bad request', hint:'Expected youtubePlaylists: string[]' });
       await db.collection('user_taste_profiles').updateOne(
         { $or:[ { userEmail: email }, { email } ] },
         { $set: { userEmail: email, 'providerInclusion.youtubePlaylists': youtubePlaylists.map(String) } },
