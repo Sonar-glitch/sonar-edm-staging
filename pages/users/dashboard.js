@@ -1022,9 +1022,9 @@ function TasteSummaryCard(){
     <div className="text-[11px] opacity-90 flex flex-wrap items-center gap-2">
       {ts?.summary && <span>{ts.summary}</span>}
       {(ts?.diversity || ts?.obscurity) && <>
-        {ts?.diversity?.index!=null && <Badge className="bg-white/5 border-white/10">Diversity {Math.round(ts.diversity.index)}%</Badge>}
-        {ts?.diversity?.std!=null && <Badge className="bg-white/5 border-white/10">Std {ts.diversity.std.toFixed(2)}</Badge>}
-        {ts?.obscurity?.index!=null && <Badge className="bg-white/5 border-white/10">Obscurity {Math.round(ts.obscurity.index)}%{ts?.obscurity?.level? ` (${ts.obscurity.level})`:''}</Badge>}
+        {ts?.diversity?.index!=null && <Badge className="bg-white/5 border-white/10" title="How wide your listening spans across styles (higher = more varied)">{Math.round(ts.diversity.index)}% variety</Badge>}
+        {ts?.diversity?.std!=null && <Badge className="bg-white/5 border-white/10" title="How tightly your favourites cluster (lower = more focused)">{ts.diversity.std.toFixed(2)} focus</Badge>}
+        {ts?.obscurity?.index!=null && <Badge className="bg-white/5 border-white/10" title="How off‑the‑beaten‑path your picks are (higher = more underground)">{Math.round(ts.obscurity.index)}% underground{ts?.obscurity?.level? ` • ${ts.obscurity.level}`:''}</Badge>}
       </>}
     </div>
     {/* Blend with clear included/excluded status */}
@@ -1038,20 +1038,20 @@ function TasteSummaryCard(){
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
         {/* Title row with inline max/est; hover shows data provenance */}
-        <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. This cap/current apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
+  <div className="flex items-baseline justify-between mb-1" title={`Top Genres — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. These budget/contribution values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
           <div className="text-[10px] uppercase opacity-60">Top Genres</div>
           {dimGenres && (dimGenres.budget!=null || dimGenres.estimate!=null) && (
-            <div className="text-[10px] opacity-70">cap {dimGenres.budget??'—'}% • current {dimGenres.estimate??'—'}%</div>
+            <div className="text-[10px] opacity-70">budget {dimGenres.budget??'—'}% • contribution {dimGenres.estimate??'—'}%</div>
           )}
         </div>
         <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
-        <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. This cap/current apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
+  <div className="flex items-baseline justify-between mb-1" title={`Sound — Based on tracks included: Sp: ${includedCounts.spotify} • Yt: ${includedCounts.youtube}. Available: Sp: ${counts.spotify} • Yt: ${counts.youtube}. These budget/contribution values apply within your Music Taste signal; the final event score also includes artist overlap, interaction, practical constraints, and discovery as per the matching strategy.`}>
           <div className="text-[10px] uppercase opacity-60">Sound</div>
           {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
-            <div className="text-[10px] opacity-70">cap {dimSound.budget??'—'}% • current {dimSound.estimate??'—'}%</div>
+            <div className="text-[10px] opacity-70">budget {dimSound.budget??'—'}% • contribution {dimSound.estimate??'—'}%</div>
           )}
         </div>
         <ul className="space-y-2">{soundKeys.map(k=> {
