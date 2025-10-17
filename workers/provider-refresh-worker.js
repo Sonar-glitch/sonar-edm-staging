@@ -38,6 +38,24 @@ async function refreshSpotifyAccess(current){
   };
 }
 
+// App-level token (client credentials) for public Spotify endpoints (tracks, artists, audio-features)
+async function getSpotifyAppToken(){
+  try{
+    const body = new URLSearchParams({ grant_type: 'client_credentials' });
+    const resp = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: 'Basic ' + Buffer.from(`${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`).toString('base64')
+      },
+      body
+    });
+    if(!resp.ok) return null;
+    const j = await resp.json();
+    return { accessToken: j.access_token, expiresAt: Math.floor(Date.now()/1000) + (j.expires_in||3600) };
+  } catch { return null; }
+}
+
 async function getSyncControls(db){
   const doc = await db.collection('meta').findOne({ key:'sync-controls' }) || {
     spotifyTTLMinutes:60, youtubeTTLMinutes:1440,
@@ -485,15 +503,36 @@ async function processYouTube(db, email, req){
   // Compute soundCharacteristics from mapped Spotify tracks (weighted average) and persist
   try {
     if (mapped.total > 0) {
-      // Acquire Spotify access token
+      // Acquire Spotify access token (user token preferred; fallback to client-credentials)
       const creds = await getUserTokens(db, email);
-      const st = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
-      if (!st?.accessToken) { console.warn('[worker] youtube: cannot compute sound (no spotify token) for', email); return; }
+      let tokenInfo = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
+      let tokenKind = 'user';
+      if (!tokenInfo?.accessToken) {
+        tokenInfo = await getSpotifyAppToken();
+        tokenKind = tokenInfo?.accessToken ? 'app' : 'none';
+        if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'tokenFallback', info:`spotifyTokenKind=${tokenKind}` } } });
+      }
+      if (!tokenInfo?.accessToken) {
+        console.warn('[worker] youtube: cannot compute sound (no spotify token, user+app failed) for', email);
+        // Persist mapped IDs for diagnostics and enqueue a spotify refresh to repair tokens
+        try {
+          const mapDocTmp = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
+          const idsTmp = Array.isArray(mapDocTmp?.items)? mapDocTmp.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
+          await db.collection('user_sound_profiles').updateOne(
+            { email },
+            { $set: { youtubeMappedTrackIds: idsTmp.slice(0,500), youtubeLastAttempt: new Date() } },
+            { upsert: true }
+          );
+        } catch {}
+        try { await db.collection('provider_refresh_requests').insertOne({ provider:'spotify', userEmail: email, requestedAt: new Date(), source:'youtube_sound_enqueue' }); } catch {}
+        if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'soundFromMapped', error:'no_spotify_token_user_or_app' } } });
+        return; 
+      }
       // Load mapped track IDs
       const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
       const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
       if (!trackIds.length) return;
-  const feats = await fetchSpotifyAudioFeatures(st.accessToken, trackIds);
+      const feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
       const weightById = {}; // equal weights for now; can tune likes vs playlist later
       for (const id of trackIds) weightById[id] = (weightById[id]||0) + 1;
       const agg = computeSoundFromFeatures(feats, weightById);
@@ -510,7 +549,7 @@ async function processYouTube(db, email, req){
         }
         const now = new Date();
         // Compute YouTube genre weights from mapped track artists
-        const headers = { Authorization: `Bearer ${st.accessToken}` };
+  const headers = { Authorization: `Bearer ${tokenInfo.accessToken}` };
         const uniq = Array.from(new Set(trackIds.filter(Boolean)));
         const artistIds = [];
         for(let i=0;i<uniq.length;i+=50){
