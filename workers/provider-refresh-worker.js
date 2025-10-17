@@ -565,21 +565,67 @@ async function processYouTube(db, email, req){
     console.warn('[worker] youtube: genreSources update error', e.message);
   }
 
-  // Then, best-effort compute soundCharacteristics using audio-features; non-blocking for UI Blend
+  // Then, best-effort compute soundCharacteristics using audio-features with temporal weighting; non-blocking for UI Blend
   try {
     const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
-    const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
+    const mappingItems = Array.isArray(mapDoc?.items)? mapDoc.items: [];
+    const trackIds = mappingItems.map(m=> m.spotifyTrackId).filter(Boolean);
     if (!trackIds.length) return;
     const creds = await getUserTokens(db, email);
     let tokenInfo = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
     if (!tokenInfo?.accessToken) tokenInfo = await getSpotifyAppToken();
     if (!tokenInfo?.accessToken) return;
-    const feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
+    // Build temporal weights from YouTube addedAt (likes/playlists). Newer items weigh more.
+    const libDoc = await db.collection('user_provider_library').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
+    const libItems = Array.isArray(libDoc?.items)? libDoc.items: [];
+    const addedAtByVideo = new Map();
+    for (const it of libItems) {
+      if ((it?.type==='like' || it?.type==='playlistTrack') && it?.videoId) {
+        const dt = it.addedAt ? new Date(it.addedAt) : null;
+        if (dt) addedAtByVideo.set(it.videoId, dt);
+      }
+    }
+    const nowMs = Date.now();
+    const HALF_LIFE_DAYS = Number(process.env.YT_RECENCY_HALFLIFE_DAYS||90);
+    const halfLifeMs = HALF_LIFE_DAYS * 24*60*60*1000;
+    const weightById = {};
+    for (const m of mappingItems) {
+      const tid = m?.spotifyTrackId; if (!tid) continue;
+      const added = m?.videoId ? addedAtByVideo.get(m.videoId) : null;
+      let w = 1;
+      if (added) { const age = Math.max(0, nowMs - added.getTime()); const decay = Math.exp(-age/Math.max(1,halfLifeMs)); w = 1 + decay; }
+      weightById[tid] = (weightById[tid]||0) + w;
+    }
+    let feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
+    // Fallback: approximate via artists' top-tracks features if none returned
+    if (!Array.isArray(feats) || feats.length===0) {
+      try {
+        const headers = { Authorization: `Bearer ${tokenInfo.accessToken}` };
+        const uniq = Array.from(new Set(trackIds.filter(Boolean)));
+        const artistIds = [];
+        for (let i=0;i<uniq.length;i+=50) {
+          const r = await fetch(`https://api.spotify.com/v1/tracks?ids=${encodeURIComponent(uniq.slice(i,i+50).join(','))}`, { headers });
+          if(!r.ok) break; const j=await r.json();
+          const arr = Array.isArray(j?.tracks)? j.tracks: [];
+          for (const t of arr) { (Array.isArray(t.artists)? t.artists: []).forEach(a=> a?.id && artistIds.push(a.id)); }
+        }
+        const uniqArtists = Array.from(new Set(artistIds)).slice(0,20);
+        const topIds = [];
+        for (const aId of uniqArtists) {
+          try {
+            const rr = await fetch(`https://api.spotify.com/v1/artists/${encodeURIComponent(aId)}/top-tracks?market=US`, { headers });
+            if (!rr.ok) continue; const jj = await rr.json();
+            const ids = Array.isArray(jj?.tracks)? jj.tracks.slice(0,3).map(t=> t.id).filter(Boolean): [];
+            topIds.push(...ids);
+          } catch {}
+        }
+        feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, topIds);
+      } catch {}
+    }
     // Log feature count for diagnostics
     if (req?._id) {
       await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'audioFeaturesFetched', info:`features=${Array.isArray(feats)? feats.length:0}` } } });
     }
-    const weightById = {}; for (const id of trackIds) weightById[id] = (weightById[id]||0)+1;
     const agg = computeSoundFromFeatures(feats, weightById);
     if (agg.values) {
       const now = new Date();
