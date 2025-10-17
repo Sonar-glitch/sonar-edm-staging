@@ -616,7 +616,8 @@ function ConnectedServicesCard(){
   const openPlaylistSelector = async()=>{
     try{
       setYtPlError(null); setYtPlLoading(true); setYtPlModalOpen(true);
-      const r = await fetch('/api/user/youtube-playlists');
+      // Prefer live fetch to reflect the current root playlists directly from YouTube
+      const r = await fetch('/api/user/youtube-playlists?live=1');
       if(!r.ok) throw new Error('Failed to load playlists ('+r.status+')');
       const j = await r.json();
       setYtPlList(Array.isArray(j.playlists)? j.playlists: []);

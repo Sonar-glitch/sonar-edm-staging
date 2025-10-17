@@ -11,10 +11,58 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     try {
-  const lib = await db.collection('user_provider_library').findOne({ $or:[ { email }, { userId } ], provider:'youtube' }, { projection: { items:1, updatedAt:1 } });
+      const live = (req.query?.live==='1' || req.query?.source==='live');
+      // Attempt LIVE fetch from YouTube API if requested
+      let playlists = [];
+      let liveTried = false, liveOk = false, liveErr = null;
+      if (live) {
+        liveTried = true;
+        try {
+          const prof = await db.collection('userProfiles').findOne({ email }, { projection: { googleAuth:1 } });
+          const refreshToken = prof?.googleAuth?.refreshToken;
+          if (refreshToken) {
+            // exchange refresh token for access token
+            const body = new URLSearchParams({
+              client_id: process.env.GOOGLE_CLIENT_ID,
+              client_secret: process.env.GOOGLE_CLIENT_SECRET,
+              refresh_token: refreshToken,
+              grant_type: 'refresh_token'
+            });
+            const tokR = await fetch('https://oauth2.googleapis.com/token', { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body });
+            if (tokR.ok) {
+              const tok = await tokR.json();
+              const headers = { Authorization: `Bearer ${tok.access_token}` };
+              // page through user's playlists
+              let nextPl = undefined; const out = [];
+              while (out.length < 200) { // hard cap
+                const url = new URL('https://www.googleapis.com/youtube/v3/playlists');
+                url.searchParams.set('mine','true');
+                url.searchParams.set('part','snippet,contentDetails');
+                url.searchParams.set('maxResults','50');
+                if (nextPl) url.searchParams.set('pageToken', nextPl);
+                const r = await fetch(url.toString(), { headers });
+                if (!r.ok) break;
+                const j = await r.json();
+                out.push(...(Array.isArray(j?.items)? j.items: []));
+                nextPl = j?.nextPageToken; if (!nextPl) break;
+              }
+              playlists = out.map(pl=> ({ id: pl?.id, title: pl?.snippet?.title, count: pl?.contentDetails?.itemCount||0 }));
+              liveOk = true;
+            } else {
+              liveErr = 'token-exchange-failed';
+            }
+          } else {
+            liveErr = 'no-refresh-token';
+          }
+        } catch (e) { liveErr = e.message||String(e); }
+      }
+
+      const lib = await db.collection('user_provider_library').findOne({ $or:[ { email }, { userId } ], provider:'youtube' }, { projection: { items:1, updatedAt:1 } });
       const items = Array.isArray(lib?.items) ? lib.items : [];
-      // Primary: direct playlist entries captured by refresh worker
-      let playlists = items.filter(it=> it && it.type==='playlist').map(pl=> ({ id: pl.playlistId, title: pl.title, count: pl.count||0 }));
+      // Primary (library): direct playlist entries captured by refresh worker
+      if (!liveOk) {
+        playlists = items.filter(it=> it && it.type==='playlist').map(pl=> ({ id: pl.playlistId, title: pl.title, count: pl.count||0 }));
+      }
       // Fallback: derive from playlistTrack items if no explicit playlist metadata present
       if (!playlists.length) {
         const byId = new Map(); // pid -> {count,title}
@@ -33,8 +81,8 @@ export default async function handler(req, res) {
       }
       const prefs = await db.collection('user_taste_profiles').findOne({ $or:[ { userEmail: email }, { email } ] }, { projection: { 'providerInclusion.youtubePlaylists':1 } });
       const selected = prefs?.providerInclusion?.youtubePlaylists || [];
-      try { console.info('[yt-playlists:get]', { email, itemsCount: items.length, playlistsCount: playlists.length, selectedCount: selected.length, updatedAt: lib?.updatedAt||null }); } catch {}
-      return res.status(200).json({ playlists, selected, updatedAt: lib?.updatedAt||null });
+      try { console.info('[yt-playlists:get]', { email, liveRequested: !!live, liveOk, liveErr, itemsCount: items.length, playlistsCount: playlists.length, selectedCount: selected.length, updatedAt: lib?.updatedAt||null }); } catch {}
+      return res.status(200).json({ playlists, selected, updatedAt: lib?.updatedAt||null, source: liveOk? 'live':'library' });
     } catch (e) {
       return res.status(500).json({ error:'Internal server error', message: e.message });
     }
