@@ -149,6 +149,7 @@ export default async function handler(req,res){
 
     // Build combined recent tracks across sources (Spotify recent plays + YouTube likes/selected playlist tracks by addedAt)
     let recentCombined = [];
+    let recentCounts = { spotify:0, youtube:0 };
     try{
       const sp = Array.isArray(tasteDoc?.recentTracks) ? tasteDoc.recentTracks.map(t=>({
         id: t.id||t.trackId||t.uri,
@@ -157,6 +158,7 @@ export default async function handler(req,res){
         when: t.playedAt||t.played_at||null,
         source: 'spotify'
       })) : [];
+      recentCounts.spotify = sp.length;
       const ytLib = await db.collection('user_provider_library').findOne({ $or:[ { email:userKey }, { userId:userKey } ], provider:'youtube' }, { projection: { items:1 } });
       const ytItems = Array.isArray(ytLib?.items)? ytLib.items: [];
       const yt = ytItems
@@ -168,6 +170,7 @@ export default async function handler(req,res){
           when: it.addedAt || null,
           source: 'youtube'
         }));
+      recentCounts.youtube = yt.length;
       recentCombined = [...sp, ...yt]
         .filter(x=> !!x.name)
         .sort((a,b)=> new Date(b.when||0) - new Date(a.when||0))
@@ -202,7 +205,7 @@ export default async function handler(req,res){
       topTracks,
       recentCombined,
       hints,
-      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18', ...metaDiag }
+      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18', recentCounts, ...metaDiag }
     });
   } catch(e){
     console.error('taste-combined error', e);

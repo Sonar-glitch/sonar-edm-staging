@@ -596,7 +596,8 @@ async function processYouTube(db, email, req){
       if (added) { const age = Math.max(0, nowMs - added.getTime()); const decay = Math.exp(-age/Math.max(1,halfLifeMs)); w = 1 + decay; }
       weightById[tid] = (weightById[tid]||0) + w;
     }
-    let feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
+  let feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
+  let featPath = 'direct';
     // Fallback: approximate via artists' top-tracks features if none returned
     if (!Array.isArray(feats) || feats.length===0) {
       try {
@@ -620,11 +621,12 @@ async function processYouTube(db, email, req){
           } catch {}
         }
         feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, topIds);
+        featPath = 'artist-top-tracks-fallback';
       } catch {}
     }
     // Log feature count for diagnostics
     if (req?._id) {
-      await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'audioFeaturesFetched', info:`features=${Array.isArray(feats)? feats.length:0}` } } });
+      await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'audioFeaturesFetched', info:`features=${Array.isArray(feats)? feats.length:0} path=${featPath}` } } });
     }
     const agg = computeSoundFromFeatures(feats, weightById);
     if (agg.values) {

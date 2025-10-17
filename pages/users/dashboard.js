@@ -1769,7 +1769,17 @@ function TracksAndArtistsPanel(){
     const combinedTop = Array.isArray(tc?.topTracks)? tc.topTracks: [];
     const chosenTop = profileTop.length? profileTop: combinedTop;
     if(chosenTop.length) setTracks(chosenTop.slice(0,20));
-    if(Array.isArray(tp?.recentTracks)){
+    // Prefer unified recentCombined (has sources), fallback to profile recentTracks if absent
+    if (Array.isArray(tc?.recentCombined) && tc.recentCombined.length) {
+      const out = tc.recentCombined.slice(0,20).map(t=> ({
+        id: t.id||t.uri||'',
+        name: t.name||t.track||t.title||'unknown',
+        artist: t.artist||t.artists?.[0]?.name||t.artistName||'',
+        when: t.when||t.playedAt||t.played_at||null,
+        source: (t.source||'').toLowerCase() || 'spotify'
+      }));
+      setRecent(out);
+    } else if(Array.isArray(tp?.recentTracks)){
       const seen=new Set(); const out=[];
       for(const t of tp.recentTracks){
         const name=(t.name||t.track||t.title||'').trim();
@@ -1777,7 +1787,9 @@ function TracksAndArtistsPanel(){
         const id=t.id||t.uri||'';
         const key = id? `id:${id}` : `na:${name.toLowerCase()}|${artist.toLowerCase()}`;
         if(!name) continue; // skip empties
-        if(seen.has(key)) continue; seen.add(key); out.push(t); if(out.length>=20) break;
+        if(seen.has(key)) continue; seen.add(key);
+        out.push({ id, name, artist, when: t.playedAt||t.played_at||null, source:'spotify' });
+        if(out.length>=20) break;
       }
       setRecent(out);
     }
@@ -1809,7 +1821,7 @@ function TracksAndArtistsPanel(){
 
       <div className="grid md:grid-cols-2 gap-4">
   <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Tracks</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderT(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderT?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">{included.spotify? (tracks.length||'—') : 'Spotify excluded'}</span></div></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{included.spotify? (tracks.length? tracks.map((t,idx)=> <div key={t.id||t.uri||t.name} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('tracks', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('tracks', idx)} className="flex justify-between gap-3 items-center"><span className="truncate flex items-center"><SourceIcon k="spotify" /><span className="truncate">{t.name||t.track||'unknown'}</span></span><span className="opacity-60 truncate max-w-[120px] text-right flex-1">{t.artist||t.artists?.[0]?.name||''}</span></div>): <div className="opacity-60">No track data — connect Spotify on Settings to populate.</div>) : <div className="opacity-60">Turn on Spotify in Connected Services to show tracks.</div>}</div><div className="text-[10px] opacity-60 mt-1"><SourceIcon k="spotify" />Spotify • <SourceIcon k="youtube" />YouTube • <SourceIcon k="apple" />Apple • <SourceIcon k="soundcloud" />SoundCloud</div></CardContent></Card>
-  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Recent Tracks</h3><span className="text-[10px] opacity-60">{included.spotify? (recent.length || '—') : 'Spotify excluded'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{included.spotify? (recent.length? recent.map((t,idx)=> <div key={(t.playedAt||t.played_at||'')+ (t.id||t.name)} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('recent', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('recent', idx)} className="flex justify-between gap-3 items-center"><span className="truncate flex items-center"><SourceIcon k="spotify" /><span className="truncate">{t.name||'unknown'}</span></span><span className="opacity-40">{t.playedAt||t.played_at? new Date(t.playedAt||t.played_at).toLocaleDateString(): ''}</span></div>): <div className="opacity-40">No recent play data</div>) : <div className="opacity-60">Turn on Spotify in Connected Services to show recent plays.</div>}</div><div className="text-[10px] opacity-60 mt-1"><SourceIcon k="spotify" />Spotify • <SourceIcon k="youtube" />YouTube • <SourceIcon k="apple" />Apple • <SourceIcon k="soundcloud" />SoundCloud</div></CardContent></Card>
+  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Recent Tracks</h3><span className="text-[10px] opacity-60">{recent.length || '—'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{recent.length? recent.map((t,idx)=> <div key={(t.when||'')+ (t.id||t.name)} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('recent', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('recent', idx)} className="flex justify-between gap-3 items-center"><span className="truncate flex items-center"><SourceIcon k={(t.source||'spotify')} /><span className="truncate">{t.name||'unknown'}</span></span><span className="opacity-40">{t.when? new Date(t.when).toLocaleDateString(): ''}</span></div>) : <div className="opacity-40">No recent items yet</div>}</div><div className="text-[10px] opacity-60 mt-1"><SourceIcon k="spotify" />Spotify • <SourceIcon k="youtube" />YouTube • <SourceIcon k="apple" />Apple • <SourceIcon k="soundcloud" />SoundCloud</div><div className="text-[10px] opacity-50">Tip: YouTube items appear only when included in Connected Services and after a refresh; Likes are always included; selected playlists add more.</div></CardContent></Card>
       </div>
       {reorderT && <div className="flex justify-end mt-2"><button disabled={saving} onClick={saveReorderTracks} className="text-[10px] px-3 py-1 rounded bg-[#123] border border-cyan-600/40">{saving?'Saving…':'Save Order (Top 10)'}</button></div>}
       
