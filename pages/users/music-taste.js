@@ -49,7 +49,7 @@ export default function MusicTastePage() {
   if (!res.ok) throw new Error(`Failed to load taste data (${res.status})`);
   const up = await res.json();
 
-        // Top 5 genres from unified taste data
+  // Top 5 genres from unified taste data
         const rawGenres = Array.isArray(up?.genres) ? up.genres : (Array.isArray(up?.genrePreferences)? up.genrePreferences: []);
         const sorted = rawGenres
           .filter(g => g && (g.final != null || g.weight != null))
@@ -125,15 +125,17 @@ export default function MusicTastePage() {
           }
         } catch {}
 
-        // Recent tracks list (deduped)
-        if (Array.isArray(tp?.recentTracks)) {
+        // Recent tracks list: use unified recentCombined (has sources), fallback to profile recent
+        if (Array.isArray(up?.recentCombined) && up.recentCombined.length) {
+          setRecentTracks(up.recentCombined.slice(0,20));
+        } else if (Array.isArray(tp?.recentTracks)) {
           const seen = new Set(); const out = [];
           for (const t of tp.recentTracks) {
             const name=(t.name||t.track||t.title||'').trim();
             const artist=(t.artist||t.artists?.[0]?.name||'').trim();
             const id=t.id||t.uri||'';
             const key = id? `id:${id}` : `na:${name.toLowerCase()}|${artist.toLowerCase()}`;
-            if(!name) continue; if(seen.has(key)) continue; seen.add(key); out.push({ name, artist, id, playedAt: t.playedAt||t.played_at }); if(out.length>=20) break;
+            if(!name) continue; if(seen.has(key)) continue; seen.add(key); out.push({ name, artist, id, when: t.playedAt||t.played_at, source:'spotify' }); if(out.length>=20) break;
           }
           setRecentTracks(out);
         }
@@ -367,7 +369,7 @@ export default function MusicTastePage() {
               </div>
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {topArtists.map((name, idx)=> (
-                  <li key={name+idx} draggable onDragStart={onDragStart('artist', idx)} onDragOver={onDragOver} onDrop={onDrop('artist', idx)} className="bg-white/5 border border-white/10 rounded-md p-2 flex items-center justify-between">
+                  <li key={name+idx} draggable onDragStart={onDragStart('artist', idx)} onDragOver={onDragOver} onDrop={onDrop('artist', idx)} className="bg-white/5 border border-white/10 rounded-md p-2 flex items-center justify-between" title={(up?.hints?.artistGenresByName?.[name?.toLowerCase?.()]||[]).join(', ')}>
                     <span className="text-sm text-white/80">{name}</span>
                     <span className="text-[10px] opacity-60">#{idx+1}</span>
                   </li>
@@ -398,9 +400,14 @@ export default function MusicTastePage() {
               ) : (
                 <ul className="space-y-1">
                   {recentTracks.map((t,idx)=> (
-                    <li key={(t.playedAt||'')+(t.id||t.name)} className="text-sm flex items-center justify-between bg-white/5 border border-white/10 rounded-md px-2 py-1">
-                      <span className="truncate">{t.name} <span className="opacity-60">— {t.artist}</span></span>
-                      <span className="opacity-40 text-[10px]">{t.playedAt? new Date(t.playedAt).toLocaleDateString(): ''}</span>
+                    <li key={(t.when||'')+(t.id||t.name)} className="text-sm flex items-center justify-between bg-white/5 border border-white/10 rounded-md px-2 py-1">
+                      <span className="truncate">
+                        {t.name} <span className="opacity-60">— {t.artist}</span>
+                        {t.source && (
+                          <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded border ${t.source==='youtube'? 'bg-red-500/20 border-red-400/30 text-red-200':'bg-green-500/20 border-green-400/30 text-green-200'}`}>{t.source==='youtube'?'YouTube':'Spotify'}</span>
+                        )}
+                      </span>
+                      <span className="opacity-40 text-[10px]">{t.when? new Date(t.when).toLocaleDateString(): ''}</span>
                     </li>
                   ))}
                 </ul>

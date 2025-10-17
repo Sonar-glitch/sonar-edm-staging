@@ -24,7 +24,7 @@ export default async function handler(req,res){
     const { db } = await connectToDatabase();
 
     // Collections
-    const tasteDoc = await db.collection('user_sound_profiles').findOne({ $or:[{ userId:userKey }, { email:userKey }] }); // baseline + weekly
+  const tasteDoc = await db.collection('user_sound_profiles').findOne({ $or:[{ userId:userKey }, { email:userKey }] }); // baseline + weekly
   // Prefer unified taste profile store for manual overrides; fall back to legacy collection
   const tasteProfileDoc = await db.collection('user_taste_profiles').findOne({ $or:[{ userId:userKey }, { userEmail: session.user.email.toLowerCase() }] }, { projection:{ manual_adjustments:1, manualGenreOverrides:1 } });
   const manualLegacyDoc = await db.collection('user_manual_adjustments').findOne({ userKey });
@@ -130,7 +130,7 @@ export default async function handler(req,res){
       sound[key]={ base, weekly:0, manual:0, interest:0, final:base, contributions:{ base } };
     }
 
-    // Top tracks (lightweight) - derive from tasteDoc or fullProfile if available
+  // Top tracks (lightweight) - derive from tasteDoc or fullProfile if available
     let topTracks = [];
     if(Array.isArray(tasteDoc?.topTracks)) topTracks = tasteDoc.topTracks.slice(0,50).map(t=>({ id: t.id||t.trackId||t.uri, name: t.name||t.track||t.title, artist: t.artist||t.artists?.[0]?.name||t.artistName, weight: t.weight||t.score||undefined }));
     else if(fullProfile?.spotifyData?.topTracks?.items?.length){
@@ -147,6 +147,33 @@ export default async function handler(req,res){
       (Array.isArray(topTracks)? topTracks.length:0)
     ) || 0;
 
+    // Build combined recent tracks across sources (Spotify recent plays + YouTube likes/selected playlist tracks by addedAt)
+    let recentCombined = [];
+    try{
+      const sp = Array.isArray(tasteDoc?.recentTracks) ? tasteDoc.recentTracks.map(t=>({
+        id: t.id||t.trackId||t.uri,
+        name: t.name||t.track||t.title,
+        artist: t.artist||t.artists?.[0]?.name||t.artistName,
+        when: t.playedAt||t.played_at||null,
+        source: 'spotify'
+      })) : [];
+      const ytLib = await db.collection('user_provider_library').findOne({ $or:[ { email:userKey }, { userId:userKey } ], provider:'youtube' }, { projection: { items:1 } });
+      const ytItems = Array.isArray(ytLib?.items)? ytLib.items: [];
+      const yt = ytItems
+        .filter(it=> it && (it.type==='like' || it.type==='playlistTrack'))
+        .map(it=> ({
+          id: it.videoId,
+          name: it.title,
+          artist: it.channel || it.playlistTitle || 'YouTube',
+          when: it.addedAt || null,
+          source: 'youtube'
+        }));
+      recentCombined = [...sp, ...yt]
+        .filter(x=> !!x.name)
+        .sort((a,b)=> new Date(b.when||0) - new Date(a.when||0))
+        .slice(0, 30);
+    } catch{}
+
     // Diagnostics
     const weeklyObj = Array.isArray(weekly.genres||weekly.topGenres) ? null : (weekly.genres||weekly.topGenres||{});
     const hasWeekly = weeklyObj ? Object.keys(weeklyObj).length > 0 : false;
@@ -162,11 +189,19 @@ export default async function handler(req,res){
       interestCounts,
     };
 
+    // Hints for UI: which artists appear in YouTube mappings (if worker persisted names/genres)
+    const hints = {
+      youtubeMappedArtistNames: Array.isArray(tasteDoc?.youtubeMappedArtistNames) ? tasteDoc.youtubeMappedArtistNames : [],
+      artistGenresByName: (tasteDoc?.youtubeArtistGenresByName && typeof tasteDoc.youtubeArtistGenresByName==='object') ? tasteDoc.youtubeArtistGenresByName : {}
+    };
+
     return res.status(200).json({
       genres: genreRows.sort((a,b)=> b.final - a.final),
       artists: artistRows.sort((a,b)=> b.final - a.final),
       sound,
       topTracks,
+      recentCombined,
+      hints,
       meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18', ...metaDiag }
     });
   } catch(e){
