@@ -965,6 +965,7 @@ function ConnectedServicesCard(){
         <div className="rounded-2xl bg-[var(--tiko-page-bg)] border border-white/10 shadow-xl max-w-lg w-full mx-4 p-5 space-y-4">
           <div className="text-lg font-bold">Select YouTube playlists</div>
           <div className="text-[12px] opacity-80">Choose playlists to include. We always import your Likes; selected playlists add more tracks.</div>
+          <div className="text-[11px] opacity-60">Note: YouTube’s dynamic mixes (e.g., On Repeat, Discover) aren’t exposed as standard playlists via the public API, so they won’t appear here.</div>
           {ytPlSource && <div className="text-[11px] opacity-60">Loaded from {ytPlSource==='live'? 'YouTube' : 'cache'}</div>}
           {ytPlError && <div className="text-[12px] text-red-400">{ytPlError}</div>}
           {ytPlLoading
@@ -975,8 +976,13 @@ function ConnectedServicesCard(){
                 {ytPlList.map(pl=> (
                   <label key={pl.id} className="flex items-center justify-between gap-2 text-[12px] bg-white/5 border border-white/10 rounded px-3 py-2">
                     <div className="flex items-center gap-2">
-                      <input type="checkbox" checked={ytPlSel.includes(pl.id)} onChange={()=> togglePl(pl.id)} />
+                      {pl.readonly ? (
+                        <input type="checkbox" checked disabled />
+                      ) : (
+                        <input type="checkbox" checked={ytPlSel.includes(pl.id)} onChange={()=> togglePl(pl.id)} />
+                      )}
                       <span className="font-medium">{pl.title||'Untitled'}</span>
+                      {pl.alwaysIncluded && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white/10 border border-white/10">always</span>}
                     </div>
                     <span className="opacity-70">{pl.count!=null? pl.count: '-'} tracks</span>
                   </label>

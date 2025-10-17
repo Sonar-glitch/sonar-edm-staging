@@ -57,7 +57,7 @@ export default async function handler(req, res) {
         } catch (e) { liveErr = e.message||String(e); }
       }
 
-      const lib = await db.collection('user_provider_library').findOne({ $or:[ { email }, { userId } ], provider:'youtube' }, { projection: { items:1, updatedAt:1 } });
+  const lib = await db.collection('user_provider_library').findOne({ $or:[ { email }, { userId } ], provider:'youtube' }, { projection: { items:1, updatedAt:1 } });
       const items = Array.isArray(lib?.items) ? lib.items : [];
       // Primary (library): direct playlist entries captured by refresh worker
       if (!liveOk) {
@@ -81,6 +81,14 @@ export default async function handler(req, res) {
       }
       const prefs = await db.collection('user_taste_profiles').findOne({ $or:[ { userEmail: email }, { email } ] }, { projection: { 'providerInclusion.youtubePlaylists':1 } });
       const selected = prefs?.providerInclusion?.youtubePlaylists || [];
+      // Add a synthetic read-only row for Likes so the user can see counts in the picker
+      try {
+        const likesCount = items.filter(it=> it && it.type==='like').length;
+        if (likesCount>0) {
+          const hasLikesRow = playlists.some(p=> (p.id==='LL' || (p.title||'').toLowerCase().includes('like')));
+          if(!hasLikesRow){ playlists.unshift({ id: '__LIKES__', title: 'Likes (always included)', count: likesCount, readonly: true, alwaysIncluded: true }); }
+        }
+      } catch {}
       try { console.info('[yt-playlists:get]', { email, liveRequested: !!live, liveOk, liveErr, itemsCount: items.length, playlistsCount: playlists.length, selectedCount: selected.length, updatedAt: lib?.updatedAt||null }); } catch {}
       return res.status(200).json({ playlists, selected, updatedAt: lib?.updatedAt||null, source: liveOk? 'live':'library' });
     } catch (e) {
