@@ -992,6 +992,13 @@ function TasteSummaryCard(){
   const [ts,setTs]=useState(null); // compact taste summary for insights
   const [loading,setLoading]=useState(true);
   const [showExplainer,setShowExplainer]=useState(false);
+  // Helper to normalize inclusion (supports legacy {include:true} and boolean true/false)
+  const isIncluded = useCallback((p, key, def=false)=>{
+    const v = p?.[key];
+    if (typeof v === 'boolean') return v;
+    if (v && typeof v.include === 'boolean') return v.include;
+    return !!def;
+  },[]);
   const reload = async()=>{ const [t,p,d,s] = await Promise.all([
       fetch('/api/user/taste-combined').then(r=> r.ok?r.json():null),
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
@@ -1006,6 +1013,11 @@ function TasteSummaryCard(){
     try { window.addEventListener('provider-prefs-changed', onPrefsChanged); } catch{}
     return ()=>{ try { window.removeEventListener('provider-prefs-changed', onPrefsChanged); } catch{} };
   },[]);
+  // Keep-warm ping while dashboard is open to let server auto-heal stale caches
+  useEffect(()=>{
+    const id = setInterval(()=>{ try{ fetch('/api/user/cached-dashboard-data?keepwarm=1'); } catch{} }, 10*60*1000);
+    return ()=> clearInterval(id);
+  },[]);
   if(loading) return <Card><CardContent className="text-xs opacity-60">Loading taste…</CardContent></Card>;
   const topGenres=(data?.genres||[]).slice(0,5);
   const soundKeys=['energy','danceability','valence'];
@@ -1017,8 +1029,10 @@ function TasteSummaryCard(){
     youtube: (ds.youtube && (ds.youtube.tracksAnalyzed||ds.youtube.totalTracks||ds.youtube.trackCount||0)) || 0
   };
   const included = {
-    spotify: prefs?.spotify?.include !== false,
-    youtube: prefs?.youtube?.include === true // default false unless explicitly included
+    // Spotify defaults to on if unset
+    spotify: isIncluded(prefs,'spotify', true),
+    // YouTube defaults to off if unset
+    youtube: isIncluded(prefs,'youtube', false)
   };
   const total = Object.entries(counts).reduce((s,[k,v])=> s + (included[k]? v:0), 0) || 0;
   const share = (k)=> total? Math.round(((included[k]? counts[k]:0)/total)*100): 0;
@@ -1034,6 +1048,20 @@ function TasteSummaryCard(){
   if (included.youtube && ds.youtube?.lastFetch) includedDates.push(parseDt(ds.youtube.lastFetch));
   const latestMs = includedDates.filter(Boolean).sort((a,b)=> b-a)[0] || null;
   const updatedAgo = latestMs? (()=>{ const mins=Math.max(0, Math.round((Date.now()-latestMs)/60000)); if(mins<60) return `${mins}m`; const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h`; const days=Math.round(hrs/24); return `${days}d`; })(): null;
+  // If any included source is older than 7 days, show a small badge
+  const anyStale = (()=>{
+    const ages = [];
+    if (included.spotify && ds.spotify?.lastFetch) ages.push(Date.now() - parseDt(ds.spotify.lastFetch));
+    if (included.youtube && ds.youtube?.lastFetch) ages.push(Date.now() - parseDt(ds.youtube.lastFetch));
+    const sevenDays = 7*24*60*60*1000;
+    return ages.some(ms=> ms>sevenDays);
+  })();
+  const perSourceTip = (()=>{
+    const fmt = (ms)=>{ if(!ms) return '—'; const mins=Math.round(ms/60000); if(mins<60) return `${mins}m`; const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h`; const days=Math.round(hrs/24); return `${days}d`; };
+    const sAge = included.spotify && ds.spotify?.lastFetch ? (Date.now()-parseDt(ds.spotify.lastFetch)) : null;
+    const yAge = included.youtube && ds.youtube?.lastFetch ? (Date.now()-parseDt(ds.youtube.lastFetch)) : null;
+    return `Updated: ${included.spotify? 'Spotify '+fmt(sAge): ''}${(included.spotify&&included.youtube)? ' • ':''}${included.youtube? 'YouTube '+fmt(yAge): ''}`;
+  })();
   const card = <Card><CardContent className="space-y-3">
   <h3 className="font-semibold flex items-center gap-2">Music Taste <button className="text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10" onClick={()=> setShowExplainer(true)}>What’s this?</button></h3>
     {/* Insight + compact stats (group similar content) */}
@@ -1050,8 +1078,8 @@ function TasteSummaryCard(){
       Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})` : (counts.spotify>0? 'Spotify off ('+counts.spotify+')':'Spotify off')}
       {' '}
       {included.youtube? `• YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? '• YouTube off ('+counts.youtube+')':'• YouTube off')}
-  <span className="ml-2 opacity-60" title="Based on included tracks">ℹ︎</span>
-      {updatedAgo && <span className="ml-2 text-[10px] opacity-60">updated {updatedAgo} ago</span>}
+      <span className="ml-2 opacity-60" title={perSourceTip}>ℹ︎</span>
+      {updatedAgo && <span className="ml-2 text-[10px] opacity-60">updated {updatedAgo} ago {anyStale && <span className="ml-1 px-1.5 py-0.5 rounded bg-yellow-600/30 border border-yellow-400/30">refresh recommended</span>}</span>}
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>
