@@ -1057,13 +1057,22 @@ function TasteSummaryCard(){
   if (included.youtube && ds.youtube?.lastFetch) includedDates.push(parseDt(ds.youtube.lastFetch));
   const latestMs = includedDates.filter(Boolean).sort((a,b)=> b-a)[0] || null;
   const updatedAgo = latestMs? (()=>{ const mins=Math.max(0, Math.round((Date.now()-latestMs)/60000)); if(mins<60) return `${mins}m`; const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h`; const days=Math.round(hrs/24); return `${days}d`; })(): null;
-  // If any included source is older than 7 days, show a small badge
-  const anyStale = (()=>{
-    const ages = [];
-    if (included.spotify && ds.spotify?.lastFetch) ages.push(Date.now() - parseDt(ds.spotify.lastFetch));
-    if (included.youtube && ds.youtube?.lastFetch) ages.push(Date.now() - parseDt(ds.youtube.lastFetch));
-    const sevenDays = 7*24*60*60*1000;
-    return ages.some(ms=> ms>sevenDays);
+  // If any included source is older than 7 days, show a small badge; be specific per provider
+  const sevenDays = 7*24*60*60*1000;
+  const sAgeMs = (included.spotify && ds.spotify?.lastFetch) ? (Date.now() - parseDt(ds.spotify.lastFetch)) : null;
+  const yAgeMs = (included.youtube && ds.youtube?.lastFetch) ? (Date.now() - parseDt(ds.youtube.lastFetch)) : null;
+  const staleMap = {
+    spotify: sAgeMs != null && sAgeMs > sevenDays,
+    youtube: yAgeMs != null && yAgeMs > sevenDays
+  };
+  const anyStale = (!!staleMap.spotify) || (!!staleMap.youtube);
+  const staleLabel = (()=>{
+    const names = [];
+    if (staleMap.spotify) names.push('Spotify');
+    if (staleMap.youtube) names.push('YouTube');
+    if (!names.length) return null;
+    if (names.length === 1) return `refresh recommended: ${names[0]}`;
+    return `refresh recommended: ${names.join(' + ')}`;
   })();
   const perSourceTip = (()=>{
     const fmt = (ms)=>{ if(!ms) return '—'; const mins=Math.round(ms/60000); if(mins<60) return `${mins}m`; const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h`; const days=Math.round(hrs/24); return `${days}d`; };
@@ -1088,7 +1097,7 @@ function TasteSummaryCard(){
       {' '}
       {included.youtube? `• YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? '• YouTube off ('+counts.youtube+')':'• YouTube off')}
       <span className="ml-2 opacity-60" title={perSourceTip}>ℹ︎</span>
-      {updatedAgo && <span className="ml-2 text-[10px] opacity-60">updated {updatedAgo} ago {anyStale && <span className="ml-1 px-1.5 py-0.5 rounded bg-yellow-600/30 border border-yellow-400/30">refresh recommended</span>}</span>}
+  {updatedAgo && <span className="ml-2 text-[10px] opacity-60">updated {updatedAgo} ago {anyStale && <span className="ml-1 px-1.5 py-0.5 rounded bg-yellow-600/30 border border-yellow-400/30">{staleLabel||'refresh recommended'}</span>}</span>}
     </div>
     <div className="grid md:grid-cols-2 gap-3 text-[11px]">
       <div>

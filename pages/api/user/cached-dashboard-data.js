@@ -140,7 +140,8 @@ export default async function handler(req, res) {
       } catch {}
 
       const baseSource = {
-        lastFetch: cached.createdAt,
+        // Use profileBuiltAt when available; createdAt is the initial doc time and can be very old
+        lastFetch: cached.profileBuiltAt || cached.createdAt,
         source: 'cached_profile',
         tracksAnalyzed: derivedTracks,
         confidence: effectiveConfidence,

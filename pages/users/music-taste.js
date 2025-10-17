@@ -41,30 +41,30 @@ export default function MusicTastePage() {
       try {
         setLoading(true);
         setError(null);
-        // Use enhanced weighted taste profile (Phase 2) so we show weighted values, not averages
-        const res = await fetch('/api/user/enhanced-taste-profile');
-        if (!res.ok) throw new Error(`Failed to load enhanced taste profile (${res.status})`);
-  const up = await res.json();
+    // Use taste-combined which returns blended genres/sound across sources
+    const res = await fetch('/api/user/taste-combined');
+    if (!res.ok) throw new Error(`Failed to load taste data (${res.status})`);
+    const up = await res.json();
 
-        // Top 5 from weighted genrePreferences -> percentages
-        const rawGenres = Array.isArray(up?.genrePreferences) ? up.genrePreferences : [];
+        // Top 5 genres from unified taste data
+        const rawGenres = Array.isArray(up?.genres) ? up.genres : (Array.isArray(up?.genrePreferences)? up.genrePreferences: []);
         const sorted = rawGenres
-          .filter(g => g && (g.weight != null))
-          .sort((a, b) => (b.weight || 0) - (a.weight || 0))
+          .filter(g => g && (g.final != null || g.weight != null))
+          .sort((a, b) => ((b.final ?? b.weight ?? 0) - (a.final ?? a.weight ?? 0)))
           .slice(0, 5);
-        const totalWeight = sorted.reduce((acc, g) => acc + (g.weight || 0), 0) || 1;
+        const totalWeight = sorted.reduce((acc, g) => acc + ((g.final ?? g.weight) || 0), 0) || 1;
         const topGenres = sorted.map(g => ({
           genre: g.name || g.label || g.genre || 'unknown',
-          percentage: Math.round(((g.weight || 0) / totalWeight) * 100)
+          percentage: Math.round(((((g.final ?? g.weight) || 0) / totalWeight) * 100))
         }));
 
-        // Sound characteristics from weighted values
-        const sc = up?.soundCharacteristics || {};
+        // Sound characteristics from unified taste
+        const sc = up?.sound || up?.soundCharacteristics || {};
         const soundCharacteristics = {
-          energy: Math.round(((sc.energy?.value ?? sc.energy) ?? 0.65) * 100),
-          danceability: Math.round(((sc.danceability?.value ?? sc.danceability) ?? 0.7) * 100),
-          positivity: Math.round(((sc.valence?.value ?? sc.valence) ?? 0.5) * 100),
-          acoustic: Math.round(((sc.acousticness?.value ?? sc.acousticness) ?? 0.3) * 100),
+          energy: Math.round(((sc.energy?.final ?? sc.energy?.value ?? sc.energy) ?? 0.65) * 100),
+          danceability: Math.round(((sc.danceability?.final ?? sc.danceability?.value ?? sc.danceability) ?? 0.7) * 100),
+          positivity: Math.round(((sc.valence?.final ?? sc.valence?.value ?? sc.valence) ?? 0.5) * 100),
+          acoustic: Math.round(((sc.acousticness?.final ?? sc.acousticness?.value ?? sc.acousticness) ?? 0.3) * 100),
         };
 
         const seasonalProfile = up.temporalPattern?.seasonalProfile || up.seasonalProfile || { spring: 25, summer: 25, autumn: 25, winter: 25 };
@@ -72,8 +72,8 @@ export default function MusicTastePage() {
 
         setProfile(normalized);
         setDataSource({
-          spotify: { isReal: !!up?.spotifyConnected, lastFetch: Date.now() },
-          soundstat: { isReal: (up?.soundCharacteristics?.trackCount || 0) > 0 }
+          spotify: { isReal: true, lastFetch: Date.now() },
+          soundstat: { isReal: true }
         });
 
         // Fetch compact taste summary (tracks count, contributions, ranges)
