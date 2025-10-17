@@ -633,12 +633,14 @@ async function processYouTube(db, email, req){
     if (req?._id) {
       await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'audioFeaturesFetched', info:`features=${Array.isArray(feats)? feats.length:0} path=${featPath}` } } });
     }
-    const agg = computeSoundFromFeatures(feats, weightById);
+  const agg = computeSoundFromFeatures(feats, weightById);
     if (agg.values) {
       const now = new Date();
       // Weekly deltas vs previous
       const prof = await db.collection('user_sound_profiles').findOne({ email }, { projection: { soundCharacteristics:1, soundCharacteristicsSummary:1 } });
-      const prev = (prof?.soundCharacteristicsSummary) || (prof?.soundCharacteristics) || null;
+  const prev = (prof?.soundCharacteristicsSummary) || (prof?.soundCharacteristics) || null;
+  const prevSp = Math.max(0, Number(prev?.providerTracks?.spotify || prev?.tracksAnalyzed || 0)) || 0;
+  const providerTracks = { spotify: prevSp, youtube: agg.tracks };
       const wk = {};
       if (prev) {
         for (const k of ['energy','danceability','valence','acousticness']){
@@ -648,7 +650,7 @@ async function processYouTube(db, email, req){
       }
       await db.collection('user_sound_profiles').updateOne(
         { email },
-        { $set: { soundCharacteristics: { ...agg.values, tracksAnalyzed: agg.tracks, lastFetch: now }, soundPreferences: { ...agg.values }, profileBuiltAt: now, 'weeklyDeltas.sound': wk, lastWeeklyDeltaAt: now } },
+  { $set: { soundCharacteristics: { ...agg.values, tracksAnalyzed: agg.tracks, lastFetch: now }, soundCharacteristicsSummary: { ...agg.values, tracksAnalyzed: agg.tracks, providerTracks, lastComputeAt: now }, soundPreferences: { ...agg.values }, profileBuiltAt: now, 'weeklyDeltas.sound': wk, lastWeeklyDeltaAt: now } },
         { upsert: true }
       );
       if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'soundFromMapped', info:`tracks=${agg.tracks}` } } });

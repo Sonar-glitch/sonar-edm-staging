@@ -100,7 +100,9 @@ export default async function handler(req,res){
       const max = Object.values(counts).reduce((m,v)=> v>m? v:m, 1);
       baseArtistsRaw = Object.entries(counts).map(([name,score])=>({ name, weight: +(score/max).toFixed(3) }));
     }
-    const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
+  const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
+  // Optional per-artist source split if worker persisted counts
+  const artistSource = (tasteDoc?.artistSources && typeof tasteDoc.artistSources==='object') ? tasteDoc.artistSources : null;
     const artistNames = new Set([
       ...Object.keys(baseArtistMap),
       ...Object.keys(manual.boosted_artists||{}),
@@ -116,13 +118,15 @@ export default async function handler(req,res){
       const interestCount = interest.artists?.[name] || 0;
       const interestAdj = scaleInterest(interestCount);
       let preFinal = base + manualNet + interestAdj; // no weekly concept for artists currently
-      const final = clamp01(preFinal);
-      artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
+  const final = clamp01(preFinal);
+  const sources = artistSource?.[name] || null; // {spotify:x, youtube:y}
+  artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, sourceShares: sources, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
     }
     const sumArtist = artistRows.reduce((s,a)=> s + a.final, 0) || 1; artistRows.forEach(a=> a.weight = +(a.final / sumArtist).toFixed(4));
 
     // Sound characteristics (baseline only for now; manual & interest placeholders)
-    const scRaw = tasteDoc?.soundCharacteristics || tasteDoc?.soundCharacteristicsSummary || {};
+  const scSum = tasteDoc?.soundCharacteristicsSummary || {};
+  const scRaw = tasteDoc?.soundCharacteristics || scSum || {};
     const scKeys = ['energy','danceability','valence','acousticness'];
     const sound={};
     for(const key of scKeys){
@@ -138,7 +142,7 @@ export default async function handler(req,res){
     }
 
     const tracksAnalyzed = (
-      tasteDoc?.soundCharacteristicsSummary?.tracksAnalyzed ||
+      scSum?.tracksAnalyzed ||
       tasteDoc?.soundCharacteristics?.tracksAnalyzed ||
       tasteDoc?.tracksAnalyzed ||
       tasteDoc?.trackCount ||
@@ -214,7 +218,7 @@ export default async function handler(req,res){
       topTracks,
       recentCombined,
       hints,
-      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, normalization:'final_sum_1', interestScaling:'log_capped_0.18', recentCounts, ...metaDiag }
+      meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, providerTracks: (scSum?.providerTracks||null), lastComputeAt: (scSum?.lastComputeAt||scSum?.lastFetch||null), normalization:'final_sum_1', interestScaling:'log_capped_0.18', recentCounts, ...metaDiag }
     });
   } catch(e){
     console.error('taste-combined error', e);

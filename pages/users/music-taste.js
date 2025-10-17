@@ -26,6 +26,8 @@ export default function MusicTastePage() {
   const [recentTracks, setRecentTracks] = useState([]);
   const [manualOrder, setManualOrder] = useState({ artists: [], tracks: [] });
   const [tasteSummary, setTasteSummary] = useState(null);
+  const [artistInfoByName, setArtistInfoByName] = useState({}); // { [lowerName]: { sourceShares:{spotify,youtube} } }
+  const [tasteHints, setTasteHints] = useState({ artistGenresByName:{} });
 
   // Hard-auth gate: if not authenticated, redirect and render no stats
   useEffect(() => {
@@ -48,6 +50,21 @@ export default function MusicTastePage() {
   const res = await fetch('/api/user/taste-combined');
   if (!res.ok) throw new Error(`Failed to load taste data (${res.status})`);
   const up = await res.json();
+
+  // Build quick lookup for artist source shares for tooltips
+  try{
+    const info = {};
+    if (Array.isArray(up?.artists)) {
+      for (const a of up.artists) {
+        const k = (a?.name||'').toLowerCase(); if(!k) continue;
+        info[k] = { sourceShares: a?.sourceShares||null };
+      }
+    }
+    setArtistInfoByName(info);
+  } catch{}
+
+  // Persist hints for genres-by-artist tooltip
+  try{ setTasteHints(up?.hints || { artistGenresByName:{} }); }catch{}
 
   // Top 5 genres from unified taste data
         const rawGenres = Array.isArray(up?.genres) ? up.genres : (Array.isArray(up?.genrePreferences)? up.genrePreferences: []);
@@ -368,12 +385,23 @@ export default function MusicTastePage() {
                 </div>
               </div>
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {topArtists.map((name, idx)=> (
-                  <li key={name+idx} draggable onDragStart={onDragStart('artist', idx)} onDragOver={onDragOver} onDrop={onDrop('artist', idx)} className="bg-white/5 border border-white/10 rounded-md p-2 flex items-center justify-between" title={(up?.hints?.artistGenresByName?.[name?.toLowerCase?.()]||[]).join(', ')}>
-                    <span className="text-sm text-white/80">{name}</span>
-                    <span className="text-[10px] opacity-60">#{idx+1}</span>
-                  </li>
-                ))}
+                {topArtists.map((name, idx)=> {
+                  const key = String(name||'').toLowerCase();
+                  const shares = artistInfoByName?.[key]?.sourceShares || null;
+                  const sp = Number(shares?.spotify||0)||0; const yt = Number(shares?.youtube||0)||0; const total = sp+yt;
+                  const spPct = total>0? Math.round((sp/total)*100): null; const ytPct = total>0? (100-spPct): null;
+                  const genres = Array.isArray(tasteHints?.artistGenresByName?.[key])? tasteHints.artistGenresByName[key]: [];
+                  const parts = [];
+                  if (total>0) parts.push(`Sources: Spotify ${spPct}% (${sp}) • YouTube ${ytPct}% (${yt})`);
+                  if (genres.length) parts.push(`Genres: ${genres.join(', ')}`);
+                  const title = parts.join(' \n ');
+                  return (
+                    <li key={name+idx} draggable onDragStart={onDragStart('artist', idx)} onDragOver={onDragOver} onDrop={onDrop('artist', idx)} className="bg-white/5 border border-white/10 rounded-md p-2 flex items-center justify-between" title={title}>
+                      <span className="text-sm text-white/80">{name}</span>
+                      <span className="text-[10px] opacity-60">#{idx+1}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
 
@@ -394,7 +422,8 @@ export default function MusicTastePage() {
 
             {/* Real lists: Artists & Recent Tracks */}
             <section className="mt-6">
-              <h2 className="text-lg font-medium mb-2">Recent Tracks</h2>
+              <h2 className="text-lg font-medium mb-2">Recently Liked</h2>
+              <div className="text-[11px] text-white/50 mb-1">Includes Spotify recent plays and YouTube Likes/selected playlists. Timestamps reflect when the play/like was recorded by the source.</div>
               {recentTracks.length===0 ? (
                 <div className="text-sm text-white/50">No recent play data.</div>
               ) : (
