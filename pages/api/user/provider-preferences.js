@@ -20,17 +20,22 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     try {
-      const { provider, include, youtubePlaylists } = req.body || {};
+      const body = req.body || {};
+      const { provider, include, youtubePlaylists } = body;
       const query = { $or:[ { userEmail: email }, { email } ] };
       const update = { $set: { userEmail: email } };
-      if (provider && typeof include === 'boolean') {
+      const hasProviderUpdate = (typeof provider === 'string') && (typeof include === 'boolean');
+      if (hasProviderUpdate) {
         update.$set[`providerInclusion.${provider}`] = include;
       }
-      if (Array.isArray(youtubePlaylists)) {
+      const hasPlaylistUpdate = Array.isArray(youtubePlaylists);
+      if (hasPlaylistUpdate) {
         update.$set['providerInclusion.youtubePlaylists'] = youtubePlaylists.map(String);
       }
-      if (!update.$set['providerInclusion.youtubePlaylists'] && !update.$set[`providerInclusion.${provider}`])
-        return res.status(400).json({ error: 'Bad request' });
+      if (!hasProviderUpdate && !hasPlaylistUpdate) {
+        return res.status(400).json({ error: 'Bad request', hint: 'Provide provider+include or youtubePlaylists' });
+      }
+      try { console.info('[provider-preferences:post]', { email, provider, include, playlistsCount: Array.isArray(youtubePlaylists)? youtubePlaylists.length: undefined }); } catch {}
       await coll.updateOne(query, update, { upsert: true });
       const doc = await coll.findOne(query, { projection: { providerInclusion:1 } });
       return res.status(200).json({ ok: true, providerInclusion: doc?.providerInclusion||{} });
