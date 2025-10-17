@@ -556,6 +556,7 @@ function ConnectedServicesCard(){
   const [services,setServices]=useState(null);
   const [dash,setDash]=useState(null);
   const [taste,setTaste]=useState(null);
+  const [tsMeta,setTsMeta]=useState(null); // compact taste-summary for counts alignment
   const [prefs,setPrefs]=useState({});
   const [busy,setBusy]=useState(null); // provider key during action
   const [ytNudge,setYtNudge]=useState(null); // legacy inline hint (kept but superseded by modal)
@@ -604,13 +605,14 @@ function ConnectedServicesCard(){
 
   // helper to (re)load service state + counts + preferences
   const loadAll = async()=>{
-    const [s,cd,tp,pf] = await Promise.all([
+    const [s,cd,tp,pf,ts] = await Promise.all([
       fetch('/api/user/services-status').then(r=> r.ok?r.json():null),
       fetch('/api/user/cached-dashboard-data').then(r=> r.ok?r.json():null),
       fetch('/api/user/taste-profile').then(r=> r.ok?r.json():null),
       fetch('/api/user/provider-preferences').then(r=> r.ok?r.json():null),
+      fetch('/api/user/taste-summary').then(r=> r.ok?r.json():null),
     ]);
-    setServices(s?.services||null); setDash(cd); setTaste(tp); setPrefs(pf?.providerInclusion||{});
+    setServices(s?.services||null); setDash(cd); setTaste(tp); setPrefs(pf?.providerInclusion||{}); setTsMeta(ts||null);
   };
 
   // Open playlist selector and load playlists/selection
@@ -775,14 +777,21 @@ function ConnectedServicesCard(){
     const connected = !!services?.[k]?.connected;
     // Only show counts sourced from that provider; do not inherit global taste counts
     if(k==='spotify'){
-      return connected ? (getNumeric(ds.spotify) || 0) : 0;
+      if(!connected) return 0;
+      const cached = (getNumeric(ds.spotify) || 0);
+      if(cached>0) return cached;
+      // fallback to taste-summary rawCounts when cache omitted
+      const tsCount = tsMeta?.rawCounts?.spotify || 0;
+      return tsCount;
     }
     if(k==='youtube'){
       // YouTube may expose items array; prefer numeric fields first
       const ytNum = getNumeric(ds.youtube);
       if(ytNum>0) return ytNum;
       const itemsLen = Array.isArray(ds?.youtube?.items)? ds.youtube.items.length: 0;
-      return itemsLen || 0;
+      if(itemsLen>0) return itemsLen;
+      const tsCount = (tsMeta?.rawCounts?.youtubeLikes||0) + (tsMeta?.rawCounts?.youtubePlaylists||0);
+      return tsCount || 0;
     }
     // Apple Music & SoundCloud not wired yet => always 0 (until real ingestion exists)
     return 0;
@@ -1756,17 +1765,20 @@ function TracksAndArtistsPanel(){
     spotify: (ds?.spotify?.tracksAnalyzed||ds?.spotify?.trackCount||0),
     youtube: (ds?.youtube?.tracksAnalyzed||ds?.youtube?.trackCount||0)
   };
+  const SourceIcon = ({k, className=''})=> (
+    <span className={"inline-block align-middle rounded-sm w-3 h-3 mr-1 " + className} style={{background: k==='spotify'? '#1DB954' : k==='youtube'? '#FF0000' : k==='apple'? '#FA2450' : k==='soundcloud'? '#ff5500' : '#888'}} title={k} />
+  );
   return <div className="space-y-6">
     <h2 className="text-lg font-bold" style={{color:'#00FFFF'}}>Artists & Tracks</h2>
-    <div className="text-[11px] opacity-70">Sources: {included.spotify? `Spotify ${counts.spotify||0}`:'Spotify off'} • {included.youtube? `YouTube ${counts.youtube||0}`:'YouTube off'}</div>
+    <div className="text-[11px] opacity-70">Sources: {included.spotify? <><SourceIcon k="spotify" />Spotify {counts.spotify||0}</> : <>Spotify off</> } • {included.youtube? <><SourceIcon k="youtube" />YouTube {counts.youtube||0}</> : <>YouTube off</>} • <SourceIcon k="apple" />Apple Music (soon) • <SourceIcon k="soundcloud" />SoundCloud (soon)</div>
     {loading && <Card><CardContent className="text-xs opacity-60">Loading artists & tracks…</CardContent></Card>}
     {error && <Card><CardContent className="text-xs text-red-400">Failed: {error}</CardContent></Card>}
     {!loading && !error && <>
       <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Artists (Weighted)</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderA(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderA?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">{included.spotify? `Showing ${artists.length}`:'Spotify excluded'}</span></div></div>{included.spotify? <div className="grid sm:grid-cols-2 gap-2">{artists.map((a,idx)=> <div key={a.name} draggable={reorderA && idx<10} onDragStart={()=> onDragStart('artists', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('artists', idx)} className="flex items-center justify-between text-xs bg-white/5 rounded px-2 py-1"><span className="capitalize flex-1 truncate">{a.name}</span><span className="tabular-nums text-pink-300 mr-2">{Math.round((a.final||a.weight||0)*100)}%</span></div>)}</div> : <div className="text-[11px] opacity-60">Turn on Spotify in Connected Services to show artists.</div>}{reorderA && included.spotify && <div className="flex justify-end"><button disabled={saving} onClick={saveReorderArtists} className="text-[10px] px-3 py-1 rounded bg-[#123] border border-cyan-600/40">{saving?'Saving…':'Save Order (Top 10)'}</button></div>}</CardContent></Card>
 
       <div className="grid md:grid-cols-2 gap-4">
-  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Tracks</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderT(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderT?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">{included.spotify? (tracks.length||'—') : 'Spotify excluded'}</span></div></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{included.spotify? (tracks.length? tracks.map((t,idx)=> <div key={t.id||t.uri||t.name} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('tracks', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('tracks', idx)} className="flex justify-between gap-3 items-center"><span className="truncate">{t.name||t.track||'unknown'}</span><span className="opacity-60 truncate max-w-[120px] text-right flex-1">{t.artist||t.artists?.[0]?.name||''}</span></div>): <div className="opacity-60">No track data — connect Spotify on Settings to populate.</div>) : <div className="opacity-60">Turn on Spotify in Connected Services to show tracks.</div>}</div></CardContent></Card>
-  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Recent Tracks</h3><span className="text-[10px] opacity-60">{included.spotify? (recent.length || '—') : 'Spotify excluded'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{included.spotify? (recent.length? recent.map((t,idx)=> <div key={(t.playedAt||t.played_at||'')+ (t.id||t.name)} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('recent', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('recent', idx)} className="flex justify-between gap-3 items-center"><span className="truncate">{t.name||'unknown'}</span><span className="opacity-40">{t.playedAt||t.played_at? new Date(t.playedAt||t.played_at).toLocaleDateString(): ''}</span></div>): <div className="opacity-40">No recent play data</div>) : <div className="opacity-60">Turn on Spotify in Connected Services to show recent plays.</div>}</div></CardContent></Card>
+  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Top Tracks</h3><div className="flex items-center gap-2"><button onClick={()=> setReorderT(v=>!v)} className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">{reorderT?'Done':'Reorder'}</button><span className="text-[10px] opacity-60">{included.spotify? (tracks.length||'—') : 'Spotify excluded'}</span></div></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{included.spotify? (tracks.length? tracks.map((t,idx)=> <div key={t.id||t.uri||t.name} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('tracks', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('tracks', idx)} className="flex justify-between gap-3 items-center"><span className="truncate flex items-center"><SourceIcon k="spotify" /><span className="truncate">{t.name||t.track||'unknown'}</span></span><span className="opacity-60 truncate max-w-[120px] text-right flex-1">{t.artist||t.artists?.[0]?.name||''}</span></div>): <div className="opacity-60">No track data — connect Spotify on Settings to populate.</div>) : <div className="opacity-60">Turn on Spotify in Connected Services to show tracks.</div>}</div><div className="text-[10px] opacity-60 mt-1"><SourceIcon k="spotify" />Spotify • <SourceIcon k="youtube" />YouTube • <SourceIcon k="apple" />Apple • <SourceIcon k="soundcloud" />SoundCloud</div></CardContent></Card>
+  <Card><CardContent className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-semibold text-sm">Recent Tracks</h3><span className="text-[10px] opacity-60">{included.spotify? (recent.length || '—') : 'Spotify excluded'}</span></div><div className="space-y-1 max-h-64 overflow-auto text-[11px]">{included.spotify? (recent.length? recent.map((t,idx)=> <div key={(t.playedAt||t.played_at||'')+ (t.id||t.name)} draggable={reorderT && idx<10} onDragStart={()=> onDragStart('recent', idx)} onDragOver={onDragOver} onDrop={()=> onDrop('recent', idx)} className="flex justify-between gap-3 items-center"><span className="truncate flex items-center"><SourceIcon k="spotify" /><span className="truncate">{t.name||'unknown'}</span></span><span className="opacity-40">{t.playedAt||t.played_at? new Date(t.playedAt||t.played_at).toLocaleDateString(): ''}</span></div>): <div className="opacity-40">No recent play data</div>) : <div className="opacity-60">Turn on Spotify in Connected Services to show recent plays.</div>}</div><div className="text-[10px] opacity-60 mt-1"><SourceIcon k="spotify" />Spotify • <SourceIcon k="youtube" />YouTube • <SourceIcon k="apple" />Apple • <SourceIcon k="soundcloud" />SoundCloud</div></CardContent></Card>
       </div>
       {reorderT && <div className="flex justify-end mt-2"><button disabled={saving} onClick={saveReorderTracks} className="text-[10px] px-3 py-1 rounded bg-[#123] border border-cyan-600/40">{saving?'Saving…':'Save Order (Top 10)'}</button></div>}
       
