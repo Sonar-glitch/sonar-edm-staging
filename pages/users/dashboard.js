@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useContext, useMemo, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 // Lazy load worker status panel (admin-only) to avoid impacting initial dashboard TTI
 const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerStatusPanel'), { ssr:false, loading:()=> <div className="text-[10px] opacity-60">Loading worker telemetry…</div> });
