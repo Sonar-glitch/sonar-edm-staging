@@ -581,9 +581,19 @@ async function processYouTube(db, email, req){
   }
 }
 
-async function runOnce(){
+async function runOnce(filter){
   const { db } = await connectToDatabase();
-  const reqDoc = await db.collection('provider_refresh_requests').findOneAndDelete({}, { sort: { requestedAt: 1 } });
+  // If a filter is provided (e.g., { provider:'youtube', userEmail: 'me@example.com' }),
+  // prioritize draining that specific request first for a snappier inline UX.
+  let query = {};
+  if (filter && (filter.provider || filter.userEmail)) {
+    query = { ...(filter.provider ? { provider: filter.provider } : {}), ...(filter.userEmail ? { userEmail: (filter.userEmail||'').toLowerCase() } : {}) };
+  }
+  let reqDoc = await db.collection('provider_refresh_requests').findOneAndDelete(query, { sort: { requestedAt: 1 } });
+  // Fallback to any request if a targeted one wasn't found
+  if (!reqDoc.value && (filter && (filter.provider || filter.userEmail))) {
+    reqDoc = await db.collection('provider_refresh_requests').findOneAndDelete({}, { sort: { requestedAt: 1 } });
+  }
   const r = reqDoc.value;
   if (!r) return false;
   try {

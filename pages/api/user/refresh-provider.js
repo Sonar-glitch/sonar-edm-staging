@@ -33,7 +33,7 @@ export default async function handler(req,res){
           console.log('[api] refresh-provider: inline runOnce start', { provider, email });
           // Drain a few items to ensure the just-queued request is handled
           for (let i=0;i<5;i++) {
-            const had = await mod.runOnce();
+            const had = await mod.runOnce({ provider, userEmail: email });
             if (!had) break;
           }
           console.log('[api] refresh-provider: inline runOnce done/drained', { provider, email });
