@@ -569,6 +569,7 @@ function ConnectedServicesCard(){
   const [ytPlError,setYtPlError]=useState(null);
   const [ytPlList,setYtPlList]=useState([]);
   const [ytPlSel,setYtPlSel]=useState([]);
+  const [ytPlSource,setYtPlSource]=useState(null); // 'live' or 'library'
   const [toasts,setToasts]=useState([]);
   const [ytNeedsChannel,setYtNeedsChannel]=useState(false);
   const [ytApiDisabled,setYtApiDisabled]=useState(null); // {consoleUrl, projectId}
@@ -617,11 +618,12 @@ function ConnectedServicesCard(){
     try{
       setYtPlError(null); setYtPlLoading(true); setYtPlModalOpen(true);
       // Prefer live fetch to reflect the current root playlists directly from YouTube
-      const r = await fetch('/api/user/youtube-playlists?live=1');
+  const r = await fetch('/api/user/youtube-playlists?live=1');
       if(!r.ok) throw new Error('Failed to load playlists ('+r.status+')');
       const j = await r.json();
       setYtPlList(Array.isArray(j.playlists)? j.playlists: []);
       setYtPlSel(Array.isArray(j.selected)? j.selected: []);
+  setYtPlSource(j?.source||null);
     } catch(e){ setYtPlError(e.message||String(e)); }
     finally{ setYtPlLoading(false); }
   };
@@ -631,6 +633,8 @@ function ConnectedServicesCard(){
       setYtPlSaving(true); setYtPlError(null);
       const r = await fetch('/api/user/youtube-playlists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ playlists: ytPlSel }) });
       if(!r.ok) throw new Error('Failed to save selection ('+r.status+')');
+      // Ensure YouTube is included once user has explicitly chosen playlists
+      try{ await fetch('/api/user/provider-preferences',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube', include:true }) }); setPrefs(p=> ({ ...(p||{}), youtube:true })); } catch{}
       // Notify other panels (e.g., Taste Summary) that playlist selection changed
       try { window.dispatchEvent(new CustomEvent('provider-prefs-changed', { detail:{ provider:'youtube', playlists: ytPlSel } })); } catch {}
       // Trigger a refresh to ingest selected playlist tracks
@@ -952,6 +956,7 @@ function ConnectedServicesCard(){
         <div className="rounded-2xl bg-[var(--tiko-page-bg)] border border-white/10 shadow-xl max-w-lg w-full mx-4 p-5 space-y-4">
           <div className="text-lg font-bold">Select YouTube playlists</div>
           <div className="text-[12px] opacity-80">Choose playlists to include. We always import your Likes; selected playlists add more tracks.</div>
+          {ytPlSource && <div className="text-[11px] opacity-60">Loaded from {ytPlSource==='live'? 'YouTube' : 'cache'}</div>}
           {ytPlError && <div className="text-[12px] text-red-400">{ytPlError}</div>}
           {ytPlLoading
             ? <div className="text-[12px] opacity-70">Loading playlists…</div>
