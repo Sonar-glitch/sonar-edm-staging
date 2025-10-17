@@ -133,6 +133,13 @@ async function processSpotify(db, email, req){
   })();
 
   // Persist in user_sound_profiles and cached-dashboard-style shape
+  // Also persist per-artist counts for Spotify and providerTracks.spotify for sound summary
+  const spArtistSources = counts; // map name->count
+  const now = new Date();
+  const profPrev = await db.collection('user_sound_profiles').findOne({ email }, { projection: { soundCharacteristicsSummary:1, artistSources:1 } });
+  const prevSummary = profPrev?.soundCharacteristicsSummary || {};
+  const prevYt = Math.max(0, Number(prevSummary?.providerTracks?.youtube||0)) || 0;
+  const providerTracks = { spotify: trackCount, youtube: prevYt };
   await db.collection('user_sound_profiles').updateOne(
     { email },
     { $set: {
@@ -141,9 +148,11 @@ async function processSpotify(db, email, req){
         topArtists: derivedTopArtists,
         trackCount,
         tracksAnalyzed: Math.max(trackCount, 0),
-        profileBuiltAt: new Date(),
+        profileBuiltAt: now,
         expiresAt,
-        genreSources: { ...(spGenreWeights && Object.keys(spGenreWeights).length? { spotify: spGenreWeights }: {}) }
+        genreSources: { ...(spGenreWeights && Object.keys(spGenreWeights).length? { spotify: spGenreWeights }: {}) },
+        'artistSources.spotify': spArtistSources,
+        soundCharacteristicsSummary: { ...(prevSummary||{}), providerTracks, lastFetch: now }
       }
     },
     { upsert: true }
@@ -356,7 +365,10 @@ async function processYouTube(db, email, req){
   const r = await fetch(url.toString(), { headers });
   if (!r.ok) { let t=null; try { t = await r.text(); } catch {}; console.warn('[worker] youtube: videos?myRating=like failed', { status: r.status, body:(t||'').slice(0,300) }); if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'myRatingError', info:`status=${r.status}`, errorBody:(t||'').slice(0,300) } } }); break; }
         const j = await r.json();
-        likes.push(...(Array.isArray(j?.items)? j.items : []));
+  const arr = Array.isArray(j?.items)? j.items : [];
+  // Mark that these entries don't have a reliable like timestamp; stamp firstSeen
+  for (const it of arr) { if (it && !it.snippet) it.snippet = {}; if (it && it.snippet && !it.snippet.firstSeen) it.snippet.firstSeen = new Date().toISOString(); }
+  likes.push(...arr);
         next = j?.nextPageToken;
         if (!next) break;
       }
@@ -440,6 +452,8 @@ async function processYouTube(db, email, req){
       const iso = src?.contentDetails?.duration || null;
       lib[i].durationISO = iso;
       lib[i].durationSec = iso ? parseISODurationToSeconds(iso) : null;
+      // If publishedAt is the video publish time (fallback path), use firstSeen as addedAt
+      if (!lib[i].addedAt && src?.snippet?.firstSeen) lib[i].addedAt = src.snippet.firstSeen;
     }
   }
 
@@ -518,12 +532,16 @@ async function processYouTube(db, email, req){
           const headers = { Authorization: `Bearer ${tokenInfo.accessToken}` };
           const uniq = Array.from(new Set(trackIds.filter(Boolean)));
           const artistIds = [];
+          const ytArtistCountByName = {};
           for(let i=0;i<uniq.length;i+=50){
             try {
               const r = await fetch(`https://api.spotify.com/v1/tracks?ids=${encodeURIComponent(uniq.slice(i,i+50).join(','))}`, { headers });
               if(!r.ok) break; const j=await r.json();
               const arr = Array.isArray(j?.tracks)? j.tracks: [];
-              for(const t of arr){ (Array.isArray(t.artists)? t.artists: []).forEach(a=> a?.id && artistIds.push(a.id)); }
+              for(const t of arr){
+                const arts = Array.isArray(t.artists)? t.artists: [];
+                arts.forEach(a=> { if(a?.id) artistIds.push(a.id); const nm=(a?.name||'').toLowerCase(); if(nm) ytArtistCountByName[nm]=(ytArtistCountByName[nm]||0)+1; });
+              }
             } catch{}
           }
           const uniqArtists = Array.from(new Set(artistIds));
@@ -554,7 +572,7 @@ async function processYouTube(db, email, req){
           genrePrefs.sort((a,b)=> b.weight-a.weight);
           await db.collection('user_sound_profiles').updateOne(
             { email },
-            { $set: { genreSources: merged, genrePreferences: genrePrefs, genreUpdatedAt: now, youtubeMappedTrackIds: trackIds.slice(0,500) }, $setOnInsert: { createdAt: now } },
+            { $set: { genreSources: merged, genrePreferences: genrePrefs, genreUpdatedAt: now, youtubeMappedTrackIds: trackIds.slice(0,500), 'artistSources.youtube': ytArtistCountByName }, $setOnInsert: { createdAt: now } },
             { upsert: true }
           );
           if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'genreSourcesUpdated', info:`ytGenres=${Object.keys(ytGenres).length}` } } });

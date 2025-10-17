@@ -21,10 +21,12 @@ export default async function handler(req,res){
     const session = await getServerSession(req,res,authOptions);
     if(!session?.user?.email) return res.status(401).json({ error:'Unauthorized' });
     const userKey = (session.user.id || session.user.email).toLowerCase();
-    const { db } = await connectToDatabase();
+  const { db } = await connectToDatabase();
 
     // Collections
   const tasteDoc = await db.collection('user_sound_profiles').findOne({ $or:[{ userId:userKey }, { email:userKey }] }); // baseline + weekly
+  const prefsDoc = await db.collection('user_taste_profiles').findOne({ $or:[{ userId:userKey }, { userEmail: session.user.email.toLowerCase() }] }, { projection:{ providerInclusion:1 } });
+  const incl = prefsDoc?.providerInclusion || {};
   // Prefer unified taste profile store for manual overrides; fall back to legacy collection
   const tasteProfileDoc = await db.collection('user_taste_profiles').findOne({ $or:[{ userId:userKey }, { userEmail: session.user.email.toLowerCase() }] }, { projection:{ manual_adjustments:1, manualGenreOverrides:1 } });
   const manualLegacyDoc = await db.collection('user_manual_adjustments').findOne({ userKey });
@@ -42,6 +44,25 @@ export default async function handler(req,res){
   const overrides = {}; // ignore deprecated absolute overrides to keep views in sync
     const interest = fullProfile?.incrementalInterest || { genres:{}, artists:{} };
   const weekly = tasteDoc?.weeklyDeltas || {};
+
+    // Opportunistic: auto-queue refresh when stale or missing
+    try {
+      const ctrl = await db.collection('meta').findOne({ key:'sync-controls' }) || {};
+      const spTTL = Number(ctrl.spotifyTTLMinutes)||60; const ytTTL = Number(ctrl.youtubeTTLMinutes)||1440;
+      const libYT = await db.collection('user_provider_library').findOne({ $or:[ { email:userKey }, { userId:userKey } ], provider:'youtube' }, { projection: { updatedAt:1, items:1 } });
+      const now = Date.now();
+      const lastYT = libYT?.updatedAt? new Date(libYT.updatedAt).getTime(): 0;
+      const ytStale = (incl.youtube===true) && (!lastYT || (now-lastYT) > ytTTL*60*1000);
+      const ytGenresMissing = (incl.youtube===true) && (!tasteDoc?.genreSources?.youtube || Object.keys(tasteDoc.genreSources.youtube||{}).length===0);
+      if (ytStale || ytGenresMissing) {
+        await db.collection('provider_refresh_requests').insertOne({ provider:'youtube', userEmail: session.user.email.toLowerCase(), requestedAt: new Date() });
+      }
+      const lastSP = tasteDoc?.expiresAt? new Date(tasteDoc.expiresAt).getTime(): 0;
+      const spStale = (incl.spotify!==false) && (!lastSP || (now-lastSP) > spTTL*60*1000);
+      if (spStale) {
+        await db.collection('provider_refresh_requests').insertOne({ provider:'spotify', userEmail: session.user.email.toLowerCase(), requestedAt: new Date() });
+      }
+    } catch {}
 
     // Build base genres list
   const rawGenres = Array.isArray(tasteDoc?.genrePreferences) ? tasteDoc.genrePreferences : (Array.isArray(tasteDoc?.topGenres)? tasteDoc.topGenres: []);
@@ -101,7 +122,7 @@ export default async function handler(req,res){
       baseArtistsRaw = Object.entries(counts).map(([name,score])=>({ name, weight: +(score/max).toFixed(3) }));
     }
   const baseArtistMap={}; baseArtistsRaw.forEach(a=>{ const name=(a.name||a.artist||'').toLowerCase(); if(!name) return; const w=(a.weight||a.score||a.value||0); baseArtistMap[name]= w>1? w/100: w; });
-  // Optional per-artist source split if worker persisted counts
+  // Optional per-artist counts per source if worker persisted
   const artistSource = (tasteDoc?.artistSources && typeof tasteDoc.artistSources==='object') ? tasteDoc.artistSources : null;
     const artistNames = new Set([
       ...Object.keys(baseArtistMap),
@@ -119,8 +140,10 @@ export default async function handler(req,res){
       const interestAdj = scaleInterest(interestCount);
       let preFinal = base + manualNet + interestAdj; // no weekly concept for artists currently
   const final = clamp01(preFinal);
-  const sources = artistSource?.[name] || null; // {spotify:x, youtube:y}
-  artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, sourceShares: sources, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
+  const srcCounts = artistSource?.[name] || null; // {spotify:x, youtube:y}
+  const spc = Number(srcCounts?.spotify||0)||0; const ytc = Number(srcCounts?.youtube||0)||0; const totc = spc+ytc;
+  const shares = totc>0? { spotify: +(spc/totc).toFixed(3), youtube: +(ytc/totc).toFixed(3) } : null;
+  artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, trackCounts:{ spotify: spc, youtube: ytc, total: totc }, sourceShares: shares, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
     }
     const sumArtist = artistRows.reduce((s,a)=> s + a.final, 0) || 1; artistRows.forEach(a=> a.weight = +(a.final / sumArtist).toFixed(4));
 

@@ -26,7 +26,7 @@ export default function MusicTastePage() {
   const [recentTracks, setRecentTracks] = useState([]);
   const [manualOrder, setManualOrder] = useState({ artists: [], tracks: [] });
   const [tasteSummary, setTasteSummary] = useState(null);
-  const [artistInfoByName, setArtistInfoByName] = useState({}); // { [lowerName]: { sourceShares:{spotify,youtube} } }
+  const [artistInfoByName, setArtistInfoByName] = useState({}); // { [lowerName]: { trackCounts:{spotify,youtube,total} } }
   const [tasteHints, setTasteHints] = useState({ artistGenresByName:{} });
 
   // Hard-auth gate: if not authenticated, redirect and render no stats
@@ -57,7 +57,7 @@ export default function MusicTastePage() {
     if (Array.isArray(up?.artists)) {
       for (const a of up.artists) {
         const k = (a?.name||'').toLowerCase(); if(!k) continue;
-        info[k] = { sourceShares: a?.sourceShares||null };
+        info[k] = { trackCounts: a?.trackCounts||null };
       }
     }
     setArtistInfoByName(info);
@@ -387,12 +387,11 @@ export default function MusicTastePage() {
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {topArtists.map((name, idx)=> {
                   const key = String(name||'').toLowerCase();
-                  const shares = artistInfoByName?.[key]?.sourceShares || null;
-                  const sp = Number(shares?.spotify||0)||0; const yt = Number(shares?.youtube||0)||0; const total = sp+yt;
-                  const spPct = total>0? Math.round((sp/total)*100): null; const ytPct = total>0? (100-spPct): null;
+                  const counts = artistInfoByName?.[key]?.trackCounts || null;
+                  const sp = Number(counts?.spotify||0)||0; const yt = Number(counts?.youtube||0)||0; const total = sp+yt;
                   const genres = Array.isArray(tasteHints?.artistGenresByName?.[key])? tasteHints.artistGenresByName[key]: [];
                   const parts = [];
-                  if (total>0) parts.push(`Sources: Spotify ${spPct}% (${sp}) • YouTube ${ytPct}% (${yt})`);
+                  if (total>0) parts.push(`Tracks: Spotify ${sp} • YouTube ${yt} • Total ${total}`);
                   if (genres.length) parts.push(`Genres: ${genres.join(', ')}`);
                   const title = parts.join(' \n ');
                   return (
