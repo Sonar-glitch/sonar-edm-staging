@@ -501,7 +501,8 @@ function AdminControlsModal({ onClose }){
         jitterPct:j.jitterPct??20,
         spotifyTrackLimit:j.spotifyTrackLimit??50,
         youtubeLikesLimit:j.youtubeLikesLimit??50,
-        youtubePlaylistsLimit:j.youtubePlaylistsLimit??50
+    youtubePlaylistsLimit:j.youtubePlaylistsLimit??50,
+    ytRecencyHalfLifeDays: j.ytRecencyHalfLifeDays??90
       }); } else { const msg = `Admin controls unavailable (${r.status})`; if(!dead) setLoadError(msg); } } catch(e){ if(!dead) setLoadError(e.message||'Failed to load admin controls'); } finally { if(!dead) setLoading(false);} })(); return ()=>{dead=true}; },[]);
   const save= async()=>{ try{ setSaving(true); await fetch('/api/admin/sync-controls',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg) }); } finally { setSaving(false);} };
   const doRefresh= async(provider)=>{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider }) }); };
@@ -529,6 +530,7 @@ function AdminControlsModal({ onClose }){
               <label className="flex items-center justify-between gap-2"><span>Spotify track cap</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.spotifyTrackLimit} onChange={e=> setCfg({...cfg, spotifyTrackLimit: Math.max(1,Math.min(50,Number(e.target.value)||50))})} /></label>
               <label className="flex items-center justify-between gap-2"><span>YT likes cap</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.youtubeLikesLimit} onChange={e=> setCfg({...cfg, youtubeLikesLimit: Math.max(1,Math.min(50,Number(e.target.value)||50))})} /></label>
               <label className="flex items-center justify-between gap-2"><span>YT playlists cap</span><input type="number" className="w-24 bg-white/10 rounded px-2 py-1" value={cfg.youtubePlaylistsLimit} onChange={e=> setCfg({...cfg, youtubePlaylistsLimit: Math.max(1,Math.min(50,Number(e.target.value)||50))})} /></label>
+              <label className="flex items-center justify-between gap-2"><span>YT recency half-life (days)</span><input type="number" className="w-28 bg-white/10 rounded px-2 py-1" value={cfg.ytRecencyHalfLifeDays} onChange={e=> setCfg({...cfg, ytRecencyHalfLifeDays: Math.max(7,Math.min(365,Number(e.target.value)||90))})} /></label>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" className="rounded-full px-3 py-1 text-[11px]" disabled={saving} onClick={save}>{saving? 'Saving…':'Save'}</Button>
@@ -1128,7 +1130,7 @@ function TasteSummaryCard(){
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>
-        <div className="flex items-baseline justify-between mb-1" title="Sound from your tracks; YouTube joins when included">
+        <div className="flex items-baseline justify-between mb-1" title={(()=>{ const ta=(data?.meta?.tracksAnalyzed||data?.tracksAnalyzed||0); return `Sound from your tracks; YouTube joins when included. Tracks contributing: ${ta}`; })()}>
           <div className="text-[10px] uppercase opacity-60">Sound</div>
           {dimSound && (dimSound.budget!=null || dimSound.estimate!=null) && (
             <div className="text-[10px] opacity-70">contribution {dimSound.estimate??'—'}% • up to {dimSound.budget??'—'}%</div>

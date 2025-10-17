@@ -171,8 +171,17 @@ export default async function handler(req,res){
           source: 'youtube'
         }));
       recentCounts.youtube = yt.length;
-      recentCombined = [...sp, ...yt]
-        .filter(x=> !!x.name)
+      // Merge and de-duplicate: prefer (id+source), fallback to name|artist key
+      const merged = [...sp, ...yt].filter(x=> !!x.name);
+      const seen = new Set();
+      const deduped = [];
+      for (const t of merged) {
+        const key = (t.id && t.source) ? `id:${t.id}|${t.source}` : `na:${String(t.name||'').toLowerCase()}|${String(t.artist||'').toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        deduped.push(t);
+      }
+      recentCombined = deduped
         .sort((a,b)=> new Date(b.when||0) - new Date(a.when||0))
         .slice(0, 30);
     } catch{}

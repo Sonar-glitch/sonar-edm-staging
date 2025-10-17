@@ -586,7 +586,12 @@ async function processYouTube(db, email, req){
       }
     }
     const nowMs = Date.now();
-    const HALF_LIFE_DAYS = Number(process.env.YT_RECENCY_HALFLIFE_DAYS||90);
+    // Allow runtime override from admin sync-controls: ytRecencyHalfLifeDays
+    let HALF_LIFE_DAYS = Number(process.env.YT_RECENCY_HALFLIFE_DAYS||90);
+    try{
+      const sc = await db.collection('meta').findOne({ key:'sync-controls' }, { projection:{ ytRecencyHalfLifeDays:1 } });
+      if (sc && Number.isFinite(Number(sc.ytRecencyHalfLifeDays))) HALF_LIFE_DAYS = Number(sc.ytRecencyHalfLifeDays);
+    } catch{}
     const halfLifeMs = HALF_LIFE_DAYS * 24*60*60*1000;
     const weightById = {};
     for (const m of mappingItems) {
