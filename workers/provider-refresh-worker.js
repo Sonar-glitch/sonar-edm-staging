@@ -575,6 +575,10 @@ async function processYouTube(db, email, req){
     if (!tokenInfo?.accessToken) tokenInfo = await getSpotifyAppToken();
     if (!tokenInfo?.accessToken) return;
     const feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
+    // Log feature count for diagnostics
+    if (req?._id) {
+      await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'audioFeaturesFetched', info:`features=${Array.isArray(feats)? feats.length:0}` } } });
+    }
     const weightById = {}; for (const id of trackIds) weightById[id] = (weightById[id]||0)+1;
     const agg = computeSoundFromFeatures(feats, weightById);
     if (agg.values) {
@@ -595,6 +599,9 @@ async function processYouTube(db, email, req){
         { upsert: true }
       );
       if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'soundFromMapped', info:`tracks=${agg.tracks}` } } });
+    } else {
+      // Explicitly record skip to make diagnostics clear
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'soundFromMapped', info:'skipped_no_features' } } });
     }
   } catch (e) {
     console.warn('[worker] youtube: sound compute error', e.message);
