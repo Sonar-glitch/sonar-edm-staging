@@ -34,18 +34,12 @@ export default async function handler(req, res) {
     // Small grace window (15m) allows slightly expired data to still serve while refresh is queued
     const now = new Date();
     const graceWindow = new Date(Date.now() - 15 * 60 * 1000);
-    // Broader lookup: some documents may have stored email instead of userId or variant keys
-    const cached = await db.collection('user_sound_profiles').findOne({
-        $and: [
-          { expiresAt: { $gt: graceWindow } },
-          { $or: [
-            { userId },
-            { userId: normalizedEmail },
-            { email: normalizedEmail },
-            { email: session.user.email }
-          ] }
-        ]
-      });
+    // Lookup latest profile regardless of expiry; use TTL only for isReal gating to avoid counts dropping to 0
+    const cached = await db.collection('user_sound_profiles')
+      .find({ $or: [ { userId }, { userId: normalizedEmail }, { email: normalizedEmail }, { email: session.user.email } ] })
+      .sort({ profileBuiltAt: -1, updatedAt: -1, createdAt: -1 })
+      .limit(1)
+      .next();
 
     // Helper: auto-heal refresh requests when cache is missing/stale/zero
     async function autoHeal(provider, reason){
@@ -158,7 +152,7 @@ export default async function handler(req, res) {
   const hasSoundSignals = soundNumericKeys.length >= 3;
   const seasonalReal = !!(cached.seasonalProfile && cached.seasonalProfile.profile && Object.keys(cached.seasonalProfile.profile).length >= 2 && (hasRealData || hasGenreSignals));
   const soundReal = hasSoundSignals; // do not require hasRealData strictly
-  const spotifyReal = hasGenreSignals || (derivedTracks >= MIN_REAL_TRACKS) || (topArtistsLen > 0) || (topTracksLen > 0);
+  const spotifyReal = (!cached?.expiresAt || cached.expiresAt > new Date()) && (hasGenreSignals || (derivedTracks >= MIN_REAL_TRACKS) || (topArtistsLen > 0) || (topTracksLen > 0));
 
       const weeklyDeltasSource = cached.weeklyDeltas ? {
         weeklyDeltas: {
