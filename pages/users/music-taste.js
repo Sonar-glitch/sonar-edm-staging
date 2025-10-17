@@ -13,6 +13,8 @@ export default function MusicTastePage() {
   const router = useRouter();
   const [profile, setProfile] = useState(null);
   const [dataSource, setDataSource] = useState({});
+  const [providerPrefs, setProviderPrefs] = useState(null);
+  const [dash, setDash] = useState(null); // cached-dashboard-data
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [genreOverrides, setGenreOverrides] = useState({});
@@ -21,6 +23,7 @@ export default function MusicTastePage() {
   const [orderSaving, setOrderSaving] = useState(false);
   const [topArtists, setTopArtists] = useState([]);
   const [topTracks, setTopTracks] = useState([]);
+  const [recentTracks, setRecentTracks] = useState([]);
   const [manualOrder, setManualOrder] = useState({ artists: [], tracks: [] });
   const [tasteSummary, setTasteSummary] = useState(null);
 
@@ -41,10 +44,10 @@ export default function MusicTastePage() {
       try {
         setLoading(true);
         setError(null);
-    // Use taste-combined which returns blended genres/sound across sources
-    const res = await fetch('/api/user/taste-combined');
-    if (!res.ok) throw new Error(`Failed to load taste data (${res.status})`);
-    const up = await res.json();
+  // Use taste-combined which returns blended genres/sound across sources
+  const res = await fetch('/api/user/taste-combined');
+  if (!res.ok) throw new Error(`Failed to load taste data (${res.status})`);
+  const up = await res.json();
 
         // Top 5 genres from unified taste data
         const rawGenres = Array.isArray(up?.genres) ? up.genres : (Array.isArray(up?.genrePreferences)? up.genrePreferences: []);
@@ -76,6 +79,19 @@ export default function MusicTastePage() {
           soundstat: { isReal: true }
         });
 
+        // Load additional data we need for Blend + lists
+        let tp = null; let prefs = null; let cd = null;
+        try {
+          const [tpRes, prefRes, cdRes] = await Promise.all([
+            fetch('/api/user/taste-profile'),
+            fetch('/api/user/provider-preferences'),
+            fetch('/api/user/cached-dashboard-data')
+          ]);
+          if (tpRes.ok) tp = await tpRes.json();
+          if (prefRes.ok) { const pr = await prefRes.json(); prefs = pr; setProviderPrefs(pr?.providerInclusion||{}); }
+          if (cdRes.ok) { const dj = await cdRes.json(); cd = dj; setDash(dj); }
+        } catch {}
+
         // Fetch compact taste summary (tracks count, contributions, ranges)
         try {
           const tsRes = await fetch('/api/user/taste-summary');
@@ -96,8 +112,31 @@ export default function MusicTastePage() {
               artists: Array.isArray(j.manualOrder?.artists)? j.manualOrder.artists: [],
               tracks: Array.isArray(j.manualOrder?.tracks)? j.manualOrder.tracks: []
             });
+            // Fallbacks: if manual lists are empty, populate from combined taste/profile
+            if ((!j.topArtists || j.topArtists.length===0) && Array.isArray(up?.artists)) {
+              setTopArtists(up.artists.slice(0,20).map(a=> a.name));
+            }
+            if ((!j.topTracks || j.topTracks.length===0)) {
+              const fromCombined = Array.isArray(up?.topTracks) ? up.topTracks.slice(0,20).map(t=> ({ id: t.id||t.uri, name: t.name||t.title||t.track, artist: t.artist||t.artists?.[0]?.name })) : [];
+              const fromProfile = Array.isArray(tp?.topTracks) ? tp.topTracks.slice(0,20).map(t=> ({ id: t.id||t.uri, name: t.name||t.title||t.track, artist: t.artist||t.artistName||t.artists?.[0]?.name })) : [];
+              const pick = fromCombined.length? fromCombined : fromProfile;
+              if (pick.length) setTopTracks(pick);
+            }
           }
         } catch {}
+
+        // Recent tracks list (deduped)
+        if (Array.isArray(tp?.recentTracks)) {
+          const seen = new Set(); const out = [];
+          for (const t of tp.recentTracks) {
+            const name=(t.name||t.track||t.title||'').trim();
+            const artist=(t.artist||t.artists?.[0]?.name||'').trim();
+            const id=t.id||t.uri||'';
+            const key = id? `id:${id}` : `na:${name.toLowerCase()}|${artist.toLowerCase()}`;
+            if(!name) continue; if(seen.has(key)) continue; seen.add(key); out.push({ name, artist, id, playedAt: t.playedAt||t.played_at }); if(out.length>=20) break;
+          }
+          setRecentTracks(out);
+        }
 
         // Load manual genre overrides
         try {
@@ -266,11 +305,19 @@ export default function MusicTastePage() {
                     <span className="text-white/70">{tasteSummary.isReal ? 'Real' : 'Demo'}</span>
                   </div>
                   <div className="text-white/60">
-                    <span className="mr-3">Spotify: {tasteSummary.tracksBySource?.spotify || 0}</span>
-                    <span className="mr-3">YouTube Likes: {tasteSummary.tracksBySource?.youtubeLikes || 0}</span>
-                    {typeof tasteSummary.tracksBySource?.youtubePlaylists === 'number' && (
-                      <span>YouTube Playlists: {tasteSummary.tracksBySource.youtubePlaylists}</span>
-                    )}
+                    {(()=>{ // Blend calculation mirrored from Profile card
+                      const ds = dash?.dataSources || {};
+                      const isIncluded = (p,k,def=false)=>{ const v=p?.[k]; if(typeof v==='boolean') return v; if(v&&typeof v.include==='boolean') return v.include; return !!def; };
+                      const included = { spotify: isIncluded(providerPrefs,'spotify',true), youtube: isIncluded(providerPrefs,'youtube',false) };
+                      const counts = { spotify: (ds.spotify&&(ds.spotify.tracksAnalyzed||ds.spotify.totalTracks||ds.spotify.trackCount||0))||0, youtube: (ds.youtube&&(ds.youtube.tracksAnalyzed||ds.youtube.totalTracks||ds.youtube.trackCount||0))||0 };
+                      const total = (included.spotify?counts.spotify:0) + (included.youtube?counts.youtube:0);
+                      const share = (k)=> total? Math.round(((included[k]? counts[k]:0)/total)*100): 0;
+                      return (
+                        <span>
+                          Blend: {included.spotify? `Spotify ${share('spotify')}% (${counts.spotify})` : (counts.spotify>0? 'Spotify off ('+counts.spotify+')':'Spotify off')} • {included.youtube? `YouTube ${share('youtube')}% (${counts.youtube})` : (counts.youtube>0? 'YouTube off ('+counts.youtube+')':'YouTube off')}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
                 <div className="text-[11px] text-white/50 mt-1">Counts reflect sources included in your blend. Tooltip shows available vs included. YouTube Likes are always counted when YouTube is included; selected playlists add more after Save & Refresh.</div>
@@ -341,6 +388,23 @@ export default function MusicTastePage() {
                   </li>
                 ))}
               </ul>
+            </section>
+
+            {/* Real lists: Artists & Recent Tracks */}
+            <section className="mt-6">
+              <h2 className="text-lg font-medium mb-2">Recent Tracks</h2>
+              {recentTracks.length===0 ? (
+                <div className="text-sm text-white/50">No recent play data.</div>
+              ) : (
+                <ul className="space-y-1">
+                  {recentTracks.map((t,idx)=> (
+                    <li key={(t.playedAt||'')+(t.id||t.name)} className="text-sm flex items-center justify-between bg-white/5 border border-white/10 rounded-md px-2 py-1">
+                      <span className="truncate">{t.name} <span className="opacity-60">— {t.artist}</span></span>
+                      <span className="opacity-40 text-[10px]">{t.playedAt? new Date(t.playedAt).toLocaleDateString(): ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
             {/* Baseline + Weekly Boosts UI */}
             <section className="mt-6">
