@@ -1589,8 +1589,10 @@ function ManualAdjustmentsPanel({ onSaved }){
       </div>
 
       <div className="flex items-center justify-end gap-2"><button disabled={!dirty||saving} onClick={save} className="text-xs px-3 py-1 rounded-full font-semibold" style={{background: dirty? 'linear-gradient(90deg,var(--semantic-gradientFrom,#00CFFF),var(--semantic-gradientTo,#FF00CC))':'#444', opacity: saving?0.6:1}}>{saving?'Saving…':'Save Changes'}</button></div>
-      {preview && <div className="text-[10px] opacity-70 bg-white/5 rounded p-2 font-mono overflow-x-auto max-h-40 mt-2">{JSON.stringify(preview,null,2)}</div>}
-      <div className="text-[10px] opacity-50 leading-relaxed">Adjust weights to nudge the adaptive engine. Preview reflects persisted state.</div>
+      {(()=>{ const hasContent = !!(preview && ((preview.genres && Object.keys(preview.genres||{}).length>0) || (preview.summary) || (preview.effects && Object.keys(preview.effects||{}).length>0))); return hasContent ? (
+        <div className="text-[10px] opacity-70 bg-white/5 rounded p-2 font-mono overflow-x-auto max-h-40 mt-2">{JSON.stringify(preview,null,2)}</div>
+      ) : null; })()}
+      <div className="text-[10px] opacity-50 leading-relaxed">Use boosts to fine-tune genre weights. Changes are saved when you click Save.</div>
     </>}
   </CardContent></Card>;
 }
@@ -1764,7 +1766,11 @@ function TracksAndArtistsPanel(){
     if(Array.isArray(tp?.recentTracks)){
       const seen=new Set(); const out=[];
       for(const t of tp.recentTracks){
-        const key = `${t.name||t.track||t.title||''}|${t.playedAt||t.played_at||''}`;
+        const name=(t.name||t.track||t.title||'').trim();
+        const artist=(t.artist||t.artists?.[0]?.name||'').trim();
+        const id=t.id||t.uri||'';
+        const key = id? `id:${id}` : `na:${name.toLowerCase()}|${artist.toLowerCase()}`;
+        if(!name) continue; // skip empties
         if(seen.has(key)) continue; seen.add(key); out.push(t); if(out.length>=20) break;
       }
       setRecent(out);
