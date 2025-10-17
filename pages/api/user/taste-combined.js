@@ -75,7 +75,11 @@ export default async function handler(req,res){
   const preFinal = base + weeklyDelta + manualNet + interestAdj;
   const final = clamp01(preFinal);
       // per-source shares (normalized within genre)
-      const sp = (src.spotify?.[name]||0); const yt = (src.youtube?.[name]||0); const sumSrc = sp+yt || 1; const spShare = +(sp/sumSrc).toFixed(3); const ytShare = +(yt/sumSrc).toFixed(3);
+  const sp = Number(src.spotify?.[name]||0) || 0; 
+  const yt = Number(src.youtube?.[name]||0) || 0; 
+  const sumSrc = (sp + yt);
+  const spShare = sumSrc>0 ? +(sp/sumSrc).toFixed(3) : 0; 
+  const ytShare = sumSrc>0 ? +(yt/sumSrc).toFixed(3) : 0;
       genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, interest_raw: interestCount, override: overridePct, final, sourceShares:{ spotify: spShare, youtube: ytShare }, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct, interest_raw: interestCount } });
     }
 

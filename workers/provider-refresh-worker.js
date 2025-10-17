@@ -258,7 +258,11 @@ function computeSoundFromFeatures(features, weightById){
 }
 
 async function processYouTube(db, email, req){
-  if (!ENABLE_YOUTUBE) { console.log('[worker] youtube: skipped (flag disabled)'); return; }
+  // If the platform flag is off, still allow explicit user-initiated refreshes
+  if (!ENABLE_YOUTUBE && (!req || req.provider !== 'youtube')) { 
+    console.log('[worker] youtube: skipped (flag disabled)'); 
+    return; 
+  }
   console.log('[worker] youtube: start', { email });
   if (req?._id) await logUpdate(db, req._id, { $set: { provider:'youtube', email, startedAt: new Date(), status:'running' }, $push: { steps: { at: new Date(), name:'start', info:'youtube refresh started' } } });
   const creds = await getUserTokens(db, email);
