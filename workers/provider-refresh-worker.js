@@ -500,119 +500,101 @@ async function processYouTube(db, email, req){
     if (req?._id) await logUpdate(db, req._id, { $set: { status:'ok', finishedAt: new Date(), summary: { likedPlaylistId, likesFromPlaylist: (Array.isArray(likedItems)? likedItems.length: 0), likesFromMyRating: Math.max(0, (likes?.length||0) - (Array.isArray(likedItems)? likedItems.length: 0)), playlistsCount, itemsSaved: lib.length, mappedTotal: mapped.total, mappedLikes: mapped.likes, mappedPlaylist: mapped.playlist } } });
   } catch {}
 
-  // Compute soundCharacteristics from mapped Spotify tracks (weighted average) and persist
+  // First, compute/persist genreSources.youtube and blended genrePreferences (independent of audio-features)
   try {
     if (mapped.total > 0) {
-      // Acquire Spotify access token (user token preferred; fallback to client-credentials)
       const creds = await getUserTokens(db, email);
       let tokenInfo = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
-      let tokenKind = 'user';
+      let tokenKind = tokenInfo?.accessToken ? 'user' : 'none';
       if (!tokenInfo?.accessToken) {
         tokenInfo = await getSpotifyAppToken();
         tokenKind = tokenInfo?.accessToken ? 'app' : 'none';
-        if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'tokenFallback', info:`spotifyTokenKind=${tokenKind}` } } });
       }
-      if (!tokenInfo?.accessToken) {
-        console.warn('[worker] youtube: cannot compute sound (no spotify token, user+app failed) for', email);
-        // Persist mapped IDs for diagnostics and enqueue a spotify refresh to repair tokens
-        try {
-          const mapDocTmp = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
-          const idsTmp = Array.isArray(mapDocTmp?.items)? mapDocTmp.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'tokenFallback', info:`spotifyTokenKind=${tokenKind}` } } });
+      if (tokenInfo?.accessToken) {
+        const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
+        const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
+        if (trackIds.length) {
+          const headers = { Authorization: `Bearer ${tokenInfo.accessToken}` };
+          const uniq = Array.from(new Set(trackIds.filter(Boolean)));
+          const artistIds = [];
+          for(let i=0;i<uniq.length;i+=50){
+            try {
+              const r = await fetch(`https://api.spotify.com/v1/tracks?ids=${encodeURIComponent(uniq.slice(i,i+50).join(','))}`, { headers });
+              if(!r.ok) break; const j=await r.json();
+              const arr = Array.isArray(j?.tracks)? j.tracks: [];
+              for(const t of arr){ (Array.isArray(t.artists)? t.artists: []).forEach(a=> a?.id && artistIds.push(a.id)); }
+            } catch{}
+          }
+          const uniqArtists = Array.from(new Set(artistIds));
+          const ytGenres = {};
+          for(let i=0;i<uniqArtists.length;i+=50){
+            try {
+              const r = await fetch(`https://api.spotify.com/v1/artists?ids=${encodeURIComponent(uniqArtists.slice(i,i+50).join(','))}`, { headers });
+              if(!r.ok) break; const j=await r.json();
+              const arr = Array.isArray(j?.artists)? j.artists: [];
+              for(const a of arr){ (Array.isArray(a.genres)? a.genres: []).forEach(g=>{ const k=(g||'').toLowerCase(); if(!k) return; ytGenres[k]=(ytGenres[k]||0)+1; }); }
+            } catch{}
+          }
+          const sumYT = Object.values(ytGenres).reduce((s,v)=> s+v, 0) || 1;
+          Object.keys(ytGenres).forEach(k=> ytGenres[k] = +(ytGenres[k]/sumYT).toFixed(4));
+          const { youtubeGenreWeight } = await getSyncControls(db);
+          const now = new Date();
+          // Merge genre sources and recompute blended preferences
+          const prof2 = await db.collection('user_sound_profiles').findOne({ email }, { projection: { genreSources:1 } });
+          const merged = { ...(prof2?.genreSources||{}) };
+          merged.youtube = ytGenres;
+          const allKeys = new Set([ ...Object.keys(merged.spotify||{}), ...Object.keys(merged.youtube||{}) ]);
+          const genrePrefs = [];
+          for(const g of allKeys){
+            const sp = merged.spotify?.[g]||0; const yt = merged.youtube?.[g]||0;
+            const v = +(sp*(1-youtubeGenreWeight) + yt*(youtubeGenreWeight)).toFixed(4);
+            genrePrefs.push({ name:g, weight:v });
+          }
+          genrePrefs.sort((a,b)=> b.weight-a.weight);
           await db.collection('user_sound_profiles').updateOne(
             { email },
-            { $set: { youtubeMappedTrackIds: idsTmp.slice(0,500), youtubeLastAttempt: new Date() } },
+            { $set: { genreSources: merged, genrePreferences: genrePrefs, genreUpdatedAt: now, youtubeMappedTrackIds: trackIds.slice(0,500) }, $setOnInsert: { createdAt: now } },
             { upsert: true }
           );
-        } catch {}
-        try { await db.collection('provider_refresh_requests').insertOne({ provider:'spotify', userEmail: email, requestedAt: new Date(), source:'youtube_sound_enqueue' }); } catch {}
-        if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'soundFromMapped', error:'no_spotify_token_user_or_app' } } });
-        return; 
+          if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'genreSourcesUpdated', info:`ytGenres=${Object.keys(ytGenres).length}` } } });
+        }
       }
-      // Load mapped track IDs
-      const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
-      const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
-      if (!trackIds.length) return;
-      const feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
-      const weightById = {}; // equal weights for now; can tune likes vs playlist later
-      for (const id of trackIds) weightById[id] = (weightById[id]||0) + 1;
-      const agg = computeSoundFromFeatures(feats, weightById);
-      if (agg.values) {
-        // Load existing profile to compute weekly deltas
-        const prof = await db.collection('user_sound_profiles').findOne({ email }, { projection: { soundCharacteristics:1, soundCharacteristicsSummary:1 } });
-        const prev = (prof?.soundCharacteristicsSummary) || (prof?.soundCharacteristics) || null;
-        const wk = {};
-        if (prev) {
-          for (const k of ['energy','danceability','valence','acousticness']){
-            const pv = (typeof prev[k]==='number')? prev[k] : (typeof prev[k]?.value==='number'? prev[k].value : null);
-            if (pv!=null) wk[k] = +(agg.values[k] - (pv>1? pv/100: pv)).toFixed(4);
-          }
+    }
+  } catch (e) {
+    console.warn('[worker] youtube: genreSources update error', e.message);
+  }
+
+  // Then, best-effort compute soundCharacteristics using audio-features; non-blocking for UI Blend
+  try {
+    const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
+    const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
+    if (!trackIds.length) return;
+    const creds = await getUserTokens(db, email);
+    let tokenInfo = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
+    if (!tokenInfo?.accessToken) tokenInfo = await getSpotifyAppToken();
+    if (!tokenInfo?.accessToken) return;
+    const feats = await fetchSpotifyAudioFeatures(tokenInfo.accessToken, trackIds);
+    const weightById = {}; for (const id of trackIds) weightById[id] = (weightById[id]||0)+1;
+    const agg = computeSoundFromFeatures(feats, weightById);
+    if (agg.values) {
+      const now = new Date();
+      // Weekly deltas vs previous
+      const prof = await db.collection('user_sound_profiles').findOne({ email }, { projection: { soundCharacteristics:1, soundCharacteristicsSummary:1 } });
+      const prev = (prof?.soundCharacteristicsSummary) || (prof?.soundCharacteristics) || null;
+      const wk = {};
+      if (prev) {
+        for (const k of ['energy','danceability','valence','acousticness']){
+          const pv = (typeof prev[k]==='number')? prev[k] : (typeof prev[k]?.value==='number'? prev[k].value : null);
+          if (pv!=null) wk[k] = +(agg.values[k] - (pv>1? pv/100: pv)).toFixed(4);
         }
-        const now = new Date();
-        // Compute YouTube genre weights from mapped track artists
-  const headers = { Authorization: `Bearer ${tokenInfo.accessToken}` };
-        const uniq = Array.from(new Set(trackIds.filter(Boolean)));
-        const artistIds = [];
-        for(let i=0;i<uniq.length;i+=50){
-          try {
-            const r = await fetch(`https://api.spotify.com/v1/tracks?ids=${encodeURIComponent(uniq.slice(i,i+50).join(','))}`, { headers });
-            if(!r.ok) break; const j=await r.json();
-            const arr = Array.isArray(j?.tracks)? j.tracks: [];
-            for(const t of arr){ (Array.isArray(t.artists)? t.artists: []).forEach(a=> a?.id && artistIds.push(a.id)); }
-          } catch{}
-        }
-        const uniqArtists = Array.from(new Set(artistIds));
-        const ytGenres = {};
-        for(let i=0;i<uniqArtists.length;i+=50){
-          try {
-            const r = await fetch(`https://api.spotify.com/v1/artists?ids=${encodeURIComponent(uniqArtists.slice(i,i+50).join(','))}`, { headers });
-            if(!r.ok) break; const j=await r.json();
-            const arr = Array.isArray(j?.artists)? j.artists: [];
-            for(const a of arr){ (Array.isArray(a.genres)? a.genres: []).forEach(g=>{ const k=(g||'').toLowerCase(); if(!k) return; ytGenres[k]=(ytGenres[k]||0)+1; }); }
-          } catch{}
-        }
-        const sumYT = Object.values(ytGenres).reduce((s,v)=> s+v, 0) || 1;
-        Object.keys(ytGenres).forEach(k=> ytGenres[k] = +(ytGenres[k]/sumYT).toFixed(4));
-        const { youtubeGenreWeight } = await getSyncControls(db);
-        const nowSources = { youtube: ytGenres };
-        await db.collection('user_sound_profiles').updateOne(
-          { email },
-          { $set: {
-              soundCharacteristics: { ...agg.values, tracksAnalyzed: agg.tracks, lastFetch: now },
-              soundPreferences: { ...agg.values },
-              youtubeMappedTrackIds: trackIds.slice(0,500),
-              profileBuiltAt: now
-            },
-            $setOnInsert: { createdAt: now }
-          },
-          { upsert: true }
-        );
-        // Merge genreSources with weighted contribution summary for convenience
-        const prof2 = await db.collection('user_sound_profiles').findOne({ email }, { projection: { genreSources:1 } });
-        const merged = { ...(prof2?.genreSources||{}) };
-        merged.youtube = ytGenres;
-        // Build unified genrePreferences (blended spotify + youtube)
-        const allKeys = new Set([ ...Object.keys(merged.spotify||{}), ...Object.keys(merged.youtube||{}) ]);
-        const genrePrefs = [];
-        for(const g of allKeys){
-          const sp = merged.spotify?.[g]||0; const yt = merged.youtube?.[g]||0;
-          const v = +(sp*(1-youtubeGenreWeight) + yt*(youtubeGenreWeight)).toFixed(4);
-          genrePrefs.push({ name:g, weight:v });
-        }
-        genrePrefs.sort((a,b)=> b.weight-a.weight);
-        await db.collection('user_sound_profiles').updateOne(
-          { email },
-          { $set: { genreSources: merged, genrePreferences: genrePrefs, genreUpdatedAt: now } }
-        );
-        // update weekly deltas (sound)
-        try {
-          await db.collection('user_sound_profiles').updateOne(
-            { email },
-            { $set: { 'weeklyDeltas.sound': wk, lastWeeklyDeltaAt: now } }
-          );
-        } catch{}
-        console.log('[worker] youtube: computed soundCharacteristics from mapped tracks', { email, tracks: agg.tracks });
-        if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'soundFromMapped', info:`tracks=${agg.tracks}` } } });
       }
+      await db.collection('user_sound_profiles').updateOne(
+        { email },
+        { $set: { soundCharacteristics: { ...agg.values, tracksAnalyzed: agg.tracks, lastFetch: now }, soundPreferences: { ...agg.values }, profileBuiltAt: now, 'weeklyDeltas.sound': wk, lastWeeklyDeltaAt: now } },
+        { upsert: true }
+      );
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'soundFromMapped', info:`tracks=${agg.tracks}` } } });
     }
   } catch (e) {
     console.warn('[worker] youtube: sound compute error', e.message);
