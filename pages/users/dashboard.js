@@ -630,6 +630,8 @@ function ConnectedServicesCard(){
       setYtPlSaving(true); setYtPlError(null);
       const r = await fetch('/api/user/youtube-playlists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ playlists: ytPlSel }) });
       if(!r.ok) throw new Error('Failed to save selection ('+r.status+')');
+      // Notify other panels (e.g., Taste Summary) that playlist selection changed
+      try { window.dispatchEvent(new CustomEvent('provider-prefs-changed', { detail:{ provider:'youtube', playlists: ytPlSel } })); } catch {}
       // Trigger a refresh to ingest selected playlist tracks
       try{ await fetch('/api/user/refresh-provider',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ provider:'youtube' }) }); } catch{}
       // Optimistically close and reload counts shortly
@@ -903,8 +905,6 @@ function ConnectedServicesCard(){
     </div>;
   };
   return <Card><CardContent className="space-y-3">
-              // Notify panels that playlist inclusion changed
-              try { window.dispatchEvent(new CustomEvent('provider-prefs-changed', { detail:{ provider:'youtube', playlists: ytPlSel } })); } catch {}
     <h3 className="font-semibold">Connected Services</h3>
     {ytApiDisabled && (
       <div className="p-3 rounded-md border border-yellow-400/40 bg-yellow-500/10 text-[11px]">

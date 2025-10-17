@@ -388,8 +388,9 @@ async function processYouTube(db, email, req){
     }
   }
 
-  // Build normalized library: likes + selected playlist tracks only (exclude playlist metadata)
-  const libRaw = normalizeYouTubeItems(likes, []);
+  // Build normalized library: likes + playlist metadata (for titles) + selected playlist tracks
+  // We include playlist metadata so UI can display proper titles; tracks still only come from selected playlists
+  const libRaw = normalizeYouTubeItems(likes, playlists);
   // augment with durations when available
   const lib = libRaw.map(x=> x);
   for (let i=0;i<lib.length;i++){
@@ -422,7 +423,14 @@ async function processYouTube(db, email, req){
       const title = det?.snippet?.title || it?.snippet?.title;
       const channel = det?.snippet?.channelTitle || it?.snippet?.videoOwnerChannelTitle || it?.snippet?.channelTitle;
       const iso = det?.contentDetails?.duration || null;
-      lib.push({ provider:'youtube', type:'playlistTrack', videoId: vid, title, channel, playlistId: it.__playlistId, playlistTitle: null, durationISO: iso, durationSec: iso? parseISODurationToSeconds(iso): null, addedAt: it?.snippet?.publishedAt||null });
+      // Resolve playlist title when possible using the earlier fetched playlists list
+      const playlistTitle = (()=>{
+        try{
+          const t = playlists?.find?.(p=> p?.id===it.__playlistId)?.snippet?.title;
+          return t || det?.snippet?.playlistTitle || it?.snippet?.playlistTitle || null;
+        } catch { return null; }
+      })();
+      lib.push({ provider:'youtube', type:'playlistTrack', videoId: vid, title, channel, playlistId: it.__playlistId, playlistTitle, durationISO: iso, durationSec: iso? parseISODurationToSeconds(iso): null, addedAt: it?.snippet?.publishedAt||null });
     }
   }
 
