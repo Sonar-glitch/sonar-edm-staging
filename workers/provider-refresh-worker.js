@@ -41,14 +41,15 @@ async function refreshSpotifyAccess(current){
 async function getSyncControls(db){
   const doc = await db.collection('meta').findOne({ key:'sync-controls' }) || {
     spotifyTTLMinutes:60, youtubeTTLMinutes:1440,
-    spotifyTrackLimit:50, youtubeLikesLimit:50, youtubePlaylistsLimit:50
+    spotifyTrackLimit:50, youtubeLikesLimit:50, youtubePlaylistsLimit:50, youtubeGenreWeight:0.4
   };
   return {
     spotifyTTLMinutes: Number(doc.spotifyTTLMinutes)||60,
     youtubeTTLMinutes: Number(doc.youtubeTTLMinutes)||1440,
     spotifyTrackLimit: Math.min(50, Math.max(1, Number(doc.spotifyTrackLimit)||50)),
     youtubeLikesLimit: Math.min(50, Math.max(1, Number(doc.youtubeLikesLimit)||50)),
-    youtubePlaylistsLimit: Math.min(50, Math.max(1, Number(doc.youtubePlaylistsLimit)||50))
+    youtubePlaylistsLimit: Math.min(50, Math.max(1, Number(doc.youtubePlaylistsLimit)||50)),
+    youtubeGenreWeight: Math.max(0, Math.min(1, Number(doc.youtubeGenreWeight) ?? 0.4))
   };
 }
 
@@ -96,6 +97,23 @@ async function processSpotify(db, email, req){
   const { spotifyTTLMinutes } = await getSyncControls(db);
   const expiresAt = new Date(Date.now() + spotifyTTLMinutes*60*1000);
 
+  // Derive Spotify genre weights from topArtists when available
+  const spGenreWeights = (()=>{
+    const out = {};
+    if(Array.isArray(topArtists?.items)){
+      for(const a of topArtists.items){
+        const w = 1; // equal weight per artist occurrence
+        (Array.isArray(a.genres)? a.genres: []).forEach(g=>{
+          const k=(g||'').toLowerCase(); if(!k) return; out[k]=(out[k]||0)+w;
+        });
+      }
+    }
+    // normalize to [0,1]
+    const sum = Object.values(out).reduce((s,v)=> s+v, 0) || 1;
+    Object.keys(out).forEach(k=> out[k] = +(out[k]/sum).toFixed(4));
+    return out;
+  })();
+
   // Persist in user_sound_profiles and cached-dashboard-style shape
   await db.collection('user_sound_profiles').updateOne(
     { email },
@@ -106,7 +124,8 @@ async function processSpotify(db, email, req){
         trackCount,
         tracksAnalyzed: Math.max(trackCount, 0),
         profileBuiltAt: new Date(),
-        expiresAt
+        expiresAt,
+        genreSources: { ...(spGenreWeights && Object.keys(spGenreWeights).length? { spotify: spGenreWeights }: {}) }
       }
     },
     { upsert: true }
@@ -470,7 +489,7 @@ async function processYouTube(db, email, req){
       const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
       const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
       if (!trackIds.length) return;
-      const feats = await fetchSpotifyAudioFeatures(st.accessToken, trackIds);
+  const feats = await fetchSpotifyAudioFeatures(st.accessToken, trackIds);
       const weightById = {}; // equal weights for now; can tune likes vs playlist later
       for (const id of trackIds) weightById[id] = (weightById[id]||0) + 1;
       const agg = computeSoundFromFeatures(feats, weightById);
@@ -486,6 +505,32 @@ async function processYouTube(db, email, req){
           }
         }
         const now = new Date();
+        // Compute YouTube genre weights from mapped track artists
+        const headers = { Authorization: `Bearer ${st.accessToken}` };
+        const uniq = Array.from(new Set(trackIds.filter(Boolean)));
+        const artistIds = [];
+        for(let i=0;i<uniq.length;i+=50){
+          try {
+            const r = await fetch(`https://api.spotify.com/v1/tracks?ids=${encodeURIComponent(uniq.slice(i,i+50).join(','))}`, { headers });
+            if(!r.ok) break; const j=await r.json();
+            const arr = Array.isArray(j?.tracks)? j.tracks: [];
+            for(const t of arr){ (Array.isArray(t.artists)? t.artists: []).forEach(a=> a?.id && artistIds.push(a.id)); }
+          } catch{}
+        }
+        const uniqArtists = Array.from(new Set(artistIds));
+        const ytGenres = {};
+        for(let i=0;i<uniqArtists.length;i+=50){
+          try {
+            const r = await fetch(`https://api.spotify.com/v1/artists?ids=${encodeURIComponent(uniqArtists.slice(i,i+50).join(','))}`, { headers });
+            if(!r.ok) break; const j=await r.json();
+            const arr = Array.isArray(j?.artists)? j.artists: [];
+            for(const a of arr){ (Array.isArray(a.genres)? a.genres: []).forEach(g=>{ const k=(g||'').toLowerCase(); if(!k) return; ytGenres[k]=(ytGenres[k]||0)+1; }); }
+          } catch{}
+        }
+        const sumYT = Object.values(ytGenres).reduce((s,v)=> s+v, 0) || 1;
+        Object.keys(ytGenres).forEach(k=> ytGenres[k] = +(ytGenres[k]/sumYT).toFixed(4));
+        const { youtubeGenreWeight } = await getSyncControls(db);
+        const nowSources = { youtube: ytGenres };
         await db.collection('user_sound_profiles').updateOne(
           { email },
           { $set: {
@@ -497,6 +542,23 @@ async function processYouTube(db, email, req){
             $setOnInsert: { createdAt: now }
           },
           { upsert: true }
+        );
+        // Merge genreSources with weighted contribution summary for convenience
+        const prof2 = await db.collection('user_sound_profiles').findOne({ email }, { projection: { genreSources:1 } });
+        const merged = { ...(prof2?.genreSources||{}) };
+        merged.youtube = ytGenres;
+        // Build unified genrePreferences (blended spotify + youtube)
+        const allKeys = new Set([ ...Object.keys(merged.spotify||{}), ...Object.keys(merged.youtube||{}) ]);
+        const genrePrefs = [];
+        for(const g of allKeys){
+          const sp = merged.spotify?.[g]||0; const yt = merged.youtube?.[g]||0;
+          const v = +(sp*(1-youtubeGenreWeight) + yt*(youtubeGenreWeight)).toFixed(4);
+          genrePrefs.push({ name:g, weight:v });
+        }
+        genrePrefs.sort((a,b)=> b.weight-a.weight);
+        await db.collection('user_sound_profiles').updateOne(
+          { email },
+          { $set: { genreSources: merged, genrePreferences: genrePrefs, genreUpdatedAt: now } }
         );
         // update weekly deltas (sound)
         try {
@@ -537,9 +599,36 @@ async function runOnce(){
 
 async function main(){
   console.log('[worker] provider refresh worker started');
-  // Simple poll loop
+  // Simple poll loop + daily scheduler
+  let lastSchedule = 0;
   while (true) {
     const had = await runOnce().catch(()=>false);
+    const now = Date.now();
+    if (now - lastSchedule > 24*60*60*1000) {
+      try {
+        const { db } = await connectToDatabase();
+        const cutoff = new Date(Date.now() - 24*60*60*1000);
+        const users = await db.collection('user_taste_profiles').find({}, { projection: { userEmail:1, providerInclusion:1 } }).toArray();
+        for (const u of users) {
+          const email = (u.userEmail||'').toLowerCase(); if(!email) continue;
+          const incl = u.providerInclusion||{};
+          if (incl.spotify !== false) {
+            const prof = await db.collection('user_sound_profiles').findOne({ email }, { projection: { expiresAt:1 } });
+            if (!prof?.expiresAt || prof.expiresAt < cutoff) {
+              await db.collection('provider_refresh_requests').insertOne({ provider:'spotify', userEmail: email, requestedAt: new Date() });
+            }
+          }
+          if (ENABLE_YOUTUBE && (incl.youtube === true)) {
+            const lib = await db.collection('user_provider_library').findOne({ email, provider:'youtube' }, { projection: { updatedAt:1 } });
+            if (!lib?.updatedAt || lib.updatedAt < cutoff) {
+              await db.collection('provider_refresh_requests').insertOne({ provider:'youtube', userEmail: email, requestedAt: new Date() });
+            }
+          }
+        }
+        lastSchedule = now;
+        console.log('[worker] scheduled daily refresh for eligible users');
+      } catch (e) { console.warn('[worker] scheduler error', e.message); }
+    }
     await new Promise(r=> setTimeout(r, had ? 250 : 2000));
   }
 }

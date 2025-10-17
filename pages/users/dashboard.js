@@ -1099,7 +1099,17 @@ function TasteSummaryCard(){
             <div className="text-[10px] opacity-70">contribution {dimGenres.estimate??'—'}% • up to {dimGenres.budget??'—'}%</div>
           )}
         </div>
-        <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between"><span className="capitalize">{i+1}. {g.name}</span><span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span></li>)}</ul>
+        <ul className="space-y-1">{topGenres.map((g,i)=> <li key={g.name} className="flex justify-between items-center">
+          <span className="capitalize flex items-center gap-2">{i+1}. {g.name}
+            {(g.sourceShares && (g.sourceShares.spotify>0 || g.sourceShares.youtube>0)) && (
+              <span className="flex items-center gap-0.5" title={`Spotify ${Math.round((g.sourceShares.spotify||0)*100)}% • YouTube ${Math.round((g.sourceShares.youtube||0)*100)}%`}>
+                <span className="inline-block h-2 rounded" style={{width: Math.max(2, Math.round((g.sourceShares.spotify||0)*20))+'px', background:'#1DB954'}} />
+                <span className="inline-block h-2 rounded" style={{width: Math.max(2, Math.round((g.sourceShares.youtube||0)*20))+'px', background:'#FF0000'}} />
+              </span>
+            )}
+          </span>
+          <span className="text-pink-300 font-semibold tabular-nums">{pct(g.final)}%</span>
+        </li>)}</ul>
         {!topGenres.length && <div className="text-[10px] opacity-60">No genres yet.</div>}
       </div>
       <div>

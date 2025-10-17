@@ -44,7 +44,8 @@ export default async function handler(req,res){
   const weekly = tasteDoc?.weeklyDeltas || {};
 
     // Build base genres list
-    const rawGenres = Array.isArray(tasteDoc?.genrePreferences) ? tasteDoc.genrePreferences : (Array.isArray(tasteDoc?.topGenres)? tasteDoc.topGenres: []);
+  const rawGenres = Array.isArray(tasteDoc?.genrePreferences) ? tasteDoc.genrePreferences : (Array.isArray(tasteDoc?.topGenres)? tasteDoc.topGenres: []);
+  const src = tasteDoc?.genreSources || {};
     const baseMap = {};
     rawGenres.forEach(g=>{ if(!g) return; const name=(g.name||g.genre||g.label||'').toLowerCase(); if(!name) return; const w=(g.weight||g.value||g.score||0); baseMap[name]= w>1? w/100: w; });
 
@@ -73,7 +74,9 @@ export default async function handler(req,res){
   const overridePct = null; // absolute overrides removed
   const preFinal = base + weeklyDelta + manualNet + interestAdj;
   const final = clamp01(preFinal);
-  genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, interest_raw: interestCount, override: overridePct, final, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct, interest_raw: interestCount } });
+      // per-source shares (normalized within genre)
+      const sp = (src.spotify?.[name]||0); const yt = (src.youtube?.[name]||0); const sumSrc = sp+yt || 1; const spShare = +(sp/sumSrc).toFixed(3); const ytShare = +(yt/sumSrc).toFixed(3);
+      genreRows.push({ name, base, weekly: weeklyDelta, manual: manualNet, interest: interestAdj, interest_raw: interestCount, override: overridePct, final, sourceShares:{ spotify: spShare, youtube: ytShare }, contributions:{ base, weekly:weeklyDelta, manual:manualNet, interest:interestAdj, override:overridePct, interest_raw: interestCount } });
     }
 
     // Normalize finals to sum 1 (only genres without explicit override? for simplicity: normalize all)
