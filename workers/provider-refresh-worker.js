@@ -204,6 +204,40 @@ async function mapYouTubeToSpotify(db, email, lib){
   return { total: mappings.length, likes: mappings.filter(m=> m.type==='like').length, playlist: mappings.filter(m=> m.type==='playlistTrack').length };
 }
 
+async function fetchSpotifyAudioFeatures(accessToken, trackIds){
+  if (!accessToken || !Array.isArray(trackIds) || trackIds.length===0) return [];
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const out = [];
+  const ids = Array.from(new Set(trackIds.filter(Boolean)));
+  for (let i=0;i<ids.length;i+=100){
+    const chunk = ids.slice(i, i+100);
+    try {
+      const r = await fetch(`https://api.spotify.com/v1/audio-features?ids=${encodeURIComponent(chunk.join(','))}`, { headers });
+      if (!r.ok) { try { const t = await r.text(); console.warn('[worker] spotify: audio-features failed', r.status, (t||'').slice(0,120)); } catch{}; continue; }
+      const j = await r.json();
+      if (Array.isArray(j?.audio_features)) out.push(...j.audio_features.filter(Boolean));
+    } catch (e) { console.warn('[worker] spotify: audio-features exception', e.message); }
+  }
+  return out;
+}
+
+function computeSoundFromFeatures(features, weightById){
+  const keys = ['energy','danceability','valence','acousticness'];
+  let sumW = 0; const acc = { energy:0, danceability:0, valence:0, acousticness:0 };
+  for (const f of features){
+    if (!f || !f.id) continue;
+    const w = Math.max(0, Number(weightById?.[f.id] ?? 1));
+    sumW += w;
+    for (const k of keys){
+      const v = (typeof f[k]==='number')? f[k] : 0;
+      acc[k] += w * v;
+    }
+  }
+  if (sumW<=0) return { values:null, tracks:0 };
+  const values = {}; for (const k of Object.keys(acc)) values[k] = +(acc[k]/sumW).toFixed(4);
+  return { values, tracks: features.length };
+}
+
 async function processYouTube(db, email, req){
   if (!ENABLE_YOUTUBE) { console.log('[worker] youtube: skipped (flag disabled)'); return; }
   console.log('[worker] youtube: start', { email });
@@ -416,6 +450,61 @@ async function processYouTube(db, email, req){
     console.log('[worker] youtube: updated derived counts', { email, likesCount, playlistsCount, mappedTotal: mapped.total, mappedLikes: mapped.likes, mappedPlaylist: mapped.playlist });
     if (req?._id) await logUpdate(db, req._id, { $set: { status:'ok', finishedAt: new Date(), summary: { likedPlaylistId, likesFromPlaylist: (Array.isArray(likedItems)? likedItems.length: 0), likesFromMyRating: Math.max(0, (likes?.length||0) - (Array.isArray(likedItems)? likedItems.length: 0)), playlistsCount, itemsSaved: lib.length, mappedTotal: mapped.total, mappedLikes: mapped.likes, mappedPlaylist: mapped.playlist } } });
   } catch {}
+
+  // Compute soundCharacteristics from mapped Spotify tracks (weighted average) and persist
+  try {
+    if (mapped.total > 0) {
+      // Acquire Spotify access token
+      const creds = await getUserTokens(db, email);
+      const st = await refreshSpotifyAccess({ refreshToken: creds.spotify?.refreshToken });
+      if (!st?.accessToken) { console.warn('[worker] youtube: cannot compute sound (no spotify token) for', email); return; }
+      // Load mapped track IDs
+      const mapDoc = await db.collection('track_mappings').findOne({ email, provider:'youtube' }, { projection: { items:1 } });
+      const trackIds = Array.isArray(mapDoc?.items)? mapDoc.items.map(m=> m.spotifyTrackId).filter(Boolean): [];
+      if (!trackIds.length) return;
+      const feats = await fetchSpotifyAudioFeatures(st.accessToken, trackIds);
+      const weightById = {}; // equal weights for now; can tune likes vs playlist later
+      for (const id of trackIds) weightById[id] = (weightById[id]||0) + 1;
+      const agg = computeSoundFromFeatures(feats, weightById);
+      if (agg.values) {
+        // Load existing profile to compute weekly deltas
+        const prof = await db.collection('user_sound_profiles').findOne({ email }, { projection: { soundCharacteristics:1, soundCharacteristicsSummary:1 } });
+        const prev = (prof?.soundCharacteristicsSummary) || (prof?.soundCharacteristics) || null;
+        const wk = {};
+        if (prev) {
+          for (const k of ['energy','danceability','valence','acousticness']){
+            const pv = (typeof prev[k]==='number')? prev[k] : (typeof prev[k]?.value==='number'? prev[k].value : null);
+            if (pv!=null) wk[k] = +(agg.values[k] - (pv>1? pv/100: pv)).toFixed(4);
+          }
+        }
+        const now = new Date();
+        await db.collection('user_sound_profiles').updateOne(
+          { email },
+          { $set: {
+              soundCharacteristics: { ...agg.values, tracksAnalyzed: agg.tracks, lastFetch: now },
+              soundPreferences: { ...agg.values },
+              youtubeMappedTrackIds: trackIds.slice(0,500),
+              profileBuiltAt: now
+            },
+            $setOnInsert: { createdAt: now }
+          },
+          { upsert: true }
+        );
+        // update weekly deltas (sound)
+        try {
+          await db.collection('user_sound_profiles').updateOne(
+            { email },
+            { $set: { 'weeklyDeltas.sound': wk, lastWeeklyDeltaAt: now } }
+          );
+        } catch{}
+        console.log('[worker] youtube: computed soundCharacteristics from mapped tracks', { email, tracks: agg.tracks });
+        if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'soundFromMapped', info:`tracks=${agg.tracks}` } } });
+      }
+    }
+  } catch (e) {
+    console.warn('[worker] youtube: sound compute error', e.message);
+    if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'soundFromMapped', error: e.message } } });
+  }
 }
 
 async function runOnce(){
