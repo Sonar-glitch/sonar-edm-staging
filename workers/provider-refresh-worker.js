@@ -157,6 +157,24 @@ async function processSpotify(db, email, req){
     },
     { upsert: true }
   );
+  // Compute Spotify sound characteristics using audio-features of top tracks
+  try {
+    const trackIds = lightweightTopTracks.map(t=> t.id).filter(Boolean);
+    const feats = await fetchSpotifyAudioFeatures(tok.accessToken, trackIds);
+    const agg = computeSoundFromFeatures(feats, null);
+    if (agg.values) {
+      const prof = await db.collection('user_sound_profiles').findOne({ email }, { projection: { soundCharacteristicsSummary:1 } });
+      const prev = prof?.soundCharacteristicsSummary || {};
+      const providerTracks2 = { spotify: trackCount, youtube: Math.max(0, Number(prev?.providerTracks?.youtube||0))||0 };
+      await db.collection('user_sound_profiles').updateOne(
+        { email },
+        { $set: { soundCharacteristics: { ...agg.values, tracksAnalyzed: agg.tracks, lastFetch: now }, soundCharacteristicsSummary: { ...prev, ...agg.values, tracksAnalyzed: agg.tracks, providerTracks: providerTracks2, lastComputeAt: now }, soundPreferences: { ...agg.values } } }
+      );
+      if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: now, name:'spotifySoundComputed', info:`tracks=${agg.tracks}` } } });
+    }
+  } catch (e) {
+    console.warn('[worker] spotify: sound compute error', e.message);
+  }
   console.log('[worker] spotify: updated user_sound_profiles', { email, trackCount });
   if (req?._id) await logUpdate(db, req._id, { $push: { steps: { at: new Date(), name:'persist', info:`updated user_sound_profiles trackCount=${trackCount}` } }, $set: { status:'ok', finishedAt: new Date() } });
 }
