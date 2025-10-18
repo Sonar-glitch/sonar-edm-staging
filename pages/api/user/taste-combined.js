@@ -20,7 +20,8 @@ export default async function handler(req,res){
   try {
     const session = await getServerSession(req,res,authOptions);
     if(!session?.user?.email) return res.status(401).json({ error:'Unauthorized' });
-    const userKey = (session.user.id || session.user.email).toLowerCase();
+  const userKey = (session.user.id || session.user.email).toLowerCase();
+  const wantDebug = (req.query && (req.query.debug==='1' || req.query.debug==='true'));
   const { db } = await connectToDatabase();
 
     // Collections
@@ -54,13 +55,21 @@ export default async function handler(req,res){
       const lastYT = libYT?.updatedAt? new Date(libYT.updatedAt).getTime(): 0;
       const ytStale = (incl.youtube===true) && (!lastYT || (now-lastYT) > ytTTL*60*1000);
       const ytGenresMissing = (incl.youtube===true) && (!tasteDoc?.genreSources?.youtube || Object.keys(tasteDoc.genreSources.youtube||{}).length===0);
+      let kickedYT = false, kickedSP = false;
       if (ytStale || ytGenresMissing) {
-        await db.collection('provider_refresh_requests').insertOne({ provider:'youtube', userEmail: session.user.email.toLowerCase(), requestedAt: new Date() });
+        await db.collection('provider_refresh_requests').insertOne({ provider:'youtube', userEmail: session.user.email.toLowerCase(), requestedAt: new Date(), source:'taste-combined' });
+        kickedYT = true;
       }
       const lastSP = tasteDoc?.expiresAt? new Date(tasteDoc.expiresAt).getTime(): 0;
       const spStale = (incl.spotify!==false) && (!lastSP || (now-lastSP) > spTTL*60*1000);
       if (spStale) {
-        await db.collection('provider_refresh_requests').insertOne({ provider:'spotify', userEmail: session.user.email.toLowerCase(), requestedAt: new Date() });
+        await db.collection('provider_refresh_requests').insertOne({ provider:'spotify', userEmail: session.user.email.toLowerCase(), requestedAt: new Date(), source:'taste-combined' });
+        kickedSP = true;
+      }
+      // Optional inline drain to speed up staging troubleshooting
+      const inline = (process.env.ENABLE_INLINE_PROVIDER_REFRESH==='1' || process.env.ENABLE_INLINE_PROVIDER_REFRESH==='true');
+      if (inline && (kickedYT || kickedSP)) {
+        try { const mod = require('../../../workers/provider-refresh-worker.js'); if (typeof mod.runOnce==='function'){ for(let i=0;i<4;i++){ const had=await mod.runOnce({ userEmail: session.user.email.toLowerCase() }); if(!had) break; } } } catch {}
       }
     } catch {}
 
@@ -140,8 +149,7 @@ export default async function handler(req,res){
       const interestAdj = scaleInterest(interestCount);
       let preFinal = base + manualNet + interestAdj; // no weekly concept for artists currently
   const final = clamp01(preFinal);
-  const srcCounts = artistSource?.[name] || null; // {spotify:x, youtube:y}
-  const spc = Number(srcCounts?.spotify||0)||0; const ytc = Number(srcCounts?.youtube||0)||0; const totc = spc+ytc;
+  const spc = Number(artistSource?.spotify?.[name]||0)||0; const ytc = Number(artistSource?.youtube?.[name]||0)||0; const totc = spc+ytc;
   const shares = totc>0? { spotify: +(spc/totc).toFixed(3), youtube: +(ytc/totc).toFixed(3) } : null;
   artistRows.push({ name, base, manual: manualNet, interest: interestAdj, interest_raw: interestCount, final, trackCounts:{ spotify: spc, youtube: ytc, total: totc }, sourceShares: shares, contributions:{ base, manual:manualNet, interest:interestAdj, interest_raw: interestCount } });
     }
@@ -234,7 +242,7 @@ export default async function handler(req,res){
       artistGenresByName: (tasteDoc?.youtubeArtistGenresByName && typeof tasteDoc.youtubeArtistGenresByName==='object') ? tasteDoc.youtubeArtistGenresByName : {}
     };
 
-    return res.status(200).json({
+    const response = {
       genres: genreRows.sort((a,b)=> b.final - a.final),
       artists: artistRows.sort((a,b)=> b.final - a.final),
       sound,
@@ -242,7 +250,16 @@ export default async function handler(req,res){
       recentCombined,
       hints,
       meta:{ generatedAt:new Date(), totalGenres:genreRows.length, totalArtists:artistRows.length, tracksAnalyzed, providerTracks: (scSum?.providerTracks||null), lastComputeAt: (scSum?.lastComputeAt||scSum?.lastFetch||null), normalization:'final_sum_1', interestScaling:'log_capped_0.18', recentCounts, ...metaDiag }
-    });
+    };
+    if (wantDebug) {
+      response.debug = {
+        hasArtistSources: !!artistSource,
+        artistSourcesKeys: artistSource? { spotify: Object.keys(artistSource.spotify||{}).length, youtube: Object.keys(artistSource.youtube||{}).length } : null,
+        recentBySource: recentCombined.reduce((acc,t)=>{ acc[t.source]=(acc[t.source]||0)+1; return acc; },{}),
+        genreSourceKeys: { spotify: Object.keys(tasteDoc?.genreSources?.spotify||{}).length, youtube: Object.keys(tasteDoc?.genreSources?.youtube||{}).length },
+      };
+    }
+    return res.status(200).json(response);
   } catch(e){
     console.error('taste-combined error', e);
     return res.status(500).json({ error:'Internal error', message:e.message });
