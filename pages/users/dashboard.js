@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useContext, useMemo, useRef, useCallback } from 'react';
+import { Tabs as UITabs, TabsList as UITabsList, TabsTrigger as UITabsTrigger, TabsContent as UITabsContent } from '../../components/ui/tabs';
+import { Button as UIButton } from '../../components/ui/button';
+import { Input as UIInput } from '../../components/ui/input';
 import dynamic from 'next/dynamic';
 // Lazy load worker status panel (admin-only) to avoid impacting initial dashboard TTI
 const DynamicWorkerStatusPanel = dynamic(()=> import('../../components/WorkerStatusPanel'), { ssr:false, loading:()=> <div className="text-[10px] opacity-60">Loading worker telemetry…</div> });
@@ -65,20 +68,7 @@ const cn = (...xs) => xs.filter(Boolean).join(' ');
 const Card = ({ className='', children }) => <div className={cn('glass-card rounded-2xl', className)}>{children}</div>;
 const CardContent = ({ className='', children }) => <div className={cn('p-4', className)}>{children}</div>;
 const Badge = ({ className='', children }) => <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md border border-gray-200 dark:border-[rgba(255,255,255,0.12)]', className)}>{children}</span>;
-const Button = ({ className='', variant, children, style, ...props }) => (
-  <button
-    className={cn(
-      'inline-flex items-center justify-center px-3 py-2 text-sm font-semibold transition-colors',
-      variant==='primary' ? 'tiko-btn-primary'
-      : variant==='action' ? 'tiko-btn-action'
-      : variant==='outline' ? 'bg-transparent border border-white/15 hover:bg-white/5'
-      : 'tiko-btn-secondary',
-      className
-    )}
-    style={{ borderRadius:'var(--tiko-button-radius, 8px)', ...style }}
-    {...props}
-  >{children}</button>
-);
+const Button = UIButton;
 
 // Simple persistent key/value hook (localStorage backed)
 function useKV(key, initial){
@@ -87,38 +77,13 @@ function useKV(key, initial){
   return [val,setVal];
 }
 
-// Lightweight Tabs implementation
-const TabsContext = React.createContext(null);
-function Tabs({ defaultValue, children }){ const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
-function TabsList({ children, className='' }){
-  return <div
-    className={cn('inline-flex h-9 w-fit items-center justify-center rounded-xl p-[3px] bg-white/5 border border-white/10 backdrop-blur', className)}
-    style={{ boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.10)' }}
-  >{children}</div>;
-}
-function TabsTrigger({ value, children, className='' }){
-  const ctx = useContext(TabsContext);
-  if (!ctx) {
-    // Fallback: render non-interactive button if provider missing
-    return <button className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border bg-transparent border-white/10', className)}>{children}</button>;
-  }
-  const active = ctx.value === value;
-  return (
-    <button
-      onClick={()=> ctx.setValue(value)}
-      className={cn('inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap transition-[color,box-shadow]', className)}
-      style={active ? { background:'rgba(255,255,255,0.06)', color:'inherit', boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.12)' } : {}}
-    >{children}</button>
-  );
-}
-function TabsContent({ value, children, className='' }){
-  const ctx = useContext(TabsContext);
-  if (!ctx || ctx.value !== value) return null;
-  return <div className={className}>{children}</div>;
-}
+const Tabs = UITabs;
+const TabsList = UITabsList;
+const TabsTrigger = UITabsTrigger;
+const TabsContent = UITabsContent;
 
 // Basic Input component
-const Input = ({ className='', ...props }) => <input {...props} className={cn('tiko-input rounded-2xl px-3 py-2 text-sm', className)} />;
+const Input = UIInput;
 
 // Main Dashboard component (restored after accidental corruption)
 export default function Dashboard(){
