@@ -15,23 +15,27 @@ export const config = {
 
 export default async function handler(req, res) {
   try {
-    // Check authentication
+    // Check authentication, but allow public fallback (unauthenticated) to enhanced endpoint
     const session = await getServerSession(req, res, authOptions);
-    
-    if (!session) {
-      return res.status(401).json({ error: "Not authenticated" });
+    const publicMode = !session;
+    if (publicMode) {
+      console.log('[recs] No session detected -> entering public fallback mode (forward to /api/events/enhanced)');
     }
     
   // Determine which API endpoint to use based on availability
-  let apiEndpoint = '/api/events'; // Default to the index.js handler
+  let apiEndpoint = publicMode ? '/api/events/enhanced' : '/api/events'; // Default; use enhanced when public
     
     // Check if correlated-events endpoint exists by trying to require it
-    try {
-      require('../../api/events/correlated-events');
-      apiEndpoint = '/api/events/correlated-events';
-      console.log('Using correlated-events API endpoint');
-    } catch (e) {
-      console.log('correlated-events not available, using default events endpoint');
+    if (!publicMode) {
+      try {
+        require('../../api/events/correlated-events');
+        apiEndpoint = '/api/events/correlated-events';
+        console.log('Using correlated-events API endpoint');
+      } catch (e) {
+        console.log('correlated-events not available, using default events endpoint');
+      }
+    } else {
+      console.log('Public mode: skipping correlated-events and using enhanced endpoint');
     }
     
     // Forward the request to the determined API endpoint
