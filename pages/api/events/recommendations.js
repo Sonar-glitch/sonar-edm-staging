@@ -224,13 +224,21 @@ export default async function handler(req, res) {
       } catch (e) { console.log('Adaptive: taste profile fetch failed', e.message); }
 
       const enriched = filteredEvents.map(ev => {
+        // Normalize location to text for scoring safety
+        const locationText = (typeof ev.location === 'object' && ev.location)
+          ? [
+              ev.location.city || ev.location.town || ev.location.municipality || ev.location.name,
+              ev.location.state || ev.location.stateCode || ev.location.region || ev.location.province,
+              ev.location.country || ev.location.countryCode
+            ].filter(Boolean).join(', ')
+          : (ev.location || '');
         const scored = scoreEvent(userTasteProfile, {
           id: ev.id,
             primaryGenre: ev.primaryGenre,
             genres: ev.genres && ev.genres.length ? ev.genres : [ev.primaryGenre].filter(Boolean),
             artists: ev.artists || [],
             price: ev.price,
-            location: ev.location,
+            location: locationText,
             date: ev.date
         });
         // Attach geo context meta if user requested geo filtering (placeholder logic for now)
@@ -310,7 +318,8 @@ export default async function handler(req, res) {
           if (tRes.ok) userTasteProfile = await tRes.json();
         } catch {}
         fallbackEvents = fallbackEvents.map(ev => {
-          const scored = scoreEvent(userTasteProfile, { id:ev.id, primaryGenre: ev.primaryGenre, genres:[ev.primaryGenre], artists:[], price:ev.price, location:ev.location, date:ev.date });
+          const locationText = typeof ev.location === 'object' ? [ev.location?.city||ev.location?.name, ev.location?.state||ev.location?.stateCode, ev.location?.country||ev.location?.countryCode].filter(Boolean).join(', ') : (ev.location||'');
+          const scored = scoreEvent(userTasteProfile, { id:ev.id, primaryGenre: ev.primaryGenre, genres:[ev.primaryGenre], artists:[], price:ev.price, location:locationText, date:ev.date });
           return { ...ev, adaptiveScore: Math.round(scored.final_score*100), adaptiveMeta: scored };
         });
       }
