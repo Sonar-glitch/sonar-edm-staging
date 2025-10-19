@@ -75,7 +75,7 @@ const Button = ({ className='', variant, children, style, ...props }) => (
       : 'tiko-btn-secondary',
       className
     )}
-    style={{ borderRadius:'12px', ...style }}
+    style={{ borderRadius:'var(--tiko-button-radius, 8px)', ...style }}
     {...props}
   >{children}</button>
 );
@@ -92,8 +92,8 @@ const TabsContext = React.createContext(null);
 function Tabs({ defaultValue, children }){ const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
 function TabsList({ children, className='' }){
   return <div
-    className={cn('rounded-full p-1 border border-white/10 bg-white/5 backdrop-blur grid grid-cols-3 gap-1', className)}
-    style={{ boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.15)' }}
+    className={cn('inline-flex h-9 w-fit items-center justify-center rounded-xl p-[3px] bg-white/5 border border-white/10 backdrop-blur', className)}
+    style={{ boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.10)' }}
   >{children}</div>;
 }
 function TabsTrigger({ value, children, className='' }){
@@ -106,8 +106,8 @@ function TabsTrigger({ value, children, className='' }){
   return (
     <button
       onClick={()=> ctx.setValue(value)}
-      className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold transition-colors', className)}
-      style={active ? { background:'linear-gradient(135deg,#00CFFF 0%, #8B5CF6 60%, #FF00CC 100%)', color:'#0a0b12', boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.18), 0 6px 20px rgba(255,0,204,0.2)', border:'0' } : { border:'1px solid rgba(255,255,255,0.12)', background:'transparent' }}
+      className={cn('inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap transition-[color,box-shadow]', className)}
+      style={active ? { background:'rgba(255,255,255,0.06)', color:'inherit', boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.12)' } : {}}
     >{children}</button>
   );
 }
@@ -222,8 +222,8 @@ export default function Dashboard(){
     const open = openBreakdowns.has(event.id);
     const ticketUrl = pickBestTicketLink(event) || '#';
     const interested = savedIds.has(String(event.id));
-    const colorTier = score>=75? '#FF1FB8': score>=50? '#00B7D9': '#5558DD';
-    const componentColor=(val)=> val>=0.66? '#FF1FB8': val>=0.33? '#00B7D9': '#5558DD';
+  const colorTier = score>=80? { start:'#FF00CC', end:'#FF33D6', text:'#FF00CC' } : score>=60? { start:'#00CFFF', end:'#00E5FF', text:'#00CFFF' } : { start:'#888888', end:'#666666', text:'#888888' };
+  const componentColor=(val)=> val>=0.66? '#FF00CC': val>=0.33? '#00CFFF': '#666666';
     // Overlap calculations
     const eventGenres = (event.genres||[]).map(g=> g.toString().toLowerCase());
     const genreOverlap = (userTopGenres.length && eventGenres.length)? Math.round((eventGenres.filter(g=> userTopGenres.includes(g)).length / eventGenres.length)*100): null;
@@ -248,16 +248,15 @@ export default function Dashboard(){
             <div className="relative w-20 h-20 cursor-pointer" onClick={()=> toggleBreakdown(event.id)}>
               <svg width="80" height="80" className="-rotate-90">
                 <defs>
-                  <linearGradient id={`scoreGrad-${event.id}`} x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#00CFFF" />
-                    <stop offset="58%" stopColor="#8B5CF6" />
-                    <stop offset="100%" stopColor="#FF00CC" />
+                  <linearGradient id={`scoreGrad-${event.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor={colorTier.start} />
+                    <stop offset="100%" stopColor={colorTier.end} />
                   </linearGradient>
                 </defs>
                 <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.08)" strokeWidth="6" fill="transparent" />
-                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={`url(#scoreGrad-${event.id})`} className="transition-all" strokeLinecap="round" style={{ filter:'drop-shadow(0 0 10px rgba(0,207,255,0.45))' }} />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={`url(#scoreGrad-${event.id})`} className="transition-all" strokeLinecap="round" style={{ filter:`drop-shadow(0 0 10px ${colorTier.start}66)` }} />
               </svg>
-              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-extrabold text-white" style={{ textShadow:'0 0 6px rgba(255,255,255,0.25), 0 0 10px rgba(0,207,255,0.35)' }}>{score}%</div></div>
+              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-extrabold" style={{ color: colorTier.text, textShadow:`0 0 10px ${colorTier.text}40` }}>{score}%</div></div>
             </div>
           </div>
         </div>
@@ -397,23 +396,13 @@ function NoEventsNotice({ onShowDebug }){ return <div className="text-xs space-y
 
 // ---------- Events Sections ----------
 function EventsSections({ must, tonight, weekend, upcoming, expanded, openSection, slice, incGroup, groupVisible, EventCard }){
-  const Section = ({ id, title, arr }) => arr.length? <div className="space-y-4">
-    <div
-      className="rounded-full px-5 py-3 cursor-pointer border"
-      onClick={()=> openSection(id)}
-      style={{
-        background:'linear-gradient(90deg,#00CFFF 0%, #8B5CF6 58%, #FF00CC 100%)',
-        color:'#ffffff',
-        borderColor:'rgba(255,255,255,0.24)',
-        boxShadow:'0 10px 26px rgba(0,207,255,0.18), 0 6px 18px rgba(139,92,246,0.18)'
-      }}
-    >
-      <div className="flex items-center justify-between">
-        <h3 className="text-base font-extrabold tracking-tight">{title}</h3>
-        <div className="opacity-95 text-white">{expanded[id]? <CaretDown size={20} />: <CaretRight size={20} />}</div>
-      </div>
-    </div>
-    {expanded[id] && <div className="space-y-6">{slice(id,arr).map(e=> <EventCard key={e.id} event={e} />)}{groupVisible[id] < arr.length && <Button variant="outline" className="rounded-full px-4" onClick={()=> incGroup(id, arr.length)}>Show more ({arr.length - groupVisible[id]})</Button>}</div>}
+  const roleColor = (id) => id==='must' ? 'var(--tiko-interactive)' : id==='tonight' ? 'var(--tiko-action)' : 'var(--tiko-text-secondary)';
+  const Section = ({ id, title, arr }) => arr.length? <div className="space-y-3">
+    <button onClick={()=> openSection(id)} className="w-full flex items-center justify-between mb-1 hover:opacity-90 active:scale-[.99] transition-all">
+      <h3 className="text-base font-medium" style={{ color: roleColor(id) }}>{title}</h3>
+      <span className="text-sm" style={{ color: roleColor(id) }}>{expanded[id]? <CaretDown size={18} />: <CaretRight size={18} />}</span>
+    </button>
+    {expanded[id] && <div className="space-y-6">{slice(id,arr).map(e=> <EventCard key={e.id} event={e} />)}{groupVisible[id] < arr.length && <Button variant="outline" className="px-3 py-1 text-xs" onClick={()=> incGroup(id, arr.length)}>Show more ({arr.length - groupVisible[id]})</Button>}</div>}
   </div>: null;
   return <>
     <Section id="must" title="Must See" arr={must} />
@@ -428,7 +417,9 @@ function SearchBar({ query, setQuery }){ return <div className="relative"><Input
 function QuickAddCTA({ onOpen }){ return <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">See something exciting vibe missing? </span><span className="opacity-75">Share a link and help the community</span></div><Button variant="action" className="px-4 py-1 text-sm h-8" onClick={onOpen}>Submit an Event</Button></CardContent></Card>; }
 function FilterBar({ activeFilters, toggleFilter, savedCount }){
   const filters=['edm-only','favourites','submitted'];
-  return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `Interested${savedCount? ' ('+savedCount+')':''}`: (f==='edm-only'? 'EDM only': f); const active=activeFilters.includes(f); return <button key={f} onClick={()=> toggleFilter(f)} className={cn('tiko-pill capitalize', active && 'tiko-pill--active')}>{label}</button>; })}</div>;
+  return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `Interested${savedCount? ' ('+savedCount+')':''}`: (f==='edm-only'? 'EDM only': f); const active=activeFilters.includes(f); return (
+    <Button key={f} variant={active? 'primary':'outline'} className="h-8 text-xs px-3 rounded-md capitalize" onClick={()=> toggleFilter(f)}>{label}</Button>
+  ); })}</div>;
 }
 // Optional banner to mirror Figma's festivals callout
 function FestivalsBanner(){

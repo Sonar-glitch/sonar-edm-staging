@@ -68,6 +68,9 @@
   --dm-urgency: #B91C1C;
   /* Allow theme-wide control of white-theme card borders */
   --dm-card-border-width: 1px;
+
+  /* Component radii tokens */
+  --tiko-button-radius: 8px; /* Figma-style rounded-md default */
 }
 
 * {
