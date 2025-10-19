@@ -79,11 +79,29 @@ function computeInteractionSimilarity(userTasteProfile, event){
 function computePracticalConstraints(userTasteProfile, event){
   // Heuristics: location & date proximity
   const userCity = (userTasteProfile?.homeCity || userTasteProfile?.city || '').toLowerCase();
-  const eventLoc = (event.location || '').toLowerCase();
+  // Support both string and object-shaped locations
+  let eventLoc = '';
+  try {
+    const loc = event.location;
+    if (typeof loc === 'string') {
+      eventLoc = loc.toLowerCase();
+    } else if (loc && typeof loc === 'object') {
+      const parts = [
+        loc.city || loc.town || loc.municipality || loc.name,
+        loc.state || loc.stateCode || loc.region || loc.province,
+        loc.country || loc.countryCode
+      ].filter(Boolean);
+      eventLoc = parts.join(', ').toLowerCase();
+    } else {
+      eventLoc = '';
+    }
+  } catch {
+    eventLoc = '';
+  }
   let locationScore = 0.8;
   if (userCity && eventLoc.includes(userCity)) locationScore = 1.0; else if (userCity) locationScore = 0.7;
   // Time preference (placeholder): night events (after 6pm) get slight boost
-  let timeScore = 0.8; try { const dt = new Date(event.date); const h = dt.getHours(); if (h>=18 && h<=2) timeScore = 1; } catch {}
+  let timeScore = 0.8; try { const dt = new Date(event.date); const h = dt.getHours(); if (h>=18 || h<=2) timeScore = 1; } catch {}
   // Price suitability: mid-range price inv penalty
   let priceScore = 0.85; const p = Number(event.price); if (!isNaN(p)){ if (p<=30) priceScore=1; else if (p>80) priceScore=0.6; }
   const overall = (locationScore*0.4 + timeScore*0.3 + priceScore*0.3);
