@@ -65,16 +65,17 @@ const cn = (...xs) => xs.filter(Boolean).join(' ');
 const Card = ({ className='', children }) => <div className={cn('glass-card rounded-2xl', className)}>{children}</div>;
 const CardContent = ({ className='', children }) => <div className={cn('p-4', className)}>{children}</div>;
 const Badge = ({ className='', children }) => <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md border border-gray-200 dark:border-[rgba(255,255,255,0.12)]', className)}>{children}</span>;
-const Button = ({ className='', variant, children, ...props }) => (
+const Button = ({ className='', variant, children, style, ...props }) => (
   <button
     className={cn(
-      'inline-flex items-center justify-center rounded-full px-3 py-2 text-sm font-semibold transition-colors',
+      'inline-flex items-center justify-center px-3 py-2 text-sm font-semibold transition-colors',
       variant==='primary' ? 'tiko-btn-primary'
       : variant==='action' ? 'tiko-btn-action'
       : variant==='outline' ? 'bg-transparent border border-white/15 hover:bg-white/5'
       : 'tiko-btn-secondary',
       className
     )}
+    style={{ borderRadius:'12px', ...style }}
     {...props}
   >{children}</button>
 );
@@ -90,7 +91,10 @@ function useKV(key, initial){
 const TabsContext = React.createContext(null);
 function Tabs({ defaultValue, children }){ const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
 function TabsList({ children, className='' }){
-  return <div className={cn('rounded-full p-1 border border-white/10 bg-white/5 backdrop-blur grid grid-cols-3 gap-1', className)}>{children}</div>;
+  return <div
+    className={cn('rounded-full p-1 border border-white/10 bg-white/5 backdrop-blur grid grid-cols-3 gap-1', className)}
+    style={{ boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.15)' }}
+  >{children}</div>;
 }
 function TabsTrigger({ value, children, className='' }){
   const ctx = useContext(TabsContext);
@@ -102,8 +106,8 @@ function TabsTrigger({ value, children, className='' }){
   return (
     <button
       onClick={()=> ctx.setValue(value)}
-      className={cn('flex items-center justify-center gap-1 rounded-full px-4 py-2 text-sm font-semibold transition-colors', className)}
-      style={active ? { background:'linear-gradient(135deg,#00CFFF 0%, #8B5CF6 55%, #FF00CC 100%)', color:'#0a0b12', boxShadow:'0 6px 20px rgba(255,0,204,0.25)', border:'0' } : { border:'1px solid rgba(255,255,255,0.12)', background:'transparent' }}
+      className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold transition-colors', className)}
+      style={active ? { background:'linear-gradient(135deg,#00CFFF 0%, #8B5CF6 60%, #FF00CC 100%)', color:'#0a0b12', boxShadow:'inset 0 0 0 1px rgba(255,255,255,0.18), 0 6px 20px rgba(255,0,204,0.2)', border:'0' } : { border:'1px solid rgba(255,255,255,0.12)', background:'transparent' }}
     >{children}</button>
   );
 }
@@ -245,15 +249,15 @@ export default function Dashboard(){
               <svg width="80" height="80" className="-rotate-90">
                 <defs>
                   <linearGradient id={`scoreGrad-${event.id}`} x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#FF00CC" />
-                    <stop offset="55%" stopColor="#8B5CF6" />
-                    <stop offset="100%" stopColor="#00CFFF" />
+                    <stop offset="0%" stopColor="#00CFFF" />
+                    <stop offset="58%" stopColor="#8B5CF6" />
+                    <stop offset="100%" stopColor="#FF00CC" />
                   </linearGradient>
                 </defs>
                 <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.08)" strokeWidth="6" fill="transparent" />
-                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={`url(#scoreGrad-${event.id})`} className="transition-all" strokeLinecap="round" style={{ filter:'drop-shadow(0 0 8px rgba(255,0,204,0.5)) drop-shadow(0 0 14px rgba(0,207,255,0.35))' }} />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={`url(#scoreGrad-${event.id})`} className="transition-all" strokeLinecap="round" style={{ filter:'drop-shadow(0 0 10px rgba(0,207,255,0.45))' }} />
               </svg>
-              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-extrabold text-white" style={{ textShadow:'0 0 6px rgba(255,255,255,0.35), 0 0 12px rgba(0,207,255,0.35), 0 0 18px rgba(139,92,246,0.25)' }}>{score}%</div></div>
+              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-extrabold text-white" style={{ textShadow:'0 0 6px rgba(255,255,255,0.25), 0 0 10px rgba(0,207,255,0.35)' }}>{score}%</div></div>
             </div>
           </div>
         </div>
@@ -398,10 +402,10 @@ function EventsSections({ must, tonight, weekend, upcoming, expanded, openSectio
       className="rounded-full px-5 py-3 cursor-pointer border"
       onClick={()=> openSection(id)}
       style={{
-        background:'linear-gradient(90deg,#00CFFF,#8B5CF6,#FF00CC)',
+        background:'linear-gradient(90deg,#00CFFF 0%, #8B5CF6 58%, #FF00CC 100%)',
         color:'#ffffff',
-        borderColor:'rgba(255,255,255,0.25)',
-        boxShadow:'0 10px 30px rgba(139,92,246,0.25)'
+        borderColor:'rgba(255,255,255,0.24)',
+        boxShadow:'0 10px 26px rgba(0,207,255,0.18), 0 6px 18px rgba(139,92,246,0.18)'
       }}
     >
       <div className="flex items-center justify-between">
