@@ -182,9 +182,10 @@ export default async function handler(req, res) {
       if (req.query.debug==='1') console.log('Location profile fetch failed (non-fatal):', e.message);
     }
 
-    let locFilterMeta = null;
-    let filteredEvents = normalizedEvents;
-    let unclassifiedAppended = 0;
+  let locFilterMeta = null;
+  let filteredEvents = normalizedEvents;
+  let unclassifiedAppended = 0;
+  let locationFallbackUsed = false;
     if (userLocationTarget && req.query.disableLocationCodes !== '1') {
       const { kept, tierCounts, expanded } = filterByHierarchicalLocation(normalizedEvents, userLocationTarget, 12);
       filteredEvents = kept;
@@ -200,10 +201,12 @@ export default async function handler(req, res) {
       if (req.query.debug==='1') console.log('Location hierarchical filtering meta:', locFilterMeta);
     }
     
-    // If no events after normalization, provide fallbacks
+    // If no events after location filtering, gracefully fall back to unfiltered normalized set
     if (filteredEvents.length === 0) {
-      console.log("No events found after normalization – returning empty (no artificial fallbacks)");
-      return res.status(200).json({ events: [], count: 0, source: 'empty', reason: 'no_events_after_location_filter', adaptive: req.query.adaptive==='1', localDiscovery: !!(lat&&lon), locationFiltering: locFilterMeta, debug: req.query.debug==='1'? { normalizationLogs } : undefined });
+      console.warn("No events after hierarchical location filter – falling back to normalized set");
+      filteredEvents = normalizedEvents;
+      locationFallbackUsed = true;
+      if (locFilterMeta) locFilterMeta.fallback = true;
     }
     
     if (req.query.adaptive === '1') {
@@ -235,7 +238,7 @@ export default async function handler(req, res) {
         if (!scored.practical_constraints.location_tier && ev.locationTier) scored.practical_constraints.location_tier = ev.locationTier;
         return { ...ev, locationTier: ev.__locTier || ev.locationTier || null, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
       });
-      console.log(`API returning ${enriched.length} events with adaptive scoring`);
+      console.log(`API returning ${enriched.length} events with adaptive scoring${locationFallbackUsed ? ' (location fallback)' : ''}`);
       return res.status(200).json({
         events: enriched,
         count: enriched.length,
@@ -243,11 +246,12 @@ export default async function handler(req, res) {
         localDiscovery: !!(lat && lon),
         adaptive: true,
         locationFiltering: locFilterMeta,
+        locationFallbackUsed,
         debug: req.query.debug==='1'? { normalizationLogs } : undefined
       });
     }
 
-    console.log(`API returning ${filteredEvents.length} normalized events (legacy scoring + location filter)`);
+  console.log(`API returning ${filteredEvents.length} normalized events (legacy scoring + location filter${locationFallbackUsed ? ' + fallback' : ''})`);
     // Provide a basic adaptiveScore alias so frontend filters (minMatchScore) still function, mapping legacy matchScore if present.
     const withScore = filteredEvents.map(e=> ({
       ...e,
@@ -261,6 +265,7 @@ export default async function handler(req, res) {
       adaptive: false,
       localDiscovery: !!(lat && lon),
       locationFiltering: locFilterMeta,
+      locationFallbackUsed,
       debug: req.query.debug==='1'? { normalizationLogs } : undefined
     });
     
