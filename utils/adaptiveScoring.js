@@ -21,28 +21,71 @@ const THRESHOLDS = {
   negative_cutoff: -0.30
 };
 
+// Extract a best-effort artist name from mixed inputs (string or object)
+function toArtistName(x){
+  if (!x) return '';
+  if (typeof x === 'string') return x;
+  if (typeof x === 'object'){
+    // common shapes: { name }, { originalName: { name } }, { artistName }
+    return x.name || (x.originalName && x.originalName.name) || x.artistName || '';
+  }
+  return '';
+}
+
+function normalizeArtistArray(arr){
+  if (!Array.isArray(arr)) return [];
+  return arr.map(toArtistName).map(s => (s||'').trim()).filter(Boolean);
+}
+
 function safeLowerSet(arr){
   return new Set((Array.isArray(arr)? arr: []).map(x => String(x).toLowerCase()).filter(Boolean));
 }
 
 function computeMusicSimilarity(userTasteProfile, event){
-  const eventGenres = safeLowerSet(event.genres || [event.primaryGenre]);
-  const userGenres = (userTasteProfile?.genrePreferences || []).map(g => ({ name: (g.name||'').toLowerCase(), weight: g.weight || g.score || g.value || 0 }));
+  // Genres: filter out placeholders like 'unknown'
+  const rawGenres = Array.isArray(event.genres) ? event.genres : (event.primaryGenre ? [event.primaryGenre] : []);
+  const cleanedGenres = rawGenres
+    .map(g => (g==null? '' : String(g)))
+    .map(g => g.trim().toLowerCase())
+    .filter(g => g && g !== 'unknown' && g !== 'other' && g !== 'misc');
+  const eventGenres = new Set(cleanedGenres);
+
+  // Artists: support array of strings or objects with name/originalName
+  const artistNames = normalizeArtistArray(event.artists || [])
+    .map(a => a.toLowerCase());
+  const eventArtists = new Set(artistNames);
+
+  // User prefs
+  const userGenres = (userTasteProfile?.genrePreferences || [])
+    .map(g => ({ name: (g.name||'').toLowerCase(), weight: g.weight || g.score || g.value || 0 }));
   const weightMap = new Map(userGenres.map(g => [g.name, g.weight]));
+
+  // Genre overlap (weighted average over event genre set)
   let overlapWeight = 0; let denom = 0;
   for (const g of eventGenres){
     const w = weightMap.get(g) ?? 0;
     overlapWeight += w; denom += 1;
   }
-  const genreScore = denom ? (overlapWeight / denom) : 0;
-  // Artist overlap (coarse)
-  const eventArtists = safeLowerSet(event.artists);
-  const likedArtists = safeLowerSet((userTasteProfile?.topArtists)|| (userTasteProfile?.artists)|| []);
+  const genreScore = denom ? (overlapWeight / Math.max(1, denom)) : 0;
+
+  // Artist overlap (coarse): fraction of event artists present in user's liked artists
+  const likedArtists = safeLowerSet((userTasteProfile?.topArtists) || (userTasteProfile?.artists) || []);
   let artistHits = 0; for (const a of eventArtists) if (likedArtists.has(a)) artistHits++;
-  const artistScore = eventArtists.size ? artistHits / eventArtists.size : 0.0;
-  const overall = 0.6*genreScore + 0.4*artistScore; // formula
-  const evidenceCount = (userGenres.length + likedArtists.size);
-  const confidence = evidenceCount ? Math.min(1, evidenceCount/50) : 0.2;
+  const artistScore = eventArtists.size ? (artistHits / eventArtists.size) : 0.0;
+
+  // Neutral handling: if event provides no usable music metadata, treat score as neutral
+  const hasGenres = eventGenres.size > 0;
+  const hasArtists = eventArtists.size > 0;
+  const overallRaw = 0.6*genreScore + 0.4*artistScore;
+  const overall = (hasGenres || hasArtists) ? overallRaw : 0.5; // neutral mid if completely unknown
+
+  // Confidence should reflect BOTH user evidence and event data quality
+  const userEvidence = (userGenres.length + likedArtists.size);
+  const baseConfidence = userEvidence ? Math.min(1, userEvidence/50) : 0.2;
+  // Event quality cap: full when both present, partial when one, very low when none
+  const eventQuality = (hasGenres && hasArtists) ? 1 : ((hasGenres || hasArtists) ? 0.6 : 0.08);
+  const confidence = Math.min(baseConfidence, eventQuality);
+
   return { overall, confidence, genreScore, artistScore };
 }
 
@@ -50,8 +93,8 @@ function computeManualAdjustments(userTasteProfile, event){
   const adj = userTasteProfile?.manual_adjustments || {};
   const boostsG = adj.boosted_genres || {}; const boostsA = adj.boosted_artists || {};
   const dislikedG = adj.disliked_genres || {}; const dislikedA = adj.disliked_artists || {};
-  const eventGenres = safeLowerSet(event.genres || [event.primaryGenre]);
-  const eventArtists = safeLowerSet(event.artists);
+  const eventGenres = safeLowerSet(Array.isArray(event.genres)? event.genres : (event.primaryGenre? [event.primaryGenre] : []));
+  const eventArtists = safeLowerSet(normalizeArtistArray(event.artists || []));
   let boost = 0; let penalty = 0; let counted = 0;
   eventGenres.forEach(g=>{ if (boostsG[g]!=null){ boost += boostsG[g]; counted++; } if (dislikedG[g]!=null){ penalty += dislikedG[g]*0.8; counted++; }});
   eventArtists.forEach(a=>{ if (boostsA[a]!=null){ boost += boostsA[a]; counted++; } if (dislikedA[a]!=null){ penalty += dislikedA[a]; counted++; }});
@@ -125,8 +168,8 @@ function hardExclusion(userTasteProfile, event){
   const adj = userTasteProfile?.manual_adjustments || {};
   const blocked = safeLowerSet(adj.blocked_artists || []);
   const excluded = safeLowerSet(adj.excluded_genres || []);
-  const eventArtists = safeLowerSet(event.artists);
-  const eventGenres = safeLowerSet(event.genres || [event.primaryGenre]);
+  const eventArtists = safeLowerSet(normalizeArtistArray(event.artists || []));
+  const eventGenres = safeLowerSet(Array.isArray(event.genres)? event.genres : (event.primaryGenre? [event.primaryGenre] : []));
   const excludedArtists = [...eventArtists].filter(a=>blocked.has(a));
   const excludedGenres = [...eventGenres].filter(g=>excluded.has(g));
   const should = excludedArtists.length>0 || excludedGenres.length>0;
@@ -136,8 +179,8 @@ function hardExclusion(userTasteProfile, event){
 function softPenalties(userTasteProfile, event){
   const adj = userTasteProfile?.manual_adjustments || {};
   const dislikedA = adj.disliked_artists || {}; const dislikedG = adj.disliked_genres || {};
-  const eventArtists = safeLowerSet(event.artists);
-  const eventGenres = safeLowerSet(event.genres || [event.primaryGenre]);
+  const eventArtists = safeLowerSet(normalizeArtistArray(event.artists || []));
+  const eventGenres = safeLowerSet(Array.isArray(event.genres)? event.genres : [event.primaryGenre]);
   let total = 0; const artist_penalties=[]; const genre_penalties=[];
   eventArtists.forEach(a=>{ if (dislikedA[a]!=null){ const p = dislikedA[a]*0.3; artist_penalties.push({artist:a, penalty:p}); total += p; }});
   eventGenres.forEach(g=>{ if (dislikedG[g]!=null){ const p = dislikedG[g]*0.2; genre_penalties.push({genre:g, penalty:p}); total += p; }});
