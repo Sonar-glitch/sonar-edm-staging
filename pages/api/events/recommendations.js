@@ -49,8 +49,25 @@ export default async function handler(req, res) {
     if (lat && lon) {
       console.log('Geo params received', { lat, lon, radiusKm: radiusKm || 'default' });
     }
-    // Forward all query parameters
-    const queryString = new URLSearchParams(req.query).toString();
+    // Forward all query parameters, but ensure region alignment:
+    // If no lat/lon provided and no explicit city, inject user's profile city
+    const qs = new URLSearchParams(req.query);
+    try {
+      const profileBase = process.env.NEXTAUTH_URL && !/localhost/i.test(process.env.NEXTAUTH_URL)
+        ? process.env.NEXTAUTH_URL.replace(/\/$/, '')
+        : `${inferredProto}://${host}`;
+      const prefRes = await fetch(`${profileBase}/api/user/profile`, { headers: { 'Cookie': req.headers.cookie||'' } });
+      if (prefRes.ok) {
+        const profile = await prefRes.json();
+        const profileCity = profile?.profileLocation?.cityName || profile?.location?.city || profile?.city || '';
+        if (!qs.has('lat') && !qs.has('lon') && !qs.has('city') && profileCity) {
+          qs.set('city', String(profileCity));
+        }
+      }
+    } catch(e) {
+      // non-fatal; continue without injecting city
+    }
+    const queryString = qs.toString();
     const fullUrl = queryString ? `${apiUrl}?${queryString}` : apiUrl;
     
     // Make the request
