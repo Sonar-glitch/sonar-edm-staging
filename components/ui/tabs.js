@@ -28,7 +28,12 @@ export function TabsTrigger({ value, children, className='', ...props }){
           : 'text-[color-mix(in_oklab,var(--tiko-text-primary,#DADADA)_65%,transparent)] hover:text-[var(--tiko-text-primary,#DADADA)]',
         className
       )}
-      style={isActive ? { background: 'linear-gradient(90deg, var(--tiko-interactive,#00CFFF) 0, var(--tiko-interactive,#00CFFF) 1px, var(--tiko-action,#FF00CC) calc(100% - 1px), var(--tiko-action,#FF00CC) 100%)' } : undefined}
+      style={isActive ? {
+        backgroundImage: 'linear-gradient(90deg, var(--tiko-interactive,#00CFFF), var(--tiko-action,#FF00CC)), linear-gradient(var(--tiko-interactive,#00CFFF), var(--tiko-interactive,#00CFFF)), linear-gradient(var(--tiko-action,#FF00CC), var(--tiko-action,#FF00CC))',
+        backgroundSize: 'calc(100% - 2px) 100%, 1px 100%, 1px 100%',
+        backgroundPosition: '1px 0, 0 0, 100% 0',
+        backgroundRepeat: 'no-repeat'
+      } : undefined}
       {...props}
     >{children}</button>
   );

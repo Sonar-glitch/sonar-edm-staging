@@ -28,7 +28,16 @@ export function Button({ className='', variant='default', size='default', asChil
     <button
       data-slot="button"
       className={cn(base, sizeMap[size]||sizeMap.default, variants[variant]||variants.default, 'rounded-md')}
-      style={{ borderRadius:'var(--tiko-button-radius,8px)', ...(variant==='primary'? { background:'linear-gradient(90deg, var(--tiko-interactive,#00CFFF) 0, var(--tiko-interactive,#00CFFF) 1px, var(--tiko-action,#FF00CC) calc(100% - 1px), var(--tiko-action,#FF00CC) 100%)' }: {}), ...style }}
+      style={{
+        borderRadius:'var(--tiko-button-radius,8px)',
+        ...(variant==='primary' ? {
+          backgroundImage: 'linear-gradient(90deg, var(--tiko-interactive,#00CFFF), var(--tiko-action,#FF00CC)), linear-gradient(var(--tiko-interactive,#00CFFF), var(--tiko-interactive,#00CFFF)), linear-gradient(var(--tiko-action,#FF00CC), var(--tiko-action,#FF00CC))',
+          backgroundSize: 'calc(100% - 2px) 100%, 1px 100%, 1px 100%',
+          backgroundPosition: '1px 0, 0 0, 100% 0',
+          backgroundRepeat: 'no-repeat'
+        } : {}),
+        ...style
+      }}
       {...props}
     />
   );
