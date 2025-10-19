@@ -26,16 +26,26 @@ const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
 
 // Explicit UI revision identifier to verify deployment version.
-export const DASHBOARD_UI_REV = 'dash-rev-2025-10-15a';
+export const DASHBOARD_UI_REV = 'dash-rev-2025-10-19a';
 
 // ---------- Utility / Primitives ----------
 const cn = (...xs) => xs.filter(Boolean).join(' ');
 
-const Card = ({ className='', children }) => <div className={cn('rounded-2xl card-surface tiko-surface', className)}>{children}</div>;
+const Card = ({ className='', children }) => <div className={cn('glass-card rounded-2xl', className)}>{children}</div>;
 const CardContent = ({ className='', children }) => <div className={cn('p-4', className)}>{children}</div>;
 const Badge = ({ className='', children }) => <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-md border border-gray-200 dark:border-[rgba(255,255,255,0.12)]', className)}>{children}</span>;
 const Button = ({ className='', variant, children, ...props }) => (
-  <button className={cn('inline-flex items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors', variant==='outline' ? 'bg-transparent border-gray-300 dark:border-[rgba(255,255,255,0.16)] text-inherit' : 'bg-[#111827] text-white border-[#111827] hover:opacity-90', className)} {...props}>{children}</button>
+  <button
+    className={cn(
+      'inline-flex items-center justify-center rounded-full px-3 py-2 text-sm font-semibold transition-colors',
+      variant==='primary' ? 'tiko-btn-primary'
+      : variant==='action' ? 'tiko-btn-action'
+      : variant==='outline' ? 'bg-transparent border border-white/15 hover:bg-white/5'
+      : 'tiko-btn-secondary',
+      className
+    )}
+    {...props}
+  >{children}</button>
 );
 
 // Simple persistent key/value hook (localStorage backed)
@@ -48,7 +58,9 @@ function useKV(key, initial){
 // Lightweight Tabs implementation
 const TabsContext = React.createContext(null);
 function Tabs({ defaultValue, children }){ const [value,setValue]=useState(defaultValue); return <TabsContext.Provider value={{value,setValue}}>{children}</TabsContext.Provider>; }
-function TabsList({ children, className='' }){ return <div className={className}>{children}</div>; }
+function TabsList({ children, className='' }){
+  return <div className={cn('rounded-full p-1 border border-white/10 bg-white/5 backdrop-blur grid grid-cols-3 gap-1', className)}>{children}</div>;
+}
 function TabsTrigger({ value, children, className='' }){
   const ctx = useContext(TabsContext);
   if (!ctx) {
@@ -56,7 +68,13 @@ function TabsTrigger({ value, children, className='' }){
     return <button className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border bg-transparent border-white/10', className)}>{children}</button>;
   }
   const active = ctx.value === value;
-  return <button onClick={()=> ctx.setValue(value)} className={cn('flex items-center justify-center gap-1 rounded-full px-3 py-2 text-xs font-medium border transition-colors', active? 'bg-white/10 border-white/30':'bg-transparent border-white/10 hover:bg-white/5', className)}>{children}</button>;
+  return (
+    <button
+      onClick={()=> ctx.setValue(value)}
+      className={cn('flex items-center justify-center gap-1 rounded-full px-4 py-2 text-sm font-semibold transition-colors', className)}
+      style={active ? { background:'linear-gradient(135deg,#00CFFF 0%, #8B5CF6 55%, #FF00CC 100%)', color:'#0a0b12', boxShadow:'0 6px 20px rgba(255,0,204,0.25)', border:'0' } : { border:'1px solid rgba(255,255,255,0.12)', background:'transparent' }}
+    >{children}</button>
+  );
 }
 function TabsContent({ value, children, className='' }){
   const ctx = useContext(TabsContext);
@@ -65,7 +83,7 @@ function TabsContent({ value, children, className='' }){
 }
 
 // Basic Input component
-const Input = ({ className='', ...props }) => <input {...props} className={cn('border rounded px-3 py-2 bg-white/5 border-white/10 focus:outline-none focus:ring-1 ring-cyan-400 text-sm', className)} />;
+const Input = ({ className='', ...props }) => <input {...props} className={cn('tiko-input rounded-2xl px-3 py-2 text-sm', className)} />;
 
 // Main Dashboard component (restored after accidental corruption)
 export default function Dashboard(){
@@ -108,15 +126,19 @@ export default function Dashboard(){
   const [mustSeeTopPercent,setMustSeeTopPercent]=useKV('dash-mustSeeTopPercent',15);
   const [showDebug,setShowDebug]=useKV('dash-showDebug',false);
 
-  const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const namePart=(ev.artist||ev.name||'').toLowerCase(); const venuePart=(ev.venue||'').toLowerCase(); const matches= namePart.includes(q) || venuePart.includes(q); if(!matches) return false; if((ev.adaptiveScore||0) < (minMatchScore||0)) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); default: return true; } }); });
+  const filteredEvents = events.filter(ev=>{ const q=searchQuery.toLowerCase(); const namePart=(ev.artist||ev.name||'').toLowerCase(); const venuePart=(ev.venue||'').toLowerCase(); const matches= namePart.includes(q) || venuePart.includes(q); if(!matches) return false; if((ev.adaptiveScore||0) < (minMatchScore||0)) return false; if(activeFilters.includes('all')) return true; return activeFilters.some(f=>{ switch(f){ case 'favourites': return savedIds.has(String(ev.id)); case 'edm-only': return (ev.genres||[]).some(g=> /edm|electronic/i.test(g)); case 'submitted': return !!(ev.submitted || ev.isSubmitted || ev.source==='user' || ev.provider==='user' || ev.sourceProvider==='user'); default: return true; } }); });
   const sorted=[...filteredEvents].sort((a,b)=>(b.adaptiveScore||0)-(a.adaptiveScore||0));
   const topCount = Math.max(1, Math.round(sorted.length * (mustSeeTopPercent/100)));
   const must = sorted.slice(0, topCount);
   const rest = sorted.slice(topCount);
   const mustSeeThreshold = must.length? (must[must.length-1].adaptiveScore||0): null;
   const now=new Date(); const dow=now.getDay(); const friOffset=(5-dow+7)%7; const friday=new Date(now.getFullYear(),now.getMonth(),now.getDate()+friOffset); const sunday=new Date(friday.getFullYear(),friday.getMonth(),friday.getDate()+2,23,59,59);
+  // Tonight: events happening today (local time)
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+  const tonight = rest.filter(e=>{ try{ const d=new Date(e.dateISO || e.date); return d>=startOfToday && d<=endOfToday; } catch { return false; } });
   const weekend = rest.filter(e=>{ try{ const d=new Date(e.dateISO || e.date); return d>=friday && d<=sunday; } catch { return false; } });
-  const upcoming = rest.filter(e=> !weekend.includes(e));
+  const upcoming = rest.filter(e=> !weekend.includes(e) && !tonight.includes(e));
   const [groupVisible,setGroupVisible]=useKV('dash-groupVisible',{ must:5, weekend:5, upcoming:5 });
   const incGroup=(g,total)=> setGroupVisible(v=> ({...v, [g]: Math.min(total, v[g]+5)}));
   const slice=(g,arr)=> arr.slice(0, groupVisible[g]);
@@ -190,16 +212,23 @@ export default function Dashboard(){
           <div className="flex flex-col items-center">
             <div className="relative w-20 h-20 cursor-pointer" onClick={()=> toggleBreakdown(event.id)}>
               <svg width="80" height="80" className="-rotate-90">
+                <defs>
+                  <linearGradient id={`scoreGrad-${event.id}`} x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#FF00CC" />
+                    <stop offset="55%" stopColor="#8B5CF6" />
+                    <stop offset="100%" stopColor="#00CFFF" />
+                  </linearGradient>
+                </defs>
                 <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.08)" strokeWidth="6" fill="transparent" />
-                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={colorTier} className="transition-all" strokeLinecap="round" />
+                <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={`url(#scoreGrad-${event.id})`} className="transition-all" strokeLinecap="round" style={{ filter:'drop-shadow(0 0 8px rgba(255,0,204,0.5)) drop-shadow(0 0 14px rgba(0,207,255,0.35))' }} />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{score}%</div></div>
             </div>
           </div>
         </div>
         <div className="mt-4 flex gap-2">
-          <Button size="sm" variant={interested? undefined:'outline'} disabled={savingInterest===String(event.id)} onClick={()=> toggleInterest(event)} className={cn('rounded-full px-5', interested && 'bg-pink-600 border-pink-600')}>{savingInterest===String(event.id)?'Saving…': (interested? 'Interested ✓':'Interested')}</Button>
-          {ticketUrl && <Button size="sm" className="rounded-full px-5" onClick={()=> window.open(ticketUrl,'_blank')}>Tickets</Button>}
+          <Button size="sm" variant={interested? 'secondary':'outline'} disabled={savingInterest===String(event.id)} onClick={()=> toggleInterest(event)} className={cn('px-5', interested && 'shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset]')}>{savingInterest===String(event.id)?'Saving…': (interested? 'Interested ✓':'Interested')}</Button>
+          {ticketUrl && <Button size="sm" variant="action" className="px-5" onClick={()=> window.open(ticketUrl,'_blank')}>Tickets</Button>}
         </div>
         {open && meta && <EventBreakdown meta={meta} />}
       </CardContent>
@@ -223,6 +252,7 @@ export default function Dashboard(){
           <TabsTrigger value="profile" className="text-sm px-2 py-3"><Users size={18} /><span className="ml-2">Profile</span></TabsTrigger>
         </TabsList>
         <TabsContent value="events" className="space-y-4 mt-4">
+          <FestivalsBanner />
           <SearchBar query={searchQuery} setQuery={setSearchQuery} />
           <QuickAddCTA onOpen={()=> setShowAddModal(true)} />
           <FilterBar activeFilters={activeFilters} toggleFilter={toggleFilter} savedCount={savedIds.size} />
@@ -233,7 +263,7 @@ export default function Dashboard(){
             isAdmin={false} showDebug={showDebug} setShowDebug={setShowDebug}
             loadingLogs={false} onFetchLogs={()=>{}} />
           {eventsError && <div className="text-red-400 text-sm">Failed to load events: {eventsError}</div>}
-          <EventsSections must={must} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
+          <EventsSections must={must} tonight={tonight} weekend={weekend} upcoming={upcoming} expanded={expandedSections} openSection={openSection} slice={slice} incGroup={incGroup} groupVisible={groupVisible} EventCard={EventCard} />
           {(!loadingEvents && !eventsError && filteredEvents.length===0) && <NoEventsNotice onShowDebug={()=> setShowDebug(true)} />}
           {showDebug && <DebugPanel adaptive={adaptiveEnabled} />}
           {isAdmin && <BuildFooter buildInfo={buildInfo} buildError={buildError} />}
@@ -319,7 +349,7 @@ function NoEventsNotice({ onShowDebug }){ return <div className="text-xs space-y
 </div>; }
 
 // ---------- Events Sections ----------
-function EventsSections({ must, weekend, upcoming, expanded, openSection, slice, incGroup, groupVisible, EventCard }){
+function EventsSections({ must, tonight, weekend, upcoming, expanded, openSection, slice, incGroup, groupVisible, EventCard }){
   const Section = ({ id, title, arr }) => arr.length? <div className="space-y-4">
     <div className="rounded-2xl p-4 cursor-pointer" onClick={()=> openSection(id)} style={{ background:'linear-gradient(90deg,var(--semantic-gradientFrom,rgba(59,130,246,0.08)), var(--semantic-gradientTo,rgba(6,182,212,0.08)))', border:'1px solid var(--semantic-surfaceBorder,rgba(255,255,255,0.08))' }}>
       <div className="flex items-center justify-between"><h3 className="text-xl font-bold">{title}</h3><div className="opacity-60">{expanded[id]? <CaretDown size={20} />: <CaretRight size={20} />}</div></div>
@@ -328,6 +358,7 @@ function EventsSections({ must, weekend, upcoming, expanded, openSection, slice,
   </div>: null;
   return <>
     <Section id="must" title="Must See" arr={must} />
+    <Section id="tonight" title="Tonight" arr={tonight} />
     <Section id="weekend" title="This Weekend" arr={weekend} />
     <Section id="upcoming" title="Upcoming" arr={upcoming} />
   </>;
@@ -335,10 +366,27 @@ function EventsSections({ must, weekend, upcoming, expanded, openSection, slice,
 
 // ---------- Search / Filters / Headers ----------
 function SearchBar({ query, setQuery }){ return <div className="relative"><Input placeholder="Search events, artists…" value={query} onChange={e=> setQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><Music size={18} /></div></div>; }
-function QuickAddCTA({ onOpen }){ return <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">Missing an event? </span><span className="opacity-75">Share the link.</span></div><Button className="rounded-full px-4 py-1 text-sm h-8" onClick={onOpen}>Add event</Button></CardContent></Card>; }
+function QuickAddCTA({ onOpen }){ return <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">See something exciting vibe missing? </span><span className="opacity-75">Share a link and help the community</span></div><Button variant="action" className="px-4 py-1 text-sm h-8" onClick={onOpen}>Submit an Event</Button></CardContent></Card>; }
 function FilterBar({ activeFilters, toggleFilter, savedCount }){
-  const filters=['favourites','edm-only'];
-  return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `interested${savedCount? ' ('+savedCount+')':''}`: f.replace('-', ' '); return <Button key={f} variant={activeFilters.includes(f)? undefined:'outline'} onClick={()=> toggleFilter(f)} className="rounded-full px-4 capitalize">{label}</Button>; })}</div>;
+  const filters=['edm-only','favourites','submitted'];
+  return <div className="flex gap-2 overflow-x-auto pb-2">{filters.map(f=>{ const label= f==='favourites'? `Interested${savedCount? ' ('+savedCount+')':''}`: (f==='edm-only'? 'EDM only': f); const active=activeFilters.includes(f); return <button key={f} onClick={()=> toggleFilter(f)} className={cn('tiko-pill capitalize', active && 'tiko-pill--active')}>{label}</button>; })}</div>;
+}
+// Optional banner to mirror Figma's festivals callout
+function FestivalsBanner(){
+  return (
+    <Card className="rounded-2xl">
+      <CardContent className="py-3 px-4 flex items-center justify-between">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-lg" style={{background:'linear-gradient(135deg,#00CFFF,#FF00CC)'}} />
+          <div>
+            <div className="font-semibold">Festivals Coming Up</div>
+            <div className="text-[12px] opacity-80">Including Veld, OMFG, Escapade & more</div>
+          </div>
+        </div>
+        <div className="text-2xl font-bold opacity-80 select-none">12</div>
+      </CardContent>
+    </Card>
+  );
 }
 function EventsHeader({ adaptiveEnabled, loading, edmUsage, localMode, setLocalMode, setGeo, geo, mustSeeThreshold, mustSeeTopPercent, setMustSeeTopPercent, minMatchScore, setMinMatchScore, isAdmin, showDebug, setShowDebug, onFetchLogs, loadingLogs }){
   return <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -410,13 +458,14 @@ export const DashboardPageStyles = () => (
       --tiko-pill-bg: rgba(255,255,255,0.06);
       --tiko-pill-border: rgba(255,255,255,0.12);
       --tiko-pill-text: rgba(255,255,255,0.92);
-      --tiko-pill-active-bg: rgba(16,185,129,0.25);
-      --tiko-pill-active-border: rgba(16,185,129,0.40);
-      --tiko-pill-active-text: #D1FAE5;
+      /* Active pill matches cyan interactive accent */
+      --tiko-pill-active-bg: rgba(0,207,255,0.18);
+      --tiko-pill-active-border: rgba(0,207,255,0.42);
+      --tiko-pill-active-text: #CFFAFE;
     }
 
-    .tiko-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:9999px; border:1px solid var(--tiko-pill-border); background:var(--tiko-pill-bg); color:var(--tiko-pill-text); font-size:12px; font-weight:600; letter-spacing:0.01em; }
-    .tiko-pill--active { background:var(--tiko-pill-active-bg); border-color:var(--tiko-pill-active-border); color:var(--tiko-pill-active-text); }
+  .tiko-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:9999px; border:1px solid var(--tiko-pill-border); background:var(--tiko-pill-bg); color:var(--tiko-pill-text); font-size:12px; font-weight:600; letter-spacing:0.01em; }
+  .tiko-pill--active { background:var(--tiko-pill-active-bg); border-color:var(--tiko-pill-active-border); color:var(--tiko-pill-active-text); box-shadow:0 0 0 3px rgba(0,207,255,0.12) inset, 0 4px 16px rgba(0,207,255,0.18); }
   .pill-danger { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.38); color: #FCA5A5; }
     .tiko-pill .pct { opacity:0.65; font-variant-numeric:tabular-nums; }
     .tiko-section-title { font-size:13px; font-weight:700; letter-spacing:0.01em; color:var(--tiko-positive); }

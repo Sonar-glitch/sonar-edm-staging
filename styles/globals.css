@@ -255,6 +255,110 @@ button {
   text-shadow: 0 0 5px rgba(102, 16, 242, 0.5), 0 0 10px rgba(102, 16, 242, 0.3);
 }
 
+/* === TIKO Figma Thematic Styling (Global) === */
+/* Accent roles and glows already defined above as tokens. Apply reusable classes to match Figma mock. */
+
+/* Glass card container with hover glow */
+.glass-card {
+  background: var(--glass-surface, linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03)));
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  backdrop-filter: blur(18px) saturate(120%);
+  border: 1px solid var(--glass-border, rgba(255,255,255,0.08));
+  box-shadow: var(--glass-shadow, 0 18px 40px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.25), 0 0 1px rgba(255,255,255,0.06));
+  transition: all .3s cubic-bezier(.4, 0, .2, 1);
+}
+
+.glass-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--glass-shadow), 0 0 12px rgba(0, 207, 255, 0.5);
+}
+
+/* Gradient text utility */
+.tiko-gradient-text {
+  background: linear-gradient(135deg, var(--tiko-interactive, #00CFFF) 0%, var(--tiko-action, #FF00CC) 100%);
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Primary CTA: cyan→magenta with subtle sweep on hover */
+.tiko-btn-primary {
+  background: linear-gradient(135deg, var(--tiko-interactive, #00CFFF), var(--tiko-action, #FF00CC));
+  color: #000;
+  font-weight: 500;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(255, 0, 204, 0.3);
+  transition: all .2s cubic-bezier(.4, 0, .2, 1);
+}
+
+.tiko-btn-primary::before {
+  content: "";
+  position: absolute;
+  top: 0; left: -100%;
+  width: 100%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+  transition: left .5s ease;
+}
+
+.tiko-btn-primary:hover::before { left: 100%; }
+.tiko-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(255, 0, 204, 0.5); }
+.tiko-btn-primary:active { transform: translateY(0) scale(.98); }
+
+/* Secondary CTA: cyan outline chip */
+.tiko-btn-secondary {
+  border: 1px solid var(--tiko-interactive, #00CFFF);
+  color: var(--tiko-interactive, #00CFFF);
+  background: transparent;
+  font-weight: 400;
+  position: relative;
+  overflow: hidden;
+  transition: all .2s cubic-bezier(.4, 0, .2, 1);
+}
+.tiko-btn-secondary:hover { box-shadow: 0 0 12px rgba(0, 207, 255, 0.5); background: rgba(0, 207, 255, 0.1); }
+.tiko-btn-secondary:active { transform: scale(.98); }
+
+/* Action CTA: solid magenta */
+.tiko-btn-action {
+  background: var(--tiko-action, #FF00CC);
+  color: #000;
+  font-weight: 500;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(255, 0, 204, 0.4);
+  transition: all .2s cubic-bezier(.4, 0, .2, 1);
+}
+.tiko-btn-action:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(255, 0, 204, 0.6); }
+.tiko-btn-action:active { transform: translateY(0) scale(.98); }
+
+/* Inputs: glass surface with cyan focus ring */
+.tiko-input {
+  background: rgba(28, 28, 42, 0.9);
+  color: var(--tiko-text-primary, #DADADA);
+  border: 1px solid var(--tiko-card-border, rgba(0,255,255,0.1));
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: all .2s ease;
+}
+.tiko-input:focus { outline: none; border-color: var(--tiko-interactive, #00CFFF); box-shadow: 0 0 0 3px rgba(0,207,255,0.15); }
+
+/* Genre pill and match badge helpers */
+.tiko-genre-tag {
+  background: var(--tiko-genre-pill-bg, #111827);
+  color: var(--tiko-genre-pill-text, #00FFFF);
+  border: 1px solid rgba(0,255,255,0.2);
+}
+.tiko-match-badge { background: var(--tiko-score-badge-bg, #FF00CC); color: var(--tiko-score-badge-text, #000); font-weight: 600; box-shadow: 0 2px 8px rgba(255, 0, 204, 0.4); }
+
+/* Page transition */
+.page-transition { animation: fadeInSlide .4s cubic-bezier(.4,0,.2,1); }
+@keyframes fadeInSlide { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Scrollbar (cyan accent) */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--app-page-bg, #0D0C1D); }
+::-webkit-scrollbar-thumb { background: rgba(0,207,255,0.3); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,207,255,0.5); }
+
 /* Glowing button effect */
 .btn-glow {
   position: relative;

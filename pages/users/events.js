@@ -181,7 +181,7 @@ export default function Events() {
 
   if (status === 'loading' || loading) {
     return (
-      <div className={styles.container}>
+      <div className={`${styles.container} page-transition`}>
         <Head>
           <title>Events | Sonar</title>
         </Head>
@@ -196,15 +196,15 @@ export default function Events() {
 
   if (status === 'unauthenticated') {
     return (
-      <div className={styles.container}>
+      <div className={`${styles.container} page-transition`}>
         <Head>
           <title>Events | Sonar</title>
         </Head>
         <Navigation />
         <div className={styles.unauthorizedContainer}>
-          <h1 className={styles.title}>Connect to Discover Events</h1>
+          <h1 className={`${styles.title} tiko-gradient-text`}>Connect to Discover Events</h1>
           <p className={styles.subtitle}>Sign in with Spotify to find events that match your music taste</p>
-          <Link href="/auth/signin" className={styles.connectButton}>
+          <Link href="/auth/signin" className={`tiko-btn-primary`}>
             Connect with Spotify
           </Link>
         </div>
@@ -231,7 +231,7 @@ export default function Events() {
   }
 
   return (
-    <div className={styles.container}>
+    <div className={`${styles.container} page-transition`}>
       <Head>
         <title>Events | Sonar</title>
       </Head>
@@ -240,17 +240,19 @@ export default function Events() {
       
       <main className={styles.main}>
         <div className={styles.header}>
-          <h1 className={styles.title}>Events For You</h1>
+          <h1 className={`${styles.title} tiko-gradient-text`}>Events For You</h1>
           <p className={styles.subtitle}>
             Discover events that match your unique music taste
           </p>
         </div>
-        
-        <div className={styles.filtersContainer}>
+
+        {/* Figma: glass/blur filters card */}
+        <div className="glass-card p-5 rounded-xl">
+          <div className={styles.filtersContainer}>
           <div className={styles.filterGroup}>
             <label className={styles.filterLabel}>Genre</label>
             <select 
-              className={styles.filterSelect}
+              className={`${styles.filterSelect} tiko-input`}
               value={filters.genre}
               onChange={(e) => handleFilterChange('genre', e.target.value)}
             >
@@ -267,7 +269,7 @@ export default function Events() {
           <div className={styles.filterGroup}>
             <label className={styles.filterLabel}>Date</label>
             <select 
-              className={styles.filterSelect}
+              className={`${styles.filterSelect} tiko-input`}
               value={filters.date}
               onChange={(e) => handleFilterChange('date', e.target.value)}
             >
@@ -291,6 +293,7 @@ export default function Events() {
               <span className={styles.rangeValue}>{filters.matchScore}%+</span>
             </div>
           </div>
+          </div>
         </div>
         
         {filteredEvents.length > 0 ? (
@@ -304,13 +307,13 @@ export default function Events() {
             ))}
           </div>
         ) : (
-          <div className={styles.noEventsContainer}>
+          <div className={`${styles.noEventsContainer} glass-card`}>
             <h2 className={styles.noEventsTitle}>No matching events found</h2>
             <p className={styles.noEventsMessage}>
               Try adjusting your filters or check back later for new events.
             </p>
             <button 
-              className={styles.resetButton}
+              className={`tiko-btn-primary px-5 py-2 rounded-full`}
               onClick={() => setFilters({ genre: 'all', date: 'all', matchScore: 0 })}
             >
               Reset Filters
