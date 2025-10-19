@@ -223,7 +223,7 @@ export default async function handler(req, res) {
         if (tasteRes.ok) userTasteProfile = await tasteRes.json();
       } catch (e) { console.log('Adaptive: taste profile fetch failed', e.message); }
 
-      const enriched = filteredEvents.map(ev => {
+  const enriched = filteredEvents.map(ev => {
         // Normalize location to text for scoring safety
         const locationText = (typeof ev.location === 'object' && ev.location)
           ? [
@@ -243,12 +243,16 @@ export default async function handler(req, res) {
         });
         // Attach geo context meta if user requested geo filtering (placeholder logic for now)
         if (lat && lon) {
-          scored.practical_constraints.geo_context = { request: { lat, lon, radiusKm: radiusKm || null } };
+          if (scored?.components?.practical_constraints) {
+            scored.components.practical_constraints.geo_context = { request: { lat, lon, radiusKm: radiusKm || null } };
+          }
         }
         // Attach location match tier (already computed earlier) for transparency
-        if (ev.__locTier) scored.practical_constraints.location_tier = ev.__locTier;
-        if (!scored.practical_constraints.location_tier && ev.locationTier) scored.practical_constraints.location_tier = ev.locationTier;
-        return { ...ev, locationTier: ev.__locTier || ev.locationTier || null, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
+        const locTierValue = ev.__locTier || ev.locationTier || null;
+        if (locTierValue && scored?.components?.practical_constraints) {
+          scored.components.practical_constraints.location_tier = locTierValue;
+        }
+        return { ...ev, locationTier: locTierValue, adaptiveScore: Math.round(scored.final_score * 100), adaptiveMeta: scored };
       });
       console.log(`API returning ${enriched.length} events with adaptive scoring${locationFallbackUsed ? ' (location fallback)' : ''}`);
       return res.status(200).json({
