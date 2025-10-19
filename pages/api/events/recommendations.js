@@ -22,21 +22,23 @@ export default async function handler(req, res) {
       console.log('[recs] No session detected -> entering public fallback mode (forward to /api/events/enhanced)');
     }
     
-  // Determine which API endpoint to use based on availability
-  let apiEndpoint = publicMode ? '/api/events/enhanced' : '/api/events'; // Default; use enhanced when public
-    
-    // Check if correlated-events endpoint exists by trying to require it
-    if (!publicMode) {
-      try {
-        require('../../api/events/correlated-events');
-        apiEndpoint = '/api/events/correlated-events';
-        console.log('Using correlated-events API endpoint');
-      } catch (e) {
-        console.log('correlated-events not available, using default events endpoint');
-      }
-    } else {
-      console.log('Public mode: skipping correlated-events and using enhanced endpoint');
+  // Determine which API endpoint to use.
+  // IMPORTANT: Prefer enhanced events for both authenticated and public users to ensure consistent, real data.
+  // The experimental correlated-events endpoint can be opted into explicitly via ?experimental=1.
+  let apiEndpoint = '/api/events/enhanced';
+  const useExperimental = req.query?.experimental === '1';
+  if (useExperimental && !publicMode) {
+    try {
+      require('../../api/events/correlated-events');
+      apiEndpoint = '/api/events/correlated-events';
+      console.log('Using experimental correlated-events API endpoint (opt-in)');
+    } catch (e) {
+      console.log('Experimental correlated-events not available, sticking with enhanced endpoint');
     }
+  } else {
+    if (publicMode) console.log('Public mode: using enhanced endpoint');
+    else console.log('Authenticated: using enhanced endpoint (default)');
+  }
     
     // Forward the request to the determined API endpoint
   // Derive base URL robustly (Heroku / production may not have NEXTAUTH_URL set)
