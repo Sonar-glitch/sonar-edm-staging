@@ -11,7 +11,7 @@ export function Tabs({ defaultValue, children, className='', ...props }){
 }
 
 export function TabsList({ children, className='', ...props }){
-  return <div data-slot="tabs-list" className={cn('inline-flex h-9 w-full items-center justify-center rounded-xl p-[3px] bg-white/5 border border-white/10 backdrop-blur', className)} {...props}>{children}</div>;
+  return <div data-slot="tabs-list" className={cn('inline-grid w-full items-center justify-center p-0 bg-transparent border-0', className)} {...props}>{children}</div>;
 }
 
 export function TabsTrigger({ value, children, className='', ...props }){
@@ -28,7 +28,7 @@ export function TabsTrigger({ value, children, className='', ...props }){
           : 'text-[color-mix(in_oklab,var(--tiko-text-primary,#DADADA)_65%,transparent)] hover:text-[var(--tiko-text-primary,#DADADA)]',
         className
       )}
-      style={isActive ? { background: 'linear-gradient(135deg, var(--tiko-interactive,#00CFFF) 0%, var(--tiko-action,#FF00CC) 100%)' } : undefined}
+      style={isActive ? { background: 'linear-gradient(90deg, var(--tiko-interactive,#00CFFF) 0%, var(--tiko-action,#FF00CC) 100%)' } : undefined}
       {...props}
     >{children}</button>
   );
