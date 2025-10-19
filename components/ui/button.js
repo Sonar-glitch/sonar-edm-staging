@@ -8,10 +8,15 @@ const sizeMap = {
   icon: 'h-9 w-9 p-0',
 };
 
-export function Button({ className='', variant='default', size='default', asChild=false, ...props }){
-  const base = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
+export function Button({ className='', variant='default', size='default', asChild=false, style, ...props }){
+  const base = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 outline-none focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_oklab,var(--tiko-interactive,#00CFFF)_50%,transparent)]';
   const variants = {
-    default: 'bg-[var(--tiko-interactive,#00CFFF)] text-black hover:bg-[color-mix(in_oklab,var(--tiko-interactive,#00CFFF)_90%,black)]',
+    // Primary: brand gradient cyan->magenta with dark text
+    primary: 'text-black',
+    // Interactive: solid cyan fill
+    interactive: 'bg-[var(--tiko-interactive,#00CFFF)] text-black hover:bg-[color-mix(in_oklab,var(--tiko-interactive,#00CFFF)_92%,black)]',
+    // Default: outline/subtle by default for non-CTAs
+    default: 'border bg-black/20 text-[var(--tiko-text-primary,#DADADA)] hover:bg-white/5 border-[var(--glass-border,rgba(255,255,255,0.12))] dark:border-[var(--glass-border,rgba(255,255,255,0.12))]',
     action: 'bg-[var(--tiko-action,#FF00CC)] text-black hover:bg-[color-mix(in_oklab,var(--tiko-action,#FF00CC)_92%,black)]',
     destructive: 'bg-red-600 text-white hover:bg-red-500',
     outline: 'border bg-black/20 text-[var(--tiko-text-primary,#DADADA)] hover:bg-white/5 border-[var(--glass-border,rgba(255,255,255,0.12))] dark:border-[var(--glass-border,rgba(255,255,255,0.12))]',
@@ -23,6 +28,7 @@ export function Button({ className='', variant='default', size='default', asChil
     <button
       data-slot="button"
       className={cn(base, sizeMap[size]||sizeMap.default, variants[variant]||variants.default, 'rounded-md')}
+      style={{ borderRadius:'var(--tiko-button-radius,8px)', ...(variant==='primary'? { background:'linear-gradient(135deg, var(--tiko-interactive,#00CFFF) 0%, var(--tiko-action,#FF00CC) 100%)' }: {}), ...style }}
       {...props}
     />
   );

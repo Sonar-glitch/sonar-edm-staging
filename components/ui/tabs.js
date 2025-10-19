@@ -11,7 +11,7 @@ export function Tabs({ defaultValue, children, className='', ...props }){
 }
 
 export function TabsList({ children, className='', ...props }){
-  return <div data-slot="tabs-list" className={cn('inline-flex h-9 w-fit items-center justify-center rounded-xl p-[3px] bg-white/5 border border-white/10 backdrop-blur', className)} {...props}>{children}</div>;
+  return <div data-slot="tabs-list" className={cn('inline-flex h-9 w-full items-center justify-center rounded-xl p-[3px] bg-white/5 border border-white/10 backdrop-blur', className)} {...props}>{children}</div>;
 }
 
 export function TabsTrigger({ value, children, className='', ...props }){
@@ -21,7 +21,14 @@ export function TabsTrigger({ value, children, className='', ...props }){
     <button
       data-slot="tabs-trigger"
       onClick={()=> setActiveTab(value)}
-      className={cn('inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap transition-[color,box-shadow]', isActive && 'bg-white/10 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]', className)}
+      className={cn(
+        'inline-flex h-[calc(100%-1px)] w-full items-center justify-center gap-2 rounded-xl border border-transparent px-3 py-2 text-sm font-semibold whitespace-nowrap transition-[color,box-shadow] focus:outline-none',
+        isActive
+          ? 'text-black shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_0_rgba(255,255,255,0.08)]'
+          : 'text-[color-mix(in_oklab,var(--tiko-text-primary,#DADADA)_65%,transparent)] hover:text-[var(--tiko-text-primary,#DADADA)]',
+        className
+      )}
+      style={isActive ? { background: 'linear-gradient(135deg, var(--tiko-interactive,#00CFFF) 0%, var(--tiko-action,#FF00CC) 100%)' } : undefined}
       {...props}
     >{children}</button>
   );

@@ -257,10 +257,10 @@ export default function Dashboard(){
     <Header currentLocation={currentLocation} />
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
       <Tabs key={initialTab} defaultValue={initialTab}>
-        <TabsList className="grid grid-cols-3 h-12">
-          <TabsTrigger value="events" className="text-sm px-2 py-3"><Calendar size={18} /><span className="ml-2">Events</span></TabsTrigger>
-          <TabsTrigger value="music-taste" className="text-sm px-2 py-3"><MusicNote size={18} /><span className="ml-2">Music Taste</span></TabsTrigger>
-          <TabsTrigger value="profile" className="text-sm px-2 py-3"><User size={18} /><span className="ml-2">Profile</span></TabsTrigger>
+        <TabsList className="grid grid-cols-3 h-10">
+          <TabsTrigger value="events" className="text-sm px-2 py-2"><Calendar size={16} /><span className="ml-2">Events</span></TabsTrigger>
+          <TabsTrigger value="music-taste" className="text-sm px-2 py-2"><MusicNote size={16} /><span className="ml-2">Music Taste</span></TabsTrigger>
+          <TabsTrigger value="profile" className="text-sm px-2 py-2"><User size={16} /><span className="ml-2">Profile</span></TabsTrigger>
         </TabsList>
         <TabsContent value="events" className="space-y-4 mt-4">
           <FestivalsBanner />
