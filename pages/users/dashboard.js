@@ -8,19 +8,50 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '../api/auth/[...nextauth]';
 // Replaced phosphor-react icons with minimal inline SVG placeholders to avoid adding a new dependency.
-const Icon = ({ path, size=18, className='' }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d={path} /></svg>;
-const Music = (props)=> <Icon {...props} path="M9 18V5l12-2v13" />; // simple note stem
-const Headphones = (props)=> <Icon {...props} path="M4 18v-6a8 8 0 0 1 16 0v6" />;
-const Users = (props)=> <Icon {...props} path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />;
+const Icon = ({ path, size=18, className='' }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className}><path d={path} /></svg>;
+// Glyphs tuned to match the Figma look
+const Calendar = (props)=> (
+  <svg width={props.size||18} height={props.size||18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={props.className}>
+    <rect x="3" y="5" width="18" height="16" rx="3" ry="3" />
+    <path d="M3 9h18" />
+    <path d="M8 3v4M16 3v4" />
+  </svg>
+);
+const MusicNote = (props)=> (
+  <svg width={props.size||18} height={props.size||18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={props.className}>
+    <path d="M9 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
+    <path d="M12 13V5l9-2v10" />
+  </svg>
+);
+const User = (props)=> (
+  <svg width={props.size||18} height={props.size||18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={props.className}>
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+    <circle cx="12" cy="7" r="4" />
+  </svg>
+);
 // Simplified map pin (circle + point)
 const MapPin = ({ size=18, className='' }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M12 21c4-5 6-8 6-11a6 6 0 0 0-12 0c0 3 2 6 6 11z" />
     <circle cx="12" cy="10" r="2" />
   </svg>
 );
-const CaretDown = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>;
-const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>;
+const CaretDown = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>;
+const CaretRight = ({ size=20 }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>;
+
+// Additional small icons for buttons
+const Heart = ({ size=16, className='' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 22l7.8-8.6 1-1a5.5 5.5 0 0 0 0-7.8z" />
+  </svg>
+);
+const Ticket = ({ size=16, className='' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <rect x="3" y="7" width="18" height="10" rx="2" ry="2" />
+    <path d="M7 7v10M17 7v10" />
+    <circle cx="12" cy="12" r="1" />
+  </svg>
+);
 
 // Placeholder logo (fallback if real component not present)
 const HoloMiniLogo = ({ size=28 }) => <div style={{width:size,height:size}} className="rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-bold text-[10px] select-none">TK</div>;
@@ -222,13 +253,25 @@ export default function Dashboard(){
                 <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.08)" strokeWidth="6" fill="transparent" />
                 <circle cx="40" cy="40" r="32" strokeWidth="6" fill="transparent" strokeDasharray={`${(score/100)*201.06} 201.06`} stroke={`url(#scoreGrad-${event.id})`} className="transition-all" strokeLinecap="round" style={{ filter:'drop-shadow(0 0 8px rgba(255,0,204,0.5)) drop-shadow(0 0 14px rgba(0,207,255,0.35))' }} />
               </svg>
-              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-bold">{score}%</div></div>
+              <div className="absolute inset-0 flex items-center justify-center"><div className="text-xl font-extrabold text-white" style={{ textShadow:'0 0 6px rgba(255,255,255,0.35), 0 0 12px rgba(0,207,255,0.35), 0 0 18px rgba(139,92,246,0.25)' }}>{score}%</div></div>
             </div>
           </div>
         </div>
-        <div className="mt-4 flex gap-2">
-          <Button size="sm" variant={interested? 'secondary':'outline'} disabled={savingInterest===String(event.id)} onClick={()=> toggleInterest(event)} className={cn('px-5', interested && 'shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset]')}>{savingInterest===String(event.id)?'Saving…': (interested? 'Interested ✓':'Interested')}</Button>
-          {ticketUrl && <Button size="sm" variant="action" className="px-5" onClick={()=> window.open(ticketUrl,'_blank')}>Tickets</Button>}
+        <div className="mt-4 flex gap-2 justify-start">
+          <Button size="sm" variant={interested? 'secondary':'outline'} disabled={savingInterest===String(event.id)} onClick={()=> toggleInterest(event)} className={cn('px-4', interested && 'shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset]')}>
+            {savingInterest===String(event.id)? 'Saving…' : (
+              <span className="flex items-center gap-2">
+                <Heart size={14} />
+                {interested? 'Interested' : 'Interested'}
+              </span>
+            )}
+          </Button>
+          {ticketUrl && <Button size="sm" variant="action" className="px-4" onClick={()=> window.open(ticketUrl,'_blank')}>
+            <span className="flex items-center gap-2">
+              <Ticket size={14} />
+              Tickets
+            </span>
+          </Button>}
         </div>
         {open && meta && <EventBreakdown meta={meta} />}
       </CardContent>
@@ -247,9 +290,9 @@ export default function Dashboard(){
     <div className="max-w-4xl mx-auto px-4 pt-2 pb-6 space-y-4">
       <Tabs key={initialTab} defaultValue={initialTab}>
         <TabsList className="grid grid-cols-3 h-12">
-          <TabsTrigger value="events" className="text-sm px-2 py-3"><Music size={18} /><span className="ml-2">Events</span></TabsTrigger>
-          <TabsTrigger value="music-taste" className="text-sm px-2 py-3"><Headphones size={18} /><span className="ml-2">Music Taste</span></TabsTrigger>
-          <TabsTrigger value="profile" className="text-sm px-2 py-3"><Users size={18} /><span className="ml-2">Profile</span></TabsTrigger>
+          <TabsTrigger value="events" className="text-sm px-2 py-3"><Calendar size={18} /><span className="ml-2">Events</span></TabsTrigger>
+          <TabsTrigger value="music-taste" className="text-sm px-2 py-3"><MusicNote size={18} /><span className="ml-2">Music Taste</span></TabsTrigger>
+          <TabsTrigger value="profile" className="text-sm px-2 py-3"><User size={18} /><span className="ml-2">Profile</span></TabsTrigger>
         </TabsList>
         <TabsContent value="events" className="space-y-4 mt-4">
           <FestivalsBanner />
@@ -351,8 +394,20 @@ function NoEventsNotice({ onShowDebug }){ return <div className="text-xs space-y
 // ---------- Events Sections ----------
 function EventsSections({ must, tonight, weekend, upcoming, expanded, openSection, slice, incGroup, groupVisible, EventCard }){
   const Section = ({ id, title, arr }) => arr.length? <div className="space-y-4">
-    <div className="rounded-2xl p-4 cursor-pointer" onClick={()=> openSection(id)} style={{ background:'linear-gradient(90deg,var(--semantic-gradientFrom,rgba(59,130,246,0.08)), var(--semantic-gradientTo,rgba(6,182,212,0.08)))', border:'1px solid var(--semantic-surfaceBorder,rgba(255,255,255,0.08))' }}>
-      <div className="flex items-center justify-between"><h3 className="text-xl font-bold">{title}</h3><div className="opacity-60">{expanded[id]? <CaretDown size={20} />: <CaretRight size={20} />}</div></div>
+    <div
+      className="rounded-full px-5 py-3 cursor-pointer border"
+      onClick={()=> openSection(id)}
+      style={{
+        background:'linear-gradient(90deg,#00CFFF,#8B5CF6,#FF00CC)',
+        color:'#ffffff',
+        borderColor:'rgba(255,255,255,0.25)',
+        boxShadow:'0 10px 30px rgba(139,92,246,0.25)'
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <h3 className="text-base font-extrabold tracking-tight">{title}</h3>
+        <div className="opacity-95 text-white">{expanded[id]? <CaretDown size={20} />: <CaretRight size={20} />}</div>
+      </div>
     </div>
     {expanded[id] && <div className="space-y-6">{slice(id,arr).map(e=> <EventCard key={e.id} event={e} />)}{groupVisible[id] < arr.length && <Button variant="outline" className="rounded-full px-4" onClick={()=> incGroup(id, arr.length)}>Show more ({arr.length - groupVisible[id]})</Button>}</div>}
   </div>: null;
@@ -365,7 +420,7 @@ function EventsSections({ must, tonight, weekend, upcoming, expanded, openSectio
 }
 
 // ---------- Search / Filters / Headers ----------
-function SearchBar({ query, setQuery }){ return <div className="relative"><Input placeholder="Search events, artists…" value={query} onChange={e=> setQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><Music size={18} /></div></div>; }
+function SearchBar({ query, setQuery }){ return <div className="relative"><Input placeholder="Search events, artists…" value={query} onChange={e=> setQuery(e.target.value)} className="pl-12" /><div className="absolute left-4 top-1/2 -translate-y-1/2 opacity-60"><MusicNote size={18} /></div></div>; }
 function QuickAddCTA({ onOpen }){ return <Card className="rounded-2xl"><CardContent className="py-2 px-3 flex items-center justify-between min-h-0"><div className="flex-1 text-sm"><span className="font-medium">See something exciting vibe missing? </span><span className="opacity-75">Share a link and help the community</span></div><Button variant="action" className="px-4 py-1 text-sm h-8" onClick={onOpen}>Submit an Event</Button></CardContent></Card>; }
 function FilterBar({ activeFilters, toggleFilter, savedCount }){
   const filters=['edm-only','favourites','submitted'];
