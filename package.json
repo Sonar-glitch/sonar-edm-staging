@@ -38,12 +38,7 @@
     "postcss": "^8.4.21",
     "tailwindcss": "^3.3.1"
   },
-  "overrides": {
-    "@swc/helpers": "^0.5.3"
-  },
-  "resolutions": {
-    "@swc/helpers": "^0.5.3"
-  },
+
   "engines": {
     "node": "20.x",
     "npm": "11.x"

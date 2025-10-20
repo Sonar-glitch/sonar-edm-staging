@@ -57,9 +57,14 @@ const eventSchema = new mongoose.Schema({
         type: { type: String, default: 'Point' },
         coordinates: [Number]
     },
-    artists: [String],
-    artistList: [String],
+    artists: [{
+        name: String,
+        source: String,
+        sourceId: String,
+        genre: String
+    }],
     genres: [String],
+    primaryGenre: String,
     url: String,
     priceRange: {
         min: Number,
@@ -68,6 +73,7 @@ const eventSchema = new mongoose.Schema({
     source: String,
     country: String,
     status: String,
+    lastIngestedAt: { type: Date, default: Date.now },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now }
 });
@@ -218,8 +224,13 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
         coordinates = [parseFloat(venue.location.longitude), parseFloat(venue.location.latitude)];
     }
     
-    // Extract artists
-    const artists = attractions.map(attraction => attraction.name).filter(Boolean);
+    // Extract artists with more detail
+    const artists = attractions.map(attraction => ({
+        name: attraction.name,
+        source: 'ticketmaster',
+        sourceId: attraction.id,
+        genre: attraction.classifications?.[0]?.genre?.name || null
+    })).filter(Boolean);
     
     // Extract genres
     const genres = [];
@@ -240,6 +251,9 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
         };
     }
     
+    // Extract primary genre
+    const primaryGenre = event.classifications?.[0]?.genre?.name || null;
+
     // Build deterministic eventKey (fallback-safe)
     const src = 'ticketmaster';
     const srcId = event.id || 'unknown';
@@ -263,16 +277,16 @@ function transformTicketmasterEvent(event, city, countryCode, latitude, longitud
             type: 'Point',
             coordinates: coordinates
         },
-        artists: artists,
-        artistList: artists,
+        artists: artists, // Use the new detailed artist objects
         genres: genres,
+        primaryGenre: primaryGenre,
         url: event.url || null,
         priceRange: priceRange,
         source: 'ticketmaster',
         country: countryCode,
         status: event.dates?.status?.code || 'onsale',
-        createdAt: new Date(),
-        updatedAt: new Date()
+        lastIngestedAt: new Date(), // Add ingestion timestamp
+        // createdAt and updatedAt are handled by mongoose timestamps or default in schema
     };
 }
 

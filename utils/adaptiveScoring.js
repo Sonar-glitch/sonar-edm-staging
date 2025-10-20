@@ -196,11 +196,15 @@ function computePracticalConstraints(userTasteProfile, event){
 
   const overall = (locationScore*0.45 + timeScore*0.25 + priceScore*0.30);
 
-  // Confidence reflects input signal richness
+  // Confidence reflects input signal richness. For anon users, event data is all we have.
   const locationSignal = (userCity ? 1 : 0) + (hasEventCity ? 1 : 0);
-  let confidence = 0.4; // base
-  if (locationSignal === 1) confidence = 0.6;
-  if (locationSignal >= 2) confidence = 0.8;
+  let confidence = 0.5; // base for anonymous user with no event location
+  if (hasEventCity) {
+    confidence = 0.7; // anon user, but event has location
+  }
+  if (userCity && hasEventCity) {
+    confidence = 0.85; // logged-in user, full context
+  }
 
   return { overall, confidence, locationScore, timeScore, priceScore };
 }
