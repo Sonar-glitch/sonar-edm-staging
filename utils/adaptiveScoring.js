@@ -192,8 +192,13 @@ function adaptWeights(componentScores){
   const weights = { ...BASE_WEIGHTS };
   for (const k in weights){
     const { overall:score, confidence } = componentScores[k];
-    if (confidence < THRESHOLDS.min_strength){ weights[k] = 0; continue; }
-    if (confidence < 0.5) weights[k] *= confidence; // downscale
+    // Always scale by confidence so weak signals never dominate
+    weights[k] *= (isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0);
+    // If the component score is effectively zero, further downweight it aggressively
+    if (score <= 0.05) weights[k] *= 0.2;
+    // If after scaling we fall below minimum strength, drop the component
+    if (weights[k] < THRESHOLDS.min_strength){ weights[k] = 0; continue; }
+    // Anti-bubble for mid-band strong/confident signals
     if (score >= 0.4 && score <= 0.7 && confidence > 0.8) weights[k] *= 1.2; // anti bubble
   }
   const sum = Object.values(weights).reduce((a,b)=>a+b,0);
