@@ -3,6 +3,8 @@
 // All scores are 0..1. Missing data -> neutral mid values with reduced confidence.
 // NOTE: This is intentionally heuristic until richer data (popularity, embeddings) lands.
 
+export const SCORING_VERSION = 'adaptive-v1.1-attenuated-practical';
+
 const NICHE_GENRES = new Set([
   'deep_techno','minimal_techno','ambient','dub_techno','hard_techno','industrial','experimental','leftfield','acid_techno','breaks','drum_and_bass','hardcore','uk_garage','footwork','juke','gqom'
 ]);
@@ -304,8 +306,16 @@ export function scoreEvent(userTasteProfile, event){
     weighted += components[k].overall * w; used += w;
   }
   let baseScore = used? weighted/used : 0;
+  // If only practical constraints meaningfully contribute, attenuate to avoid uniform high scores
+  const nonPracticalKeys = ['music_similarity','manual_adjustments','interaction_similarity','discovery_potential'];
+  const activeNonPractical = nonPracticalKeys.filter(k => (adaptiveWeights[k] || 0) >= THRESHOLDS.min_strength);
+  let attenuationNote = '';
+  if (activeNonPractical.length === 0 && (adaptiveWeights.practical_constraints || 0) >= THRESHOLDS.min_strength){
+    baseScore = baseScore * 0.75; // dampen when taste signals absent
+    attenuationNote = ' attenuated:low_taste_signal';
+  }
   const niche = assessNiche(userTasteProfile, event, components);
   const boosted = applyNicheBoost(baseScore, niche, userTasteProfile?.discovery_profile?.explorer_score ?? 0.3);
-  const explanation = `Base:${baseScore.toFixed(2)}${niche.is_niche? ' nicheBoost→'+boosted.toFixed(2):''}`;
-  return { base_score: baseScore, final_score: boosted, components, adaptiveWeights, exclusion, penaltiesApplied: penalties, niche, explanation };
+  const explanation = `Base:${baseScore.toFixed(2)}${niche.is_niche? ' nicheBoost→'+boosted.toFixed(2):''}${attenuationNote}`;
+  return { base_score: baseScore, final_score: boosted, components, adaptiveWeights, exclusion, penaltiesApplied: penalties, niche, explanation, version: SCORING_VERSION };
 }
