@@ -124,32 +124,82 @@ function computePracticalConstraints(userTasteProfile, event){
   const userCity = (userTasteProfile?.homeCity || userTasteProfile?.city || '').toLowerCase();
   // Support both string and object-shaped locations
   let eventLoc = '';
+  let hasEventCity = false;
   try {
     const loc = event.location;
     if (typeof loc === 'string') {
       eventLoc = loc.toLowerCase();
+      hasEventCity = !!eventLoc;
     } else if (loc && typeof loc === 'object') {
       const parts = [
         loc.city || loc.town || loc.municipality || loc.name,
         loc.state || loc.stateCode || loc.region || loc.province,
         loc.country || loc.countryCode
       ].filter(Boolean);
+      hasEventCity = parts.length > 0;
       eventLoc = parts.join(', ').toLowerCase();
     } else {
       eventLoc = '';
+      hasEventCity = false;
     }
   } catch {
     eventLoc = '';
+    hasEventCity = false;
   }
-  let locationScore = 0.8;
-  if (userCity && eventLoc.includes(userCity)) locationScore = 1.0; else if (userCity) locationScore = 0.7;
-  // Time preference (placeholder): night events (after 6pm) get slight boost
-  let timeScore = 0.8; try { const dt = new Date(event.date); const h = dt.getHours(); if (h>=18 || h<=2) timeScore = 1; } catch {}
-  // Price suitability: mid-range price inv penalty
-  let priceScore = 0.85; const p = Number(event.price); if (!isNaN(p)){ if (p<=30) priceScore=1; else if (p>80) priceScore=0.6; }
-  const overall = (locationScore*0.4 + timeScore*0.3 + priceScore*0.3);
-  const evaluated = 3; // factors counted
-  const confidence = 0.5 + 0.5*(evaluated/5); // placeholder
+
+  // Location score: if we cannot relate event and user location, keep conservative baseline
+  let locationScore;
+  if (userCity && eventLoc && eventLoc.includes(userCity)) {
+    locationScore = 1.0; // clear city match
+  } else if (userCity && hasEventCity) {
+    locationScore = 0.7; // has data but not a match
+  } else if (!userCity && hasEventCity) {
+    locationScore = 0.7; // only event has city
+  } else {
+    locationScore = 0.6; // neither side has city context
+  }
+
+  // Time preference: small boost for evenings, avoid saturating at 1 without explicit user prefs
+  let timeScore = 0.8;
+  try {
+    const dt = new Date(event.date);
+    const h = dt.getHours();
+    if (isFinite(h)) {
+      if (h >= 18 || h <= 2) timeScore = 0.9; // slight evening boost
+      else timeScore = 0.8; // daytime neutral
+    }
+  } catch {}
+
+  // Price suitability: treat 0/unknown as neutral; prefer affordable but avoid maxing out
+  let priceScore = 0.85;
+  let priceNum = NaN;
+  if (typeof event.price === 'number') {
+    priceNum = event.price;
+  } else if (typeof event.price === 'string') {
+    // Extract first numeric token (handles "$47.41")
+    const m = event.price.match(/[-+]?[0-9]*\.?[0-9]+/);
+    if (m) priceNum = parseFloat(m[0]);
+  }
+  if (!isNaN(priceNum)) {
+    if (priceNum === 0) {
+      priceScore = 0.85; // unknown/free -> neutral, not max
+    } else if (priceNum <= 30) {
+      priceScore = 0.95;
+    } else if (priceNum > 80) {
+      priceScore = 0.6;
+    } else {
+      priceScore = 0.85;
+    }
+  }
+
+  const overall = (locationScore*0.45 + timeScore*0.25 + priceScore*0.30);
+
+  // Confidence reflects input signal richness
+  const locationSignal = (userCity ? 1 : 0) + (hasEventCity ? 1 : 0);
+  let confidence = 0.4; // base
+  if (locationSignal === 1) confidence = 0.6;
+  if (locationSignal >= 2) confidence = 0.8;
+
   return { overall, confidence, locationScore, timeScore, priceScore };
 }
 
